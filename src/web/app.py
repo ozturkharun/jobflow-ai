@@ -6,19 +6,20 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 import threading
-from typing import Any, Generator
+from typing import Any, Generator, Literal
 import uuid
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.apply.qa_memory import save_qa_memory
 from src.auth.dependencies import get_current_user
 from src.auth.security import create_access_token, hash_password, verify_password
+from src.companies.qualifier import CompanyQualifier
 from src.config import get_settings
 from src.core.models import SearchCriteria
 from src.db.base import Base, utcnow
@@ -26,6 +27,7 @@ from src.db.models import (
     Application,
     CandidateProfile,
     Company,
+    CompanyPolicy,
     Job,
     JobEvaluation,
     Notification,
@@ -120,6 +122,26 @@ class AnswerFieldsRequest(BaseModel):
 class BlacklistRequest(BaseModel):
     name: str = Field(..., min_length=1)
     notes: str = "blacklisted"
+
+
+class CompanyUpdateRequest(BaseModel):
+    is_blacklisted: bool | None = None
+    is_whitelisted: bool | None = None
+    notes: str | None = None
+
+
+class CompanyPolicyRequest(BaseModel):
+    filter_mode: Literal["blacklist_only", "whitelist_only", "auto_qualify"] = (
+        "blacklist_only"
+    )
+    whitelist_prompt: str | None = None
+    blacklist_prompt: str | None = None
+    auto_add: bool = True
+
+
+class CompanyQualifyRequest(BaseModel):
+    company_name: str = Field(..., min_length=1)
+    context_text: str = ""
 
 
 class ScanTriggerRequest(BaseModel):
@@ -716,15 +738,203 @@ def create_app() -> FastAPI:
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
-        comp = Company(
-            user_id=user_id,
-            name=payload.name.strip(),
-            is_blacklisted=True,
-            notes=payload.notes or "blacklisted",
-        )
-        session.add(comp)
+        comp = session.scalars(
+            select(Company).where(
+                Company.user_id == user_id,
+                func.lower(Company.name) == payload.name.strip().lower(),
+            )
+        ).first()
+        if comp is None:
+            comp = Company(
+                user_id=user_id,
+                name=payload.name.strip(),
+                is_blacklisted=True,
+                is_whitelisted=False,
+                notes=payload.notes or "blacklisted",
+            )
+            session.add(comp)
+        else:
+            comp.is_blacklisted = True
+            comp.is_whitelisted = False
+            comp.notes = payload.notes or "blacklisted"
         session.commit()
-        return {"id": comp.id, "name": comp.name, "is_blacklisted": comp.is_blacklisted}
+        return {
+            "id": comp.id,
+            "name": comp.name,
+            "is_blacklisted": comp.is_blacklisted,
+            "is_whitelisted": comp.is_whitelisted,
+        }
+
+    @app.get("/api/companies")
+    async def list_companies(
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        rows = session.scalars(
+            select(Company)
+            .where(Company.user_id == user_id)
+            .order_by(Company.name.asc())
+        ).all()
+        return {
+            "companies": [
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "is_blacklisted": c.is_blacklisted,
+                    "is_whitelisted": c.is_whitelisted,
+                    "company_profile_json": c.company_profile_json,
+                    "notes": c.notes,
+                }
+                for c in rows
+            ]
+        }
+
+    @app.post("/api/companies/whitelist")
+    async def add_whitelist(
+        payload: BlacklistRequest,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        comp = session.scalars(
+            select(Company).where(
+                Company.user_id == user_id,
+                func.lower(Company.name) == payload.name.strip().lower(),
+            )
+        ).first()
+        notes_val = "" if payload.notes == "blacklisted" else payload.notes
+        if comp is None:
+            comp = Company(
+                user_id=user_id,
+                name=payload.name.strip(),
+                is_whitelisted=True,
+                is_blacklisted=False,
+                notes=notes_val or "whitelisted",
+            )
+            session.add(comp)
+        else:
+            comp.is_whitelisted = True
+            comp.is_blacklisted = False
+            if notes_val:
+                comp.notes = notes_val
+        session.commit()
+        return {
+            "id": comp.id,
+            "name": comp.name,
+            "is_blacklisted": comp.is_blacklisted,
+            "is_whitelisted": comp.is_whitelisted,
+        }
+
+    @app.patch("/api/companies/{company_id}")
+    async def update_company(
+        company_id: int,
+        payload: CompanyUpdateRequest,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        comp = session.get(Company, company_id)
+        if comp is None or comp.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Company not found.")
+        if payload.is_blacklisted is not None:
+            comp.is_blacklisted = payload.is_blacklisted
+            if payload.is_blacklisted and payload.is_whitelisted is None:
+                comp.is_whitelisted = False
+        if payload.is_whitelisted is not None:
+            comp.is_whitelisted = payload.is_whitelisted
+            if payload.is_whitelisted and payload.is_blacklisted is None:
+                comp.is_blacklisted = False
+        if payload.notes is not None:
+            comp.notes = payload.notes
+        session.commit()
+        return {
+            "id": comp.id,
+            "name": comp.name,
+            "is_blacklisted": comp.is_blacklisted,
+            "is_whitelisted": comp.is_whitelisted,
+            "company_profile_json": comp.company_profile_json,
+            "notes": comp.notes,
+        }
+
+    @app.get("/api/companies/policy")
+    async def get_company_policy(
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        policy = session.scalars(
+            select(CompanyPolicy).where(CompanyPolicy.user_id == user_id)
+        ).first()
+        if policy is None:
+            return {
+                "user_id": user_id,
+                "filter_mode": "blacklist_only",
+                "whitelist_prompt": "",
+                "blacklist_prompt": "",
+                "auto_add": True,
+            }
+        return {
+            "user_id": policy.user_id,
+            "filter_mode": policy.filter_mode,
+            "whitelist_prompt": policy.whitelist_prompt or "",
+            "blacklist_prompt": policy.blacklist_prompt or "",
+            "auto_add": policy.auto_add,
+        }
+
+    @app.put("/api/companies/policy")
+    async def upsert_company_policy(
+        payload: CompanyPolicyRequest,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        policy = session.scalars(
+            select(CompanyPolicy).where(CompanyPolicy.user_id == user_id)
+        ).first()
+        if policy is None:
+            policy = CompanyPolicy(
+                user_id=user_id,
+                filter_mode=payload.filter_mode,
+                whitelist_prompt=payload.whitelist_prompt,
+                blacklist_prompt=payload.blacklist_prompt,
+                auto_add=payload.auto_add,
+            )
+            session.add(policy)
+        else:
+            policy.filter_mode = payload.filter_mode
+            policy.whitelist_prompt = payload.whitelist_prompt
+            policy.blacklist_prompt = payload.blacklist_prompt
+            policy.auto_add = payload.auto_add
+        session.commit()
+        return {
+            "user_id": policy.user_id,
+            "filter_mode": policy.filter_mode,
+            "whitelist_prompt": policy.whitelist_prompt or "",
+            "blacklist_prompt": policy.blacklist_prompt or "",
+            "auto_add": policy.auto_add,
+        }
+
+    @app.post("/api/companies/qualify")
+    async def qualify_company_endpoint(
+        payload: CompanyQualifyRequest,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+        llm: LLMProvider = Depends(get_llm_dep),
+    ) -> dict[str, Any]:
+        policy = session.scalars(
+            select(CompanyPolicy).where(CompanyPolicy.user_id == user_id)
+        ).first()
+        try:
+            result = await CompanyQualifier(llm).qualify_company(
+                session,
+                payload.company_name,
+                payload.context_text,
+                policy=policy,
+                user_id=user_id,
+                commit=True,
+            )
+        except LLMError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"LLM API anahtarı yapılandırılmamış veya ulaşılamıyor: {exc}",
+            ) from exc
+        return result.model_dump(mode="json")
 
     @app.post("/api/scan/trigger")
     async def trigger_scan(

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.companies.qualifier import load_whitelisted_companies
 from src.core.models import RawJobPosting
 from src.db.models import Company, Job
 
@@ -13,7 +16,11 @@ from src.db.models import Company, Job
 class PreFilterConfig(BaseModel):
     """Configuration rules for zero-cost job pre-filtering."""
 
+    filter_mode: Literal["blacklist_only", "whitelist_only", "auto_qualify"] = (
+        "blacklist_only"
+    )
     blacklisted_companies: list[str] = Field(default_factory=list)
+    whitelisted_companies: list[str] = Field(default_factory=list)
     excluded_title_keywords: list[str] = Field(default_factory=list)
     required_work_types: list[str] = Field(default_factory=list)
     allowed_languages: list[str] = Field(default_factory=list)
@@ -75,11 +82,16 @@ def pre_filter_job(
     combined_lower = f"{title_lower}\n{location_lower}\n{description.lower()}"
 
     blocked = {c.strip().lower() for c in cfg.blacklisted_companies if c.strip()}
+    whitelisted = {c.strip().lower() for c in cfg.whitelisted_companies if c.strip()}
     if session is not None:
         blocked |= load_blacklisted_companies(session, user_id=user_id)
+        whitelisted |= load_whitelisted_companies(session, user_id=user_id)
 
     if company_lower and any(b in company_lower for b in blocked):
         reasons.append(f"Blacklisted company: {company_name}")
+    elif cfg.filter_mode == "whitelist_only":
+        if not company_lower or not any(w in company_lower for w in whitelisted):
+            reasons.append(f"Company not in whitelist: {company_name or 'Unknown'}")
 
     for kw in cfg.excluded_title_keywords:
         kw_clean = kw.strip().lower()

@@ -15,6 +15,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -35,6 +36,12 @@ class Company(TimestampMixin, Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_blacklisted: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="0"
+    )
+    is_whitelisted: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
+    company_profile_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON, nullable=True
     )
 
     jobs: Mapped[list[Job]] = relationship(back_populates="company")
@@ -307,3 +314,26 @@ class QAMemory(TimestampMixin, Base):
     question_label: Mapped[str] = mapped_column(String(500))
     answer: Mapped[str] = mapped_column(Text)
     usage_count: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class CompanyPolicy(Base):
+    """Per-user company filtering mode and AI qualification prompts."""
+
+    __tablename__ = "company_policies"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_company_policies_user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(
+        String(64), default="default_user", index=True
+    )
+    filter_mode: Mapped[str] = mapped_column(String(32), default="blacklist_only")
+    whitelist_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    blacklist_prompt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    auto_add: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=text("true")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )

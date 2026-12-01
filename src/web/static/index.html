@@ -485,7 +485,7 @@
         <button id="nav-notifications" class="secondary tab-btn" onclick="showTab('notifications')">
           Bildirimler &amp; Hafıza (<span id="notifCount">0</span>)
         </button>
-        <button id="nav-settings" class="secondary tab-btn" onclick="showTab('settings')">Kara Liste &amp; Ayarlar</button>
+        <button id="nav-settings" class="secondary tab-btn" onclick="showTab('settings')">Şirket Kuralları &amp; Ayarlar</button>
         <button id="logoutBtn" class="ghost sm hidden" onclick="logoutUser()">Çıkış</button>
       </nav>
     </div>
@@ -693,26 +693,107 @@
       </div>
     </section>
 
-    <!-- TAB 4: BLACKLIST & SETTINGS -->
+    <!-- TAB 4: COMPANY POLICIES & SETTINGS -->
     <section id="tab-settings" class="hidden">
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Şirket Kara Listesi</h3>
+          <div>
+            <h3 class="card-title">Şirket Filtreleme Modu &amp; AI Kriterleri</h3>
+            <p class="muted" style="margin: 2px 0 0;">İlan taramasında şirketlerin beyaz/kara listeye alınma kurallarını belirleyin.</p>
+          </div>
+          <button id="savePolicyBtn" onclick="saveCompanyPolicy()">Kuralları Kaydet</button>
         </div>
-        <div class="row">
-          <div class="field" style="flex: 2 1 200px;">
-            <label for="blacklistName">Şirket Adı</label>
-            <input id="blacklistName" type="text" placeholder="Örn: İstenmeyen Ajans A.Ş." />
+        <div class="grid-2">
+          <div class="field">
+            <label for="policyFilterMode">Filtreleme Modu</label>
+            <select id="policyFilterMode">
+              <option value="blacklist_only">Kara Liste Dışı Tümü (blacklist_only)</option>
+              <option value="whitelist_only">Yalnızca Beyaz Liste (whitelist_only)</option>
+              <option value="auto_qualify">AI Otomatik Nitelendirme (auto_qualify)</option>
+            </select>
           </div>
-          <div class="field" style="flex: 2 1 200px;">
-            <label for="blacklistNotes">Not (Opsiyonel)</label>
-            <input id="blacklistNotes" type="text" placeholder="Kara liste nedeni..." />
-          </div>
-          <div style="align-self: flex-end;">
-            <button onclick="addBlacklist()">Kara Listeye Ekle</button>
+          <div class="field" style="justify-content: flex-end;">
+            <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
+              <input id="policyAutoAdd" type="checkbox" checked />
+              AI kararlarını otomatik olarak Beyaz / Kara Listeye kaydet (auto_add)
+            </label>
           </div>
         </div>
-        <div id="blacklistItems" style="margin-top: 12px;"></div>
+        <div class="grid-2" style="margin-top: 12px;">
+          <div class="field">
+            <label for="policyWhitelistPrompt">Beyaz Liste AI Kriteri (Serbest Metin)</label>
+            <textarea id="policyWhitelistPrompt" rows="3" placeholder="Örn: Küresel ürün şirketleri, uzaktan çalışma kültürü, güçlü mühendislik ekipleri..."></textarea>
+          </div>
+          <div class="field">
+            <label for="policyBlacklistPrompt">Kara Liste AI Kriteri (Serbest Metin)</label>
+            <textarea id="policyBlacklistPrompt" rows="3" placeholder="Örn: Dış kaynak (body-shop) ajansları, düşük maaşlı danışmanlık firmaları..."></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">AI Kriter Test Kutusu</h3>
+            <p class="muted" style="margin: 2px 0 0;">Bir firma adını ve kısa açıklamasını girerek AI sınıflandırmasını canlı test edin.</p>
+          </div>
+          <button id="qualifyBtn" class="secondary" onclick="testQualifyCompany()">AI ile Test Et</button>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="qualifyCompanyName">Firma Adı</label>
+            <input id="qualifyCompanyName" type="text" placeholder="Örn: Acme Cloud Inc." />
+          </div>
+          <div class="field">
+            <label for="qualifyContextText">Firma Açıklaması / İlan Özeti</label>
+            <input id="qualifyContextText" type="text" placeholder="Örn: B2B SaaS ürün şirketi, tam uzaktan çalışma..." />
+          </div>
+        </div>
+        <div id="qualifyResultBox" class="audit-box hidden" style="margin-top: 12px;"></div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Beyaz Liste (Whitelist)</h3>
+            <span class="badge badge-green">Öncelikli</span>
+          </div>
+          <div class="row">
+            <div class="field" style="flex: 1 1 140px;">
+              <label for="whitelistName">Şirket Adı</label>
+              <input id="whitelistName" type="text" placeholder="Örn: Hedef Ürün A.Ş." />
+            </div>
+            <div class="field" style="flex: 1 1 140px;">
+              <label for="whitelistNotes">Not (Opsiyonel)</label>
+              <input id="whitelistNotes" type="text" placeholder="Beyaz liste nedeni..." />
+            </div>
+          </div>
+          <div class="row" style="margin-top: 10px;">
+            <button class="success sm" onclick="addWhitelist()">Beyaz Listeye Ekle</button>
+          </div>
+          <div id="whitelistItems" style="margin-top: 12px;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title">Kara Liste (Blacklist)</h3>
+            <span class="badge badge-red">Engelli</span>
+          </div>
+          <div class="row">
+            <div class="field" style="flex: 1 1 140px;">
+              <label for="blacklistName">Şirket Adı</label>
+              <input id="blacklistName" type="text" placeholder="Örn: İstenmeyen Ajans A.Ş." />
+            </div>
+            <div class="field" style="flex: 1 1 140px;">
+              <label for="blacklistNotes">Not (Opsiyonel)</label>
+              <input id="blacklistNotes" type="text" placeholder="Kara liste nedeni..." />
+            </div>
+          </div>
+          <div class="row" style="margin-top: 10px;">
+            <button class="danger sm" onclick="addBlacklist()">Kara Listeye Ekle</button>
+          </div>
+          <div id="blacklistItems" style="margin-top: 12px;"></div>
+        </div>
       </div>
 
       <div class="card">
@@ -1388,8 +1469,23 @@
       `).join("");
     }
 
+    function renderCompanyProfileSummary(profileJson) {
+      if (!profileJson || typeof profileJson !== "object") return "";
+      const entries = Object.entries(profileJson).filter(([, v]) => v !== null && v !== undefined && v !== "");
+      if (!entries.length) return "";
+      const summary = entries.slice(0, 4).map(([k, v]) => {
+        const val = Array.isArray(v) ? v.join(", ") : (typeof v === "object" ? JSON.stringify(v) : String(v));
+        return `${escapeHtml(k)}: ${escapeHtml(val)}`;
+      }).join(" • ");
+      return `<div class="muted" style="font-size: 11px; margin-top: 4px;">AI Profil: ${summary}</div>`;
+    }
+
     async function loadSettingsAndBlacklist() {
-      const [sRes, bRes] = await Promise.all([api("/api/settings"), api("/api/companies/blacklist")]);
+      const [sRes, cRes, pRes] = await Promise.all([
+        api("/api/settings"),
+        api("/api/companies"),
+        api("/api/companies/policy")
+      ]);
       if (sRes.ok) {
         const s = await sRes.json();
         document.getElementById("settingsBox").textContent = JSON.stringify(s, null, 2);
@@ -1411,20 +1507,95 @@
           </div>
         `).join("");
       }
-      if (bRes.ok) {
-        const bData = await bRes.json();
-        const companies = bData.companies || [];
-        document.getElementById("blacklistItems").innerHTML = companies.length
-          ? companies.map(c => `
+      if (pRes.ok) {
+        const p = await pRes.json();
+        document.getElementById("policyFilterMode").value = p.filter_mode || "blacklist_only";
+        document.getElementById("policyWhitelistPrompt").value = p.whitelist_prompt || "";
+        document.getElementById("policyBlacklistPrompt").value = p.blacklist_prompt || "";
+        document.getElementById("policyAutoAdd").checked = Boolean(p.auto_add);
+      }
+      if (cRes.ok) {
+        const cData = await cRes.json();
+        const companies = cData.companies || [];
+        const whitelisted = companies.filter(c => c.is_whitelisted);
+        const blacklisted = companies.filter(c => c.is_blacklisted);
+
+        document.getElementById("whitelistItems").innerHTML = whitelisted.length
+          ? whitelisted.map(c => `
               <div class="list-row">
-                <div>
+                <div style="flex: 1 1 180px; min-width: 0;">
                   <strong>${escapeHtml(c.name)}</strong>
-                  ${c.notes ? `<span class="muted" style="margin-left: 8px;">${escapeHtml(c.notes)}</span>` : ""}
+                  ${c.notes ? `<div class="muted" style="font-size: 12px;">${escapeHtml(c.notes)}</div>` : ""}
+                  ${renderCompanyProfileSummary(c.company_profile_json)}
                 </div>
-                <span class="badge badge-red">Engelli</span>
+                <div class="row">
+                  <button class="ghost sm" onclick="patchCompany(${c.id}, {is_blacklisted: true, is_whitelisted: false})">Kara Listeye Al</button>
+                  <button class="danger sm" onclick="patchCompany(${c.id}, {is_whitelisted: false})">Kaldır</button>
+                </div>
+              </div>
+            `).join("")
+          : `<p class="muted" style="margin:0;">Beyaz listede şirket bulunmuyor.</p>`;
+
+        document.getElementById("blacklistItems").innerHTML = blacklisted.length
+          ? blacklisted.map(c => `
+              <div class="list-row">
+                <div style="flex: 1 1 180px; min-width: 0;">
+                  <strong>${escapeHtml(c.name)}</strong>
+                  ${c.notes ? `<div class="muted" style="font-size: 12px;">${escapeHtml(c.notes)}</div>` : ""}
+                  ${renderCompanyProfileSummary(c.company_profile_json)}
+                </div>
+                <div class="row">
+                  <button class="ghost sm" onclick="patchCompany(${c.id}, {is_whitelisted: true, is_blacklisted: false})">Beyaz Listeye Al</button>
+                  <button class="secondary sm" onclick="patchCompany(${c.id}, {is_blacklisted: false})">Kaldır</button>
+                </div>
               </div>
             `).join("")
           : `<p class="muted" style="margin:0;">Kara listede şirket bulunmuyor.</p>`;
+      }
+    }
+
+    async function saveCompanyPolicy() {
+      const btn = document.getElementById("savePolicyBtn");
+      btn.disabled = true;
+      btn.textContent = "Kaydediliyor...";
+      try {
+        const res = await api("/api/companies/policy", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            filter_mode: document.getElementById("policyFilterMode").value,
+            whitelist_prompt: document.getElementById("policyWhitelistPrompt").value.trim(),
+            blacklist_prompt: document.getElementById("policyBlacklistPrompt").value.trim(),
+            auto_add: document.getElementById("policyAutoAdd").checked
+          })
+        });
+        if (res.ok) {
+          showToast("Şirket filtreleme kuralları kaydedildi.", "success");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Kuralları Kaydet";
+      }
+    }
+
+    async function addWhitelist() {
+      const nameEl = document.getElementById("whitelistName");
+      const notesEl = document.getElementById("whitelistNotes");
+      const name = nameEl.value.trim();
+      if (!name) {
+        showToast("Lütfen şirket adı girin.", "error");
+        return;
+      }
+      const res = await api("/api/companies/whitelist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, notes: notesEl.value.trim() || "whitelisted" })
+      });
+      if (res.ok) {
+        nameEl.value = "";
+        notesEl.value = "";
+        showToast(`${name} beyaz listeye eklendi.`, "success");
+        loadSettingsAndBlacklist();
       }
     }
 
@@ -1446,6 +1617,62 @@
         notesEl.value = "";
         showToast(`${name} kara listeye eklendi.`, "success");
         loadSettingsAndBlacklist();
+      }
+    }
+
+    async function patchCompany(companyId, payload) {
+      const res = await api(`/api/companies/${companyId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      if (res.ok) {
+        showToast("Şirket durumu güncellendi.", "success");
+        loadSettingsAndBlacklist();
+      }
+    }
+
+    async function testQualifyCompany() {
+      const companyName = document.getElementById("qualifyCompanyName").value.trim();
+      const contextText = document.getElementById("qualifyContextText").value.trim();
+      if (!companyName) {
+        showToast("Lütfen test edilecek firma adını girin.", "error");
+        return;
+      }
+      const btn = document.getElementById("qualifyBtn");
+      const box = document.getElementById("qualifyResultBox");
+      btn.disabled = true;
+      btn.textContent = "Analiz Ediliyor...";
+      try {
+        const res = await api("/api/companies/qualify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ company_name: companyName, context_text: contextText })
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const decisionMap = {
+          whitelist: { text: "Beyaz Liste", cls: "badge-green" },
+          blacklist: { text: "Kara Liste", cls: "badge-red" },
+          neutral: { text: "Nötr", cls: "badge-amber" }
+        };
+        const info = decisionMap[data.decision] || { text: data.decision, cls: "badge" };
+        box.innerHTML = `
+          <div class="row" style="justify-content: space-between;">
+            <div class="row">
+              <strong>${escapeHtml(companyName)}</strong>
+              <span class="badge ${info.cls}">${escapeHtml(info.text)}</span>
+              <span class="badge">Güven: %${Number(data.confidence ?? 0)}</span>
+            </div>
+          </div>
+          ${data.reasoning ? `<div style="margin-top: 6px; color: #cbd5e1;">${escapeHtml(data.reasoning)}</div>` : ""}
+          ${renderCompanyProfileSummary(data.extracted_profile)}
+        `;
+        box.classList.remove("hidden");
+        loadSettingsAndBlacklist();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "AI ile Test Et";
       }
     }
 

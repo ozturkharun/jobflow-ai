@@ -6,16 +6,19 @@ import logging
 from typing import Any, Literal
 
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.apply.form_filler import FormFiller
+from src.companies.qualifier import CompanyQualifier
 from src.core.engine import JobSourceEngine
 from src.core.models import FormAnswers, SearchCriteria
 from src.db.base import utcnow
 from src.db.models import (
     Application,
     CandidateProfile,
+    Company,
+    CompanyPolicy,
     Job,
     JobEvaluation,
     Notification,
@@ -143,6 +146,22 @@ class ScanOrchestrator:
 
         evaluator = JobEvaluator(self.llm, min_match_score=self.min_match_score)
         filler = FormFiller(self.llm, dry_run=self.dry_run)
+        policy = self.session.scalars(
+            select(CompanyPolicy).where(CompanyPolicy.user_id == self.user_id)
+        ).first()
+        effective_pf_config = (
+            self.pre_filter_config.model_copy(
+                update={"filter_mode": policy.filter_mode}
+            )
+            if policy is not None
+            else self.pre_filter_config
+        )
+        company_qualifier = (
+            CompanyQualifier(self.llm)
+            if policy is not None
+            and ((policy.whitelist_prompt or "").strip() or (policy.blacklist_prompt or "").strip())
+            else None
+        )
 
         for posting in postings:
             existing = self.session.scalars(
@@ -175,9 +194,28 @@ class ScanOrchestrator:
             self.session.add(job)
             self.session.flush()
 
+            if company_qualifier is not None and posting.company.strip():
+                existing_comp = self.session.scalars(
+                    select(Company).where(
+                        Company.user_id == self.user_id,
+                        func.lower(Company.name) == posting.company.strip().lower(),
+                    )
+                ).first()
+                already_decided = existing_comp is not None and (
+                    existing_comp.is_blacklisted or existing_comp.is_whitelisted
+                )
+                if not already_decided:
+                    await company_qualifier.qualify_company(
+                        self.session,
+                        posting.company,
+                        f"{posting.title}\n{posting.location}\n{posting.description}",
+                        policy=policy,
+                        user_id=self.user_id,
+                    )
+
             pf = pre_filter_job(
                 posting,
-                self.pre_filter_config,
+                effective_pf_config,
                 session=self.session,
                 user_id=self.user_id,
             )
