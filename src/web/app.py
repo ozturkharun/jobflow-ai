@@ -9,7 +9,7 @@ import threading
 from typing import Any, Generator, Literal
 import uuid
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
@@ -21,6 +21,7 @@ from src.auth.dependencies import get_current_user
 from src.auth.security import create_access_token, hash_password, verify_password
 from src.companies.qualifier import CompanyQualifier
 from src.config import get_settings
+from src.core.engine import JobSourceEngine
 from src.core.models import SearchCriteria
 from src.db.base import Base, utcnow
 from src.db.models import (
@@ -97,6 +98,16 @@ def get_llm_dep() -> LLMProvider:
 def get_storage_dep() -> StorageBackend:
     """Resolve the active StorageBackend."""
     return get_storage_backend()
+
+
+def get_engine_dep() -> JobSourceEngine:
+    """Resolve the default LinkedInPlaywrightEngine in headless mode."""
+    settings = get_settings()
+    return LinkedInPlaywrightEngine(
+        profile_dir=Path(settings.browser_profile_dir),
+        headless=True,
+        fetch_descriptions=False,
+    )
 
 
 class RegisterRequest(BaseModel):
@@ -187,6 +198,77 @@ def create_app() -> FastAPI:
             "deployment_mode": settings.deployment_mode,
             "dry_run": settings.dry_run,
         }
+
+    @app.post("/api/system/health-check")
+    async def system_health_check(
+        request: Request,
+        _user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        settings = get_settings()
+
+        # 1. Database check
+        try:
+            session.execute(text("SELECT 1"))
+            db_res = {"ok": True, "detail": "Veritabanı bağlantısı aktif."}
+        except Exception as exc:
+            db_res = {"ok": False, "detail": f"Veritabanı hatası: {exc}"}
+
+        # 2. LLM check (supports dependency_overrides[get_llm_dep] without raising 500/503)
+        llm_res: dict[str, Any] = {
+            "ok": False,
+            "provider": settings.llm_provider,
+            "model": settings.llm_model,
+            "detail": "",
+        }
+        try:
+            llm_provider_fn = request.app.dependency_overrides.get(get_llm_dep, get_llm_dep)
+            llm = llm_provider_fn()
+            llm_res["model"] = getattr(llm, "model", settings.llm_model)
+            reply = await llm.generate_text(
+                "Reply with OK.",
+                system="Reply only OK.",
+                temperature=0.0,
+            )
+            llm_res["ok"] = True
+            llm_res["detail"] = f"Bağlantı başarılı: {reply.strip()[:80]}"
+        except HTTPException as exc:
+            llm_res["detail"] = str(exc.detail)
+        except Exception as exc:
+            llm_res["detail"] = f"LLM hatası: {exc}"
+
+        # 3. LinkedIn Playwright session check
+        linkedin_res: dict[str, Any] = {
+            "ok": False,
+            "authenticated": False,
+            "requires_login": False,
+            "requires_captcha": False,
+            "detail": "",
+        }
+        engine: Any = None
+        try:
+            engine_provider_fn = request.app.dependency_overrides.get(
+                get_engine_dep, get_engine_dep
+            )
+            engine = engine_provider_fn()
+            status_obj = await engine.health_check()
+            linkedin_res = {
+                "ok": bool(status_obj.healthy and status_obj.authenticated),
+                "authenticated": status_obj.authenticated,
+                "requires_login": status_obj.requires_login,
+                "requires_captcha": status_obj.requires_captcha,
+                "detail": status_obj.message,
+            }
+        except Exception as exc:
+            linkedin_res["detail"] = f"LinkedIn kontrol hatası: {exc}"
+        finally:
+            if engine is not None and hasattr(engine, "close"):
+                try:
+                    await engine.close()
+                except Exception:
+                    pass
+
+        return {"db": db_res, "llm": llm_res, "linkedin": linkedin_res}
 
     @app.get("/api/settings")
     async def read_settings(

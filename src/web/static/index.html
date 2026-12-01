@@ -798,6 +798,30 @@
 
       <div class="card">
         <div class="card-header">
+          <div>
+            <h3 class="card-title">Sistem Sağlık Kontrolü</h3>
+            <p class="muted" style="margin: 2px 0 0;">Veritabanı, LLM API ve LinkedIn tarayıcı oturumu bağlantılarını doğrulayın.</p>
+          </div>
+          <button id="healthCheckBtn" onclick="runSystemHealthCheck()">Bağlantıları Test Et</button>
+        </div>
+        <div id="healthCheckGrid" class="grid-3">
+          <div class="kv-box">
+            <div class="kv-label">Veritabanı</div>
+            <div class="kv-value"><span class="badge">Test Edilmedi</span></div>
+          </div>
+          <div class="kv-box">
+            <div class="kv-label">LLM Bağlantısı</div>
+            <div class="kv-value"><span class="badge">Test Edilmedi</span></div>
+          </div>
+          <div class="kv-box">
+            <div class="kv-label">LinkedIn Oturumu</div>
+            <div class="kv-value"><span class="badge">Test Edilmedi</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
           <h3 class="card-title">Çalışma Zamanı Ayarları &amp; Zamanlayıcı Durumu</h3>
           <button class="secondary sm" onclick="loadSettingsAndBlacklist()">Yenile</button>
         </div>
@@ -1705,6 +1729,54 @@
       } finally {
         btn.disabled = false;
         btn.textContent = "Taramayı Başlat";
+      }
+    }
+
+    async function runSystemHealthCheck() {
+      const btn = document.getElementById("healthCheckBtn");
+      const grid = document.getElementById("healthCheckGrid");
+      btn.disabled = true;
+      btn.textContent = "Test Ediliyor...";
+      try {
+        const res = await api("/api/system/health-check", { method: "POST" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const db = data.db || {};
+        const llm = data.llm || {};
+        const li = data.linkedin || {};
+
+        const liBadge = (li.ok && li.authenticated)
+          ? `<span class="badge badge-green">Oturum Açık</span>`
+          : (li.requires_login || li.requires_captcha)
+            ? `<span class="badge badge-amber">${li.requires_captcha ? "CAPTCHA Gerekli" : "Giriş Gerekli"}</span>`
+            : `<span class="badge badge-red">Bağlantı Hatası</span>`;
+
+        grid.innerHTML = `
+          <div class="kv-box">
+            <div class="kv-label">Veritabanı</div>
+            <div class="kv-value" style="margin-top: 4px;">
+              <span class="badge ${db.ok ? "badge-green" : "badge-red"}">${db.ok ? "Sağlıklı" : "Hata"}</span>
+            </div>
+            <div class="muted" style="font-size: 12px; margin-top: 6px;">${escapeHtml(db.detail || "")}</div>
+          </div>
+          <div class="kv-box">
+            <div class="kv-label">LLM Bağlantısı</div>
+            <div class="kv-value" style="margin-top: 4px;">
+              <span class="badge ${llm.ok ? "badge-green" : "badge-red"}">${llm.ok ? "Bağlı" : "Bağlantı Yok"}</span>
+              ${llm.provider ? `<span class="badge" style="margin-left: 4px;">${escapeHtml(llm.provider)}${llm.model ? ` / ${escapeHtml(llm.model)}` : ""}</span>` : ""}
+            </div>
+            <div class="muted" style="font-size: 12px; margin-top: 6px;">${escapeHtml(llm.detail || "")}</div>
+          </div>
+          <div class="kv-box">
+            <div class="kv-label">LinkedIn Oturumu</div>
+            <div class="kv-value" style="margin-top: 4px;">${liBadge}</div>
+            <div class="muted" style="font-size: 12px; margin-top: 6px;">${escapeHtml(li.detail || "")}</div>
+          </div>
+        `;
+        showToast("Sistem sağlık kontrolü tamamlandı.", db.ok && llm.ok && li.ok ? "success" : "info");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Bağlantıları Test Et";
       }
     }
 
