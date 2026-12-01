@@ -1,0 +1,882 @@
+"""Playwright-based LinkedIn job scanner and Easy Apply engine."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import re
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
+
+from playwright.async_api import (
+    BrowserContext,
+    Locator,
+    Page,
+    Playwright,
+    TimeoutError as PlaywrightTimeoutError,
+    async_playwright,
+)
+
+from src.core.models import (
+    ApplyFlowSpec,
+    ApplyResult,
+    EngineStatus,
+    FormAnswers,
+    FormField,
+    RawJobPosting,
+    SearchCriteria,
+)
+
+logger = logging.getLogger(__name__)
+
+_EXPERIENCE_LEVEL_MAP: dict[str, str] = {
+    "internship": "1",
+    "entry": "2",
+    "entry_level": "2",
+    "associate": "3",
+    "mid_senior": "4",
+    "mid-senior": "4",
+    "director": "5",
+    "executive": "6",
+}
+
+_CAPTCHA_MARKERS: tuple[str, ...] = (
+    "/checkpoint/challenge",
+    "/checkpoint/lg/login-submit",
+    "recaptcha",
+    "hcaptcha",
+    "turnstile",
+    "security check",
+    "verify you are human",
+)
+
+_LOGIN_MARKERS: tuple[str, ...] = (
+    "/login",
+    "/uas/login",
+    "/authwall",
+)
+
+
+def extract_job_id(text: str) -> str:
+    """Extract a numeric LinkedIn job ID from a URL, URN, or componentkey string."""
+    if not text:
+        return ""
+    for pattern in (
+        r"urn:li:jobPosting:(\d+)",
+        r"job-card-component-ref-(\d+)",
+        r"/jobs/view/(?:[^/?#]*-)?(\d+)",
+        r"currentJobId=(\d+)",
+        r"-(\d{6,})(?:[/?#]|$)",
+    ):
+        match = re.search(pattern, text)
+        if match:
+            return match.group(1)
+    return ""
+
+
+def _build_search_url(criteria: SearchCriteria) -> str:
+    """Construct a LinkedIn job search URL from SearchCriteria."""
+    params: dict[str, str] = {"keywords": criteria.keywords}
+    if criteria.location:
+        params["location"] = criteria.location
+    if criteria.easy_apply_only:
+        params["f_AL"] = "true"
+    if criteria.remote_only:
+        params["f_WT"] = "2"
+    if criteria.posted_within_days is not None:
+        params["f_TPR"] = f"r{criteria.posted_within_days * 86400}"
+    if criteria.experience_levels:
+        mapped = [
+            _EXPERIENCE_LEVEL_MAP.get(lvl.strip().lower(), lvl.strip())
+            for lvl in criteria.experience_levels
+            if lvl.strip()
+        ]
+        if mapped:
+            params["f_E"] = ",".join(mapped)
+    return f"https://www.linkedin.com/jobs/search/?{urlencode(params)}"
+
+
+class LinkedInPlaywrightEngine:
+    """JobSourceEngine implementation backed by a persistent Playwright context."""
+
+    def __init__(
+        self,
+        profile_dir: str | Path = "browser_profile",
+        headless: bool = True,
+        slow_mo_ms: int = 0,
+        timeout_ms: int = 20_000,
+        fetch_descriptions: bool = True,
+        allow_live_submit: bool = False,
+        walk_apply_steps: bool = True,
+    ) -> None:
+        """Initialize engine configuration without launching the browser yet."""
+        self.profile_dir = Path(profile_dir)
+        self.headless = headless
+        self.slow_mo_ms = slow_mo_ms
+        self.timeout_ms = timeout_ms
+        self.fetch_descriptions = fetch_descriptions
+        self.allow_live_submit = allow_live_submit
+        self.walk_apply_steps = walk_apply_steps
+
+        self._playwright: Playwright | None = None
+        self._context: BrowserContext | None = None
+
+    async def __aenter__(self) -> LinkedInPlaywrightEngine:
+        await self.start()
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        await self.close()
+
+    async def start(self) -> None:
+        """Launch the persistent Chromium browser context if not already running."""
+        if self._context is not None:
+            return
+        self.profile_dir.mkdir(parents=True, exist_ok=True)
+        self._playwright = await async_playwright().start()
+        self._context = await self._playwright.chromium.launch_persistent_context(
+            user_data_dir=str(self.profile_dir),
+            headless=self.headless,
+            slow_mo=self.slow_mo_ms,
+            viewport={"width": 1366, "height": 900},
+            args=["--disable-blink-features=AutomationControlled"],
+        )
+        self._context.set_default_timeout(self.timeout_ms)
+
+    async def close(self) -> None:
+        """Close the persistent browser context and Playwright runtime."""
+        if self._context is not None:
+            await self._context.close()
+            self._context = None
+        if self._playwright is not None:
+            await self._playwright.stop()
+            self._playwright = None
+
+    async def _get_page(self) -> Page:
+        """Ensure the browser is started and return a usable page."""
+        await self.start()
+        assert self._context is not None
+        if self._context.pages:
+            return self._context.pages[0]
+        return await self._context.new_page()
+
+    async def _detect_gate(self, page: Page) -> tuple[bool, bool]:
+        """Return (requires_captcha, requires_login) for the current page."""
+        url_lower = page.url.lower()
+        body_text = ""
+        try:
+            body_text = (await page.inner_text("body")).lower()[:4000]
+        except Exception:
+            pass
+
+        requires_captcha = any(
+            marker in url_lower or marker in body_text for marker in _CAPTCHA_MARKERS
+        )
+        requires_login = any(marker in url_lower for marker in _LOGIN_MARKERS)
+
+        if not requires_login:
+            login_form = page.locator(
+                'form.login__form, input#username, input[name="session_key"]'
+            )
+            try:
+                if await login_form.count() > 0 and await login_form.first.is_visible():
+                    requires_login = True
+            except Exception:
+                pass
+
+        return requires_captcha, requires_login
+
+    async def health_check(self) -> EngineStatus:
+        """Verify browser/session health and detect login or CAPTCHA gates."""
+        try:
+            page = await self._get_page()
+            await page.goto(
+                "https://www.linkedin.com/feed/",
+                wait_until="domcontentloaded",
+                timeout=self.timeout_ms,
+            )
+            await page.wait_for_timeout(1000)
+        except Exception as exc:
+            return EngineStatus(
+                healthy=False,
+                authenticated=False,
+                message=f"Failed to load LinkedIn: {exc}",
+            )
+
+        requires_captcha, requires_login = await self._detect_gate(page)
+        if requires_captcha:
+            return EngineStatus(
+                healthy=False,
+                authenticated=False,
+                requires_captcha=True,
+                requires_login=requires_login,
+                message="LinkedIn security check / CAPTCHA detected. Manual resolution required.",
+            )
+
+        if requires_login or "/feed" not in page.url.lower():
+            return EngineStatus(
+                healthy=True,
+                authenticated=False,
+                requires_login=True,
+                message="LinkedIn session is not authenticated; public job search only.",
+            )
+
+        return EngineStatus(
+            healthy=True,
+            authenticated=True,
+            requires_login=False,
+            message="LinkedIn session is active.",
+        )
+
+    async def search_jobs(self, criteria: SearchCriteria) -> list[RawJobPosting]:
+        """Search LinkedIn for job postings matching criteria."""
+        page = await self._get_page()
+        search_url = _build_search_url(criteria)
+        logger.info("Searching LinkedIn jobs: %s", search_url)
+
+        await page.goto(search_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+        await page.wait_for_timeout(1500)
+
+        requires_captcha, _ = await self._detect_gate(page)
+        if requires_captcha:
+            raise RuntimeError(
+                "LinkedIn CAPTCHA or security challenge encountered during search."
+            )
+
+        # Wait for SDUI authenticated cards, classic authenticated cards, or public guest cards
+        card_selector = (
+            'div[role="button"][componentkey^="job-card-component-ref-"], '
+            "li.jobs-search-results__list-item, "
+            "div.job-card-container, "
+            "ul.jobs-search__results-list li, "
+            "div.base-card"
+        )
+        try:
+            await page.wait_for_selector(card_selector, timeout=12_000)
+        except PlaywrightTimeoutError:
+            logger.warning("No job cards found on page: %s", page.url)
+            return []
+
+        # Scroll to ensure lazy-loaded cards populate up to criteria.limit
+        for _ in range(4):
+            await page.mouse.wheel(0, 1200)
+            await page.wait_for_timeout(500)
+            if (
+                await page.locator(card_selector).count() >= criteria.limit
+            ):
+                break
+
+        if await page.locator('div[role="button"][componentkey^="job-card-component-ref-"]').count() > 0:
+            postings = await self._parse_sdui_cards(page, criteria.limit)
+        elif await page.locator("ul.jobs-search__results-list li").count() > 0:
+            postings = await self._parse_public_cards(page, criteria.limit)
+        else:
+            postings = await self._parse_authenticated_cards(page, criteria.limit)
+
+        if self.fetch_descriptions and postings:
+            for idx, posting in enumerate(postings):
+                if idx > 0:
+                    await asyncio.sleep(random.uniform(1.0, 2.0))
+                desc, clicked = await self.fetch_job_details(posting.url)
+                posting.description = desc
+                posting.raw_metadata["show_more_clicked"] = clicked
+
+        return postings
+
+    async def _parse_sdui_cards(
+        self, page: Page, limit: int
+    ) -> list[RawJobPosting]:
+        """Parse job postings from LinkedIn's authenticated SDUI search-results view."""
+        cards = page.locator('div[role="button"][componentkey^="job-card-component-ref-"]')
+        count = min(await cards.count(), limit)
+        results: list[RawJobPosting] = []
+        seen_ids: set[str] = set()
+
+        for idx in range(count):
+            card = cards.nth(idx)
+            ck = (await card.get_attribute("componentkey")) or ""
+            job_id = extract_job_id(ck)
+            if not job_id or job_id in seen_ids:
+                continue
+            seen_ids.add(job_id)
+
+            raw_text = await self._safe_text(card)
+            lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+            # Filter out duplicate verified-job line if the next line is its clean title
+            cleaned_lines: list[str] = []
+            for ln in lines:
+                if ln.endswith("(Doğrulanmış iş ilanı)") or ln.endswith("(Verified job)"):
+                    continue
+                if not cleaned_lines or cleaned_lines[-1] != ln:
+                    cleaned_lines.append(ln)
+
+            title = cleaned_lines[0] if len(cleaned_lines) > 0 else "Unknown Title"
+            company = cleaned_lines[1] if len(cleaned_lines) > 1 else "Unknown Company"
+            location = cleaned_lines[2] if len(cleaned_lines) > 2 else ""
+
+            text_lower = raw_text.lower()
+            is_easy_apply = "easy apply" in text_lower or "kolay başvuru" in text_lower
+
+            results.append(
+                RawJobPosting(
+                    external_job_id=job_id,
+                    source="linkedin",
+                    title=title,
+                    company=company,
+                    location=location,
+                    url=f"https://www.linkedin.com/jobs/view/{job_id}/",
+                    is_easy_apply=is_easy_apply,
+                    description="",
+                    raw_metadata={"view": "sdui_authenticated"},
+                )
+            )
+        return results
+
+    async def _parse_public_cards(
+        self, page: Page, limit: int
+    ) -> list[RawJobPosting]:
+        """Parse job postings from LinkedIn's unauthenticated public search view."""
+        cards = page.locator("ul.jobs-search__results-list > li")
+        count = min(await cards.count(), limit)
+        results: list[RawJobPosting] = []
+        seen_ids: set[str] = set()
+
+        for idx in range(count):
+            card = cards.nth(idx)
+            link = card.locator("a.base-card__full-link").first
+            href = (await link.get_attribute("href")) or ""
+            urn = (await card.locator("[data-entity-urn]").first.get_attribute("data-entity-urn")) or ""
+            job_id = extract_job_id(urn) or extract_job_id(href)
+            if not job_id or job_id in seen_ids:
+                continue
+            seen_ids.add(job_id)
+
+            title = await self._safe_text(card.locator("h3.base-search-card__title").first)
+            company = await self._safe_text(card.locator("h4.base-search-card__subtitle").first)
+            location = await self._safe_text(card.locator("span.job-search-card__location").first)
+            posted_at = await self._safe_text(card.locator("time").first)
+            card_text = (await self._safe_text(card)).lower()
+            is_easy_apply = "easy apply" in card_text or "kolay başvuru" in card_text
+            full_url = (
+                f"https://www.linkedin.com{href.split('?')[0]}"
+                if href.startswith("/")
+                else (href.split("?")[0] or f"https://www.linkedin.com/jobs/view/{job_id}/")
+            )
+
+            results.append(
+                RawJobPosting(
+                    external_job_id=job_id,
+                    source="linkedin",
+                    title=title or "Unknown Title",
+                    company=company or "Unknown Company",
+                    location=location,
+                    url=href.split("?")[0] if href else f"https://www.linkedin.com/jobs/view/{job_id}/",
+                    is_easy_apply=is_easy_apply,
+                    description="",
+                    posted_at=posted_at or None,
+                    raw_metadata={"view": "public"},
+                )
+            )
+        return results
+
+    async def _parse_authenticated_cards(
+        self, page: Page, limit: int
+    ) -> list[RawJobPosting]:
+        """Parse job postings from LinkedIn's authenticated search view."""
+        cards = page.locator("li.jobs-search-results__list-item, div.job-card-container")
+        count = min(await cards.count(), limit)
+        results: list[RawJobPosting] = []
+        seen_ids: set[str] = set()
+
+        for idx in range(count):
+            card = cards.nth(idx)
+            job_id = (await card.get_attribute("data-occludable-job-id")) or (
+                await card.get_attribute("data-job-id")
+            ) or ""
+            link = card.locator("a.job-card-list__title, a.job-card-container__link").first
+            href = (await link.get_attribute("href")) or ""
+            if not job_id:
+                job_id = extract_job_id(href)
+            if not job_id or job_id in seen_ids:
+                continue
+            seen_ids.add(job_id)
+
+            title = await self._safe_text(link)
+            company = await self._safe_text(
+                card.locator(
+                    ".job-card-container__primary-description, .artdeco-entity-lockup__subtitle"
+                ).first
+            )
+            location = await self._safe_text(
+                card.locator(".job-card-container__metadata-item").first
+            )
+            card_text = (await self._safe_text(card)).lower()
+            is_easy_apply = "easy apply" in card_text or "kolay başvuru" in card_text
+            full_url = (
+                f"https://www.linkedin.com{href.split('?')[0]}"
+                if href.startswith("/")
+                else (href.split("?")[0] or f"https://www.linkedin.com/jobs/view/{job_id}/")
+            )
+
+            results.append(
+                RawJobPosting(
+                    external_job_id=job_id,
+                    source="linkedin",
+                    title=title or "Unknown Title",
+                    company=company or "Unknown Company",
+                    location=location,
+                    url=full_url,
+                    is_easy_apply=is_easy_apply,
+                    description="",
+                    raw_metadata={"view": "authenticated"},
+                )
+            )
+        return results
+
+    async def fetch_job_details(self, job_url: str) -> tuple[str, bool]:
+        """Navigate to a job posting, expand 'Show more'/'Daha fazla göster', and return (description, show_more_clicked)."""
+        page = await self._get_page()
+        await page.goto(job_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+        await page.wait_for_timeout(1200)
+
+        requires_captcha, _ = await self._detect_gate(page)
+        if requires_captcha:
+            raise RuntimeError(
+                "LinkedIn CAPTCHA or security challenge encountered while fetching job details."
+            )
+
+        desc_loc = page.locator(
+            'span[data-testid="expandable-text-box"], '
+            "div.jobs-description__content, "
+            "div#job-details, "
+            "div.show-more-less-html__markup"
+        ).first
+        try:
+            await desc_loc.wait_for(state="visible", timeout=8000)
+        except PlaywrightTimeoutError:
+            return "", False
+
+        show_more_clicked = False
+        expand_btn = desc_loc.locator('button[data-testid="expandable-text-button"]').first
+        if await expand_btn.count() == 0:
+            expand_btn = page.locator(
+                'button[data-testid="expandable-text-button"], '
+                "button.jobs-description__footer-button, "
+                'button:has-text("Daha fazla göster"), '
+                'button:has-text("Show more"), '
+                'button:has-text("See more")'
+            ).first
+
+        try:
+            if await expand_btn.count() > 0 and await expand_btn.is_visible():
+                await expand_btn.click(timeout=3000)
+                await page.wait_for_timeout(400)
+                show_more_clicked = True
+        except Exception:
+            pass
+
+        description = await self._safe_text(desc_loc)
+        return description, show_more_clicked
+
+    async def _fetch_public_description(self, page: Page, card: Locator) -> str:
+        """Click a public job card and read the right-pane description if available."""
+        try:
+            await card.locator("a.base-card__full-link").first.click(timeout=2000)
+            desc_loc = page.locator("div.show-more-less-html__markup").first
+            await desc_loc.wait_for(state="visible", timeout=3000)
+            return await self._safe_text(desc_loc)
+        except Exception:
+            return ""
+
+    async def _fetch_auth_description(self, page: Page, card: Locator) -> str:
+        """Click an authenticated job card and read the detail pane description."""
+        try:
+            await card.click(timeout=2000)
+            desc_loc = page.locator(
+                "div.jobs-description__content, div#job-details"
+            ).first
+            await desc_loc.wait_for(state="visible", timeout=3000)
+            return await self._safe_text(desc_loc)
+        except Exception:
+            return ""
+
+    async def inspect_apply_flow(self, job_url: str) -> ApplyFlowSpec:
+        """Open the Easy Apply modal without submitting and extract form fields."""
+        page = await self._get_page()
+        job_id = extract_job_id(job_url)
+
+        await page.goto(job_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+        await page.wait_for_timeout(1200)
+
+        requires_captcha, requires_login = await self._detect_gate(page)
+        if requires_captcha:
+            return ApplyFlowSpec(
+                job_url=job_url,
+                external_job_id=job_id,
+                is_easy_apply=False,
+                notes="Blocked by LinkedIn CAPTCHA / security challenge.",
+            )
+        if requires_login:
+            return ApplyFlowSpec(
+                job_url=job_url,
+                external_job_id=job_id,
+                is_easy_apply=False,
+                notes="Authentication required to inspect Easy Apply flow.",
+            )
+
+        easy_apply_btn = page.locator(
+            'button.jobs-apply-button:has-text("Easy Apply"), '
+            'button.jobs-apply-button:has-text("Kolay Başvuru"), '
+            'div.jobs-apply-button--top-card button:has-text("Easy Apply"), '
+            'div.jobs-apply-button--top-card button:has-text("Kolay Başvuru"), '
+            'button:has-text("Easy Apply"), '
+            'button:has-text("Kolay Başvuru"), '
+            'button[aria-label*="Easy Apply"], '
+            'button[aria-label*="kolay başvuru" i]'
+        ).first
+
+        try:
+            if await easy_apply_btn.count() == 0 or not await easy_apply_btn.is_visible():
+                return ApplyFlowSpec(
+                    job_url=job_url,
+                    external_job_id=job_id,
+                    is_easy_apply=False,
+                    notes="Easy Apply button not available on this posting.",
+                )
+            await easy_apply_btn.click(timeout=5000)
+        except Exception as exc:
+            return ApplyFlowSpec(
+                job_url=job_url,
+                external_job_id=job_id,
+                is_easy_apply=False,
+                notes=f"Could not open Easy Apply modal: {exc}",
+            )
+
+        modal = page.locator(
+            'dialog[open], dialog[data-testid="dialog"], div.jobs-easy-apply-modal, div[role="dialog"]'
+        ).first
+        try:
+            await modal.wait_for(state="visible", timeout=6000)
+            await page.wait_for_timeout(800)
+        except PlaywrightTimeoutError:
+            return ApplyFlowSpec(
+                job_url=job_url,
+                external_job_id=job_id,
+                is_easy_apply=False,
+                notes="Easy Apply modal did not appear.",
+            )
+
+        all_fields: list[FormField] = []
+        filled_log: list[str] = []
+        reached_submit_screen = False
+        blocker = ""
+        detected_total_steps = 1
+        steps_visited = 0
+
+        try:
+            max_steps = 12 if self.walk_apply_steps else 1
+            for step_idx in range(max_steps):
+                steps_visited = step_idx + 1
+                modal_text = await self._safe_text(modal)
+                step_match = re.search(
+                    r"(\d+)\s*/\s*(\d+)\s*(?:sayfa|page)?", modal_text, re.I
+                )
+                if step_match:
+                    detected_total_steps = max(
+                        detected_total_steps, int(step_match.group(2))
+                    )
+
+                step_fields = await self._extract_modal_fields(modal, step_index=step_idx)
+                all_fields.extend(step_fields)
+
+                # HARD SAFETY GUARD: never click Submit application / Başvuruyu gönder
+                submit_btn = modal.locator(
+                    'button:has-text("Başvuruyu gönder"), '
+                    'button:has-text("Submit application"), '
+                    'button[aria-label*="Submit application" i], '
+                    'button[aria-label*="Başvuruyu gönder" i]'
+                ).first
+                if await submit_btn.count() > 0 and await submit_btn.is_visible():
+                    reached_submit_screen = True
+                    break
+
+                if not self.walk_apply_steps:
+                    break
+
+                filled_here = await self._fill_empty_required_for_walk(modal)
+                filled_log.extend(filled_here)
+
+                next_btn = modal.locator(
+                    'button[aria-label*="Continue to next step"], '
+                    'button[aria-label*="Sonraki adıma" i], '
+                    'button:has-text("İleri"), '
+                    'button:has-text("Next"), '
+                    'button:has-text("İncele"), '
+                    'button:has-text("Review")'
+                ).first
+                if await next_btn.count() == 0 or not await next_btn.is_visible():
+                    break
+
+                prev_text = modal_text
+                await next_btn.click(timeout=4000)
+                await page.wait_for_timeout(1200)
+
+                new_text = await self._safe_text(modal)
+                # Check if we didn't advance due to validation error
+                if new_text == prev_text or (
+                    step_match
+                    and re.search(
+                        rf"\b{re.escape(step_match.group(1))}\s*/\s*{re.escape(step_match.group(2))}\b",
+                        new_text,
+                    )
+                    and await submit_btn.count() == 0
+                ):
+                    err_loc = modal.locator(
+                        '[role="alert"], .artdeco-inline-feedback--error'
+                    ).first
+                    err_msg = await self._safe_text(err_loc)
+                    blocker = (
+                        f"Step {step_idx} did not advance"
+                        + (f": {err_msg}" if err_msg else " (validation or missing required field)")
+                    )
+                    break
+        finally:
+            # Always dismiss and discard the modal without submitting
+            await self._dismiss_modal(page, modal)
+
+        requires_resume = any(f.field_type == "file" for f in all_fields)
+        total_steps = max(detected_total_steps, steps_visited)
+        notes_parts = [
+            f"Walked {steps_visited}/{total_steps} step(s) without submitting",
+            f"reached_submit_screen={reached_submit_screen}",
+        ]
+        if filled_log:
+            notes_parts.append(f"filled={filled_log}")
+        if blocker:
+            notes_parts.append(f"blocker={blocker}")
+
+        return ApplyFlowSpec(
+            job_url=job_url,
+            external_job_id=job_id,
+            is_easy_apply=True,
+            total_steps=total_steps,
+            fields=all_fields,
+            requires_resume_upload=requires_resume,
+            notes="; ".join(notes_parts),
+        )
+
+    async def _extract_modal_fields(
+        self, modal: Locator, step_index: int
+    ) -> list[FormField]:
+        """Extract visible input, select, textarea, and file fields from a modal."""
+        fields: list[FormField] = []
+        controls = modal.locator("input, select, textarea")
+        total = await controls.count()
+
+        for idx in range(total):
+            ctrl = controls.nth(idx)
+            try:
+                tag = await ctrl.evaluate("el => el.tagName.toLowerCase()")
+                input_type = (await ctrl.get_attribute("type") or "text").lower()
+                if input_type in ("hidden", "submit", "button", "reset"):
+                    continue
+
+                ctrl_id = (await ctrl.get_attribute("id")) or f"field_{step_index}_{idx}"
+                name = (await ctrl.get_attribute("name")) or ctrl_id
+                label = await self._resolve_label(modal, ctrl, ctrl_id)
+                required = (
+                    (await ctrl.get_attribute("required")) is not None
+                    or (await ctrl.get_attribute("aria-required")) == "true"
+                    or "*" in label
+                )
+                options: list[str] = []
+                field_type = self._map_field_type(tag, input_type)
+
+                if tag == "select":
+                    opt_locs = ctrl.locator("option")
+                    for o_idx in range(await opt_locs.count()):
+                        opt_text = (await opt_locs.nth(o_idx).inner_text()).strip()
+                        if opt_text:
+                            options.append(opt_text)
+
+                current_value: str | None = None
+                if field_type not in ("file", "radio", "checkbox"):
+                    try:
+                        val = await ctrl.input_value()
+                        current_value = val if val != "" else None
+                    except Exception:
+                        pass
+
+                fields.append(
+                    FormField(
+                        field_id=name,
+                        label=label or name,
+                        field_type=field_type,
+                        required=required,
+                        options=options,
+                        current_value=current_value,
+                        step_index=step_index,
+                    )
+                )
+            except Exception:
+                continue
+
+        return fields
+
+    async def _resolve_label(
+        self, modal: Locator, ctrl: Locator, ctrl_id: str
+    ) -> str:
+        """Find the human-readable label for a form control."""
+        aria_label = await ctrl.get_attribute("aria-label")
+        if aria_label:
+            return aria_label.strip()
+        if ctrl_id:
+            label_loc = modal.locator(f'label[for="{ctrl_id}"]').first
+            if await label_loc.count() > 0:
+                text = await self._safe_text(label_loc)
+                if text:
+                    return text
+        return ""
+
+    @staticmethod
+    def _map_field_type(tag: str, input_type: str) -> str:
+        """Normalize HTML tag/type into FormField.field_type literals."""
+        if tag == "textarea":
+            return "textarea"
+        if tag == "select":
+            return "select"
+        if input_type in ("radio", "checkbox", "file", "number", "date"):
+            return input_type
+        if input_type in ("text", "email", "tel", "url", "search"):
+            return "text"
+        return "unknown"
+
+    async def _fill_empty_required_for_walk(self, modal: Locator) -> list[str]:
+        """Fill empty required fields with safe non-destructive test values to walk steps."""
+        filled: list[str] = []
+        controls = modal.locator("input, select, textarea")
+        total = await controls.count()
+
+        for idx in range(total):
+            ctrl = controls.nth(idx)
+            try:
+                if not await ctrl.is_visible():
+                    continue
+                tag = await ctrl.evaluate("el => el.tagName.toLowerCase()")
+                input_type = (await ctrl.get_attribute("type") or "text").lower()
+                if input_type in ("hidden", "submit", "button", "reset", "file"):
+                    continue
+
+                ctrl_id = (await ctrl.get_attribute("id")) or f"ctrl_{idx}"
+                label = await self._resolve_label(modal, ctrl, ctrl_id)
+                label_lower = label.lower()
+
+                if tag == "select":
+                    current = await ctrl.input_value()
+                    if not current or current.lower() in ("", "select an option"):
+                        opts = ctrl.locator("option")
+                        for o_idx in range(await opts.count()):
+                            val = (await opts.nth(o_idx).get_attribute("value")) or ""
+                            txt = (await opts.nth(o_idx).inner_text()).strip().lower()
+                            if val and "select" not in txt and "seç" not in txt:
+                                await ctrl.select_option(value=val)
+                                filled.append(f"{label or ctrl_id}={val}")
+                                break
+                elif input_type == "radio":
+                    name = await ctrl.get_attribute("name")
+                    if name:
+                        group = modal.locator(f'input[type="radio"][name="{name}"]')
+                        any_checked = False
+                        for g_idx in range(await group.count()):
+                            if await group.nth(g_idx).is_checked():
+                                any_checked = True
+                                break
+                        if not any_checked:
+                            await ctrl.check(force=True)
+                            filled.append(f"{label or name}=checked")
+                elif input_type == "checkbox":
+                    is_req = (
+                        (await ctrl.get_attribute("required")) is not None
+                        or (await ctrl.get_attribute("aria-required")) == "true"
+                        or "*" in label
+                    )
+                    if is_req and not await ctrl.is_checked():
+                        await ctrl.check(force=True)
+                        filled.append(f"{label or ctrl_id}=True")
+                else:
+                    current = (await ctrl.input_value()).strip()
+                    if not current:
+                        if input_type == "number" or any(
+                            k in label_lower
+                            for k in ("year", "yıl", "deneyim", "experience", "maaş", "salary")
+                        ):
+                            val = "3"
+                        elif any(k in label_lower for k in ("city", "şehir", "location", "konum")):
+                            val = "Istanbul"
+                        else:
+                            val = "3"
+                        await ctrl.fill(val)
+                        filled.append(f"{label or ctrl_id}={val}")
+            except Exception:
+                continue
+
+        return filled
+
+    async def _dismiss_modal(self, page: Page, modal: Locator) -> None:
+        """Close the Easy Apply modal and discard draft if prompted."""
+        try:
+            dismiss_btn = modal.locator(
+                'button[aria-label="Dismiss"], button[aria-label="Kapat"], button[data-testid="dialog-close-button"]'
+            ).first
+            if await dismiss_btn.count() > 0:
+                await dismiss_btn.click(timeout=2000)
+            else:
+                await page.keyboard.press("Escape")
+            await page.wait_for_timeout(400)
+            discard_btn = page.locator(
+                'button[data-control-name="discard_application_confirm_btn"], '
+                'button:text-is("Discard"), '
+                'button:text-is("At"), '
+                'button:text-is("Sil"), '
+                'button:text-is("Vazgeç")'
+            ).first
+            if await discard_btn.count() > 0:
+                await discard_btn.click(timeout=2000)
+        except Exception:
+            pass
+
+    async def submit_easy_apply(
+        self, job_url: str, answers: FormAnswers
+    ) -> ApplyResult:
+        """Phase 0 dry-run safeguard: never submits a live application."""
+        job_id = extract_job_id(job_url)
+        if answers.dry_run or not self.allow_live_submit:
+            return ApplyResult(
+                job_url=job_url,
+                external_job_id=job_id,
+                status="dry_run" if answers.dry_run else "blocked",
+                dry_run=True,
+                message=(
+                    "Phase 0 dry-run safeguard active: no application was submitted."
+                ),
+            )
+
+        return ApplyResult(
+            job_url=job_url,
+            external_job_id=job_id,
+            status="blocked",
+            dry_run=True,
+            message="Live submission is not enabled in Phase 0.",
+        )
+
+    @staticmethod
+    async def _safe_text(locator: Locator) -> str:
+        """Safely extract stripped inner text from a locator."""
+        try:
+            if await locator.count() == 0:
+                return ""
+            return (await locator.inner_text(timeout=2000)).strip()
+        except Exception:
+            return ""

@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+export DISPLAY="${DISPLAY:-:99}"
+
+# Clean up stale Xvfb lock on container restart
+rm -f /tmp/.X99-lock
+
+Xvfb "${DISPLAY}" -screen 0 1280x800x24 -ac +extension GLX +render -noreset >/tmp/xvfb.log 2>&1 &
+sleep 1
+
+fluxbox >/tmp/fluxbox.log 2>&1 &
+
+if [ -n "${VNC_PASSWORD:-}" ]; then
+    x11vnc -display "${DISPLAY}" -forever -shared -rfbport 5900 -passwd "${VNC_PASSWORD}" >/tmp/x11vnc.log 2>&1 &
+else
+    x11vnc -display "${DISPLAY}" -forever -shared -rfbport 5900 -nopw >/tmp/x11vnc.log 2>&1 &
+fi
+
+websockify --web=/usr/share/novnc/ 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
+
+echo "Display ${DISPLAY} ready: noVNC listening on port 6080 -> VNC 5900"
+
+exec "$@"

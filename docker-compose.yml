@@ -1,0 +1,15 @@
+services:
+  jobflow-ai:
+    build: .
+    container_name: jobflow-ai
+    shm_size: "1gb"
+    env_file:
+      - .env
+    ports:
+      - "8000:8000"
+      - "6080:6080"
+    volumes:
+      - ./data:/app/data
+      - ./browser_profile:/app/browser_profile
+      - ./output:/app/output
+    restart: unless-stopped
