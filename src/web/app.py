@@ -1024,6 +1024,7 @@ def create_app() -> FastAPI:
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
         llm: LLMProvider = Depends(get_llm_dep),
+        engine: JobSourceEngine = Depends(get_engine_dep),
     ) -> dict[str, Any]:
         settings = get_settings()
         criteria = SearchCriteria(
@@ -1033,13 +1034,7 @@ def create_app() -> FastAPI:
             easy_apply_only=payload.easy_apply_only,
             remote_only=payload.remote_only,
         )
-        engine = LinkedInPlaywrightEngine(
-            profile_dir=Path(settings.browser_profile_dir),
-            headless=settings.headless,
-            fetch_descriptions=True,
-            allow_live_submit=not settings.dry_run,
-        )
-        async with engine:
+        try:
             orch = ScanOrchestrator(
                 session,
                 engine,
@@ -1051,6 +1046,12 @@ def create_app() -> FastAPI:
             )
             summary = await orch.run_scan(criteria)
             return summary.model_dump(mode="json")
+        finally:
+            if hasattr(engine, "close"):
+                try:
+                    await engine.close()
+                except Exception:
+                    pass
 
     return app
 
