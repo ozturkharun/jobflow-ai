@@ -868,6 +868,47 @@
       <div class="card">
         <div class="card-header">
           <div>
+            <h3 class="card-title">LLM &amp; API Ayarları</h3>
+            <p class="muted" style="margin: 2px 0 0;">Yapay zeka sağlayıcısı, model ve API anahtarını çalışma zamanında güncelleyin.</p>
+          </div>
+          <span id="llmApiKeyBadge" class="badge">Kontrol ediliyor...</span>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="llmProviderSelect">Sağlayıcı</label>
+            <select id="llmProviderSelect">
+              <option value="gemini">Gemini (Google AI Studio)</option>
+              <option value="openai">OpenAI</option>
+              <option value="ollama">Ollama (Yerel)</option>
+              <option value="anthropic">Anthropic Claude</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="llmModelInput">Model</label>
+            <input id="llmModelInput" type="text" placeholder="Örn: gemini-3.5-flash, gpt-4o-mini, llama3.1" />
+          </div>
+          <div class="field">
+            <label for="llmFallbackInput">Yedek Model (Opsiyonel)</label>
+            <input id="llmFallbackInput" type="text" placeholder="Örn: gemini-flash-lite-latest" />
+          </div>
+          <div class="field">
+            <label for="llmApiKeyInput">API Anahtarı (Mevcut anahtarı korumak için boş bırakın)</label>
+            <input id="llmApiKeyInput" type="password" autocomplete="new-password" placeholder="••••••••••••" />
+          </div>
+        </div>
+        <div class="field" style="margin-top: 10px;">
+          <label for="llmBaseUrlInput">Base URL (Opsiyonel — Ollama veya özel uç noktalar için)</label>
+          <input id="llmBaseUrlInput" type="text" placeholder="Örn: http://localhost:11434" />
+        </div>
+        <div class="row" style="margin-top: 12px;">
+          <button id="saveLlmBtn" onclick="saveLLMSettings()">API Ayarlarını Kaydet</button>
+          <button id="saveAndTestLlmBtn" class="secondary" onclick="saveAndTestLLM()">Kaydet ve LLM'i Test Et</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
             <h3 class="card-title">Sistem Sağlık Kontrolü</h3>
             <p class="muted" style="margin: 2px 0 0;">Veritabanı, LinkedIn tarayıcı oturumu ve LLM API bağlantılarını sırayla doğrulayın.</p>
           </div>
@@ -1588,11 +1629,73 @@
       return `<div class="muted" style="font-size: 11px; margin-top: 4px;">AI Profil: ${summary}</div>`;
     }
 
+    async function loadLLMSettings() {
+      const res = await api("/api/settings/llm");
+      if (!res.ok) return;
+      const d = await res.json();
+      document.getElementById("llmProviderSelect").value = d.provider || "gemini";
+      document.getElementById("llmModelInput").value = d.model || "";
+      document.getElementById("llmFallbackInput").value = d.fallback_model || "";
+      document.getElementById("llmBaseUrlInput").value = d.base_url || "";
+      document.getElementById("llmApiKeyInput").value = "";
+      const badge = document.getElementById("llmApiKeyBadge");
+      if (d.has_api_key) {
+        badge.textContent = `Anahtar Kayıtlı (${d.api_key_masked || "***"})`;
+        badge.className = "badge badge-green";
+      } else {
+        badge.textContent = "Anahtar Ayarlanmamış";
+        badge.className = "badge badge-amber";
+      }
+    }
+
+    async function saveLLMSettings() {
+      const btn = document.getElementById("saveLlmBtn");
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> Kaydediliyor...`;
+      try {
+        const payload = {
+          provider: document.getElementById("llmProviderSelect").value,
+          model: document.getElementById("llmModelInput").value.trim(),
+          fallback_model: document.getElementById("llmFallbackInput").value.trim(),
+          base_url: document.getElementById("llmBaseUrlInput").value.trim(),
+          api_key: document.getElementById("llmApiKeyInput").value.trim()
+        };
+        const res = await api("/api/settings/llm", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) return false;
+        showToast("LLM & API ayarları kaydedildi.", "success");
+        await Promise.all([loadLLMSettings(), loadSettingsAndBlacklist()]);
+        return true;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "API Ayarlarını Kaydet";
+      }
+    }
+
+    async function saveAndTestLLM() {
+      const btn = document.getElementById("saveAndTestLlmBtn");
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> Kaydediliyor &amp; Test Ediliyor...`;
+      try {
+        const ok = await saveLLMSettings();
+        if (ok) {
+          await retestHealthCard("llm");
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Kaydet ve LLM'i Test Et";
+      }
+    }
+
     async function loadSettingsAndBlacklist() {
       const [sRes, cRes, pRes] = await Promise.all([
         api("/api/settings"),
         api("/api/companies"),
-        api("/api/companies/policy")
+        api("/api/companies/policy"),
+        loadLLMSettings()
       ]);
       if (sRes.ok) {
         const s = await sRes.json();

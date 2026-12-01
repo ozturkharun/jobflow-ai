@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 import threading
@@ -43,6 +44,12 @@ from src.db.session import create_db_engine, get_session_factory
 from src.engines.linkedin_playwright import LinkedInPlaywrightEngine
 from src.llm.base import LLMError, LLMProvider
 from src.llm.factory import get_llm_provider
+from src.llm.settings_store import (
+    LLMRuntimeSettings,
+    load_llm_runtime_settings,
+    mask_api_key,
+    save_llm_runtime_settings,
+)
 from src.orchestrator import ScanOrchestrator
 from src.resume.parser import extract_resume_text, parse_resume_to_canonical
 from src.resume.service import confirm_candidate_profile, upsert_candidate_profile
@@ -156,6 +163,47 @@ class CompanyQualifyRequest(BaseModel):
     context_text: str = ""
 
 
+class LLMSettingsUpdateRequest(BaseModel):
+    provider: Literal["gemini", "openai", "ollama", "anthropic"]
+    model: str = Field(..., min_length=1)
+    fallback_model: str = ""
+    base_url: str = ""
+    api_key: str = ""
+
+
+def _effective_llm_summary() -> dict[str, Any]:
+    """Return effective LLM settings with masked API key (never raw)."""
+    settings = get_settings()
+    runtime = load_llm_runtime_settings()
+
+    provider = (runtime.provider if runtime and runtime.provider else settings.llm_provider).strip().lower()
+    model = (runtime.model if runtime and runtime.model else settings.llm_model).strip()
+    fallback_model = (
+        runtime.fallback_model
+        if runtime and runtime.fallback_model
+        else settings.llm_fallback_model
+    ).strip()
+    base_url = (
+        runtime.base_url
+        if runtime and runtime.base_url
+        else (os.getenv("LLM_BASE_URL") or "")
+    ).strip()
+    raw_key = (
+        runtime.api_key
+        if runtime and runtime.api_key
+        else (os.getenv("LLM_API_KEY") or "")
+    ).strip()
+
+    return {
+        "provider": provider,
+        "model": model,
+        "fallback_model": fallback_model,
+        "base_url": base_url,
+        "has_api_key": bool(raw_key),
+        "api_key_masked": mask_api_key(raw_key),
+    }
+
+
 class ScanTriggerRequest(BaseModel):
     keywords: str = Field(..., min_length=1)
     location: str = ""
@@ -208,17 +256,17 @@ def create_app() -> FastAPI:
             return {"ok": False, "detail": f"Veritabanı hatası: {exc}"}
 
     async def _check_llm_health(request: Request) -> dict[str, Any]:
-        settings = get_settings()
+        eff = _effective_llm_summary()
         llm_res: dict[str, Any] = {
             "ok": False,
-            "provider": settings.llm_provider,
-            "model": settings.llm_model,
+            "provider": eff["provider"],
+            "model": eff["model"],
             "detail": "",
         }
         try:
             llm_provider_fn = request.app.dependency_overrides.get(get_llm_dep, get_llm_dep)
             llm = llm_provider_fn()
-            llm_res["model"] = getattr(llm, "model", settings.llm_model)
+            llm_res["model"] = getattr(llm, "model", eff["model"])
             reply = await asyncio.wait_for(
                 llm.generate_text(
                     "Reply with OK.",
@@ -306,6 +354,7 @@ def create_app() -> FastAPI:
         _user_id: str = Depends(get_current_user),
     ) -> dict[str, Any]:
         settings = get_settings()
+        eff_llm = _effective_llm_summary()
         return {
             "deployment_mode": settings.deployment_mode,
             "auth_mode": settings.auth_mode,
@@ -315,11 +364,34 @@ def create_app() -> FastAPI:
             "daily_apply_limit": settings.daily_apply_limit,
             "preferred_summary_lang": settings.preferred_summary_lang,
             "dry_run": settings.dry_run,
-            "llm_provider": settings.llm_provider,
-            "llm_model": settings.llm_model,
+            "llm_provider": eff_llm["provider"],
+            "llm_model": eff_llm["model"],
             "scheduler_enabled": settings.scheduler_enabled,
             "scan_interval_minutes": settings.scan_interval_minutes,
         }
+
+    @app.get("/api/settings/llm")
+    async def get_llm_settings_endpoint(
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        return _effective_llm_summary()
+
+    @app.put("/api/settings/llm")
+    async def update_llm_settings_endpoint(
+        payload: LLMSettingsUpdateRequest,
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        save_llm_runtime_settings(
+            LLMRuntimeSettings(
+                provider=payload.provider,
+                model=payload.model,
+                fallback_model=payload.fallback_model,
+                base_url=payload.base_url,
+                api_key=payload.api_key,
+            ),
+            preserve_existing_key=True,
+        )
+        return _effective_llm_summary()
 
     @app.post("/api/auth/register")
     async def register(

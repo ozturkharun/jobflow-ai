@@ -13,6 +13,7 @@ from src.llm.providers import (
     GeminiProvider,
     OpenAICompatibleProvider,
 )
+from src.llm.settings_store import load_llm_runtime_settings
 
 DEFAULT_MODELS: dict[str, str] = {
     "gemini": "gemini-3.5-flash",
@@ -38,8 +39,14 @@ def get_llm_provider(
     `LLM_MATCH_MODEL`, `LLM_FORM_MODEL`).
     """
     load_dotenv()
+    runtime = load_llm_runtime_settings()
 
-    provider_name = (provider or os.getenv("LLM_PROVIDER") or "gemini").strip().lower()
+    provider_name = (
+        provider
+        or (runtime.provider.strip() if runtime and runtime.provider.strip() else None)
+        or os.getenv("LLM_PROVIDER")
+        or "gemini"
+    ).strip().lower()
     if provider_name not in DEFAULT_MODELS:
         raise ValueError(
             f"Unsupported LLM_PROVIDER: {provider_name!r}. "
@@ -50,17 +57,38 @@ def get_llm_provider(
     resolved_model = (
         model
         or (task_model.strip() if task_model else None)
+        or (runtime.model.strip() if runtime and runtime.model.strip() else None)
         or (os.getenv("LLM_MODEL") or "").strip()
         or DEFAULT_MODELS[provider_name]
     )
     resolved_api_key = (
-        api_key if api_key is not None else os.getenv("LLM_API_KEY", "")
+        api_key
+        if api_key is not None
+        else (
+            runtime.api_key.strip()
+            if runtime and runtime.api_key.strip()
+            else os.getenv("LLM_API_KEY", "")
+        )
     )
     resolved_base_url = (
-        base_url if base_url is not None else (os.getenv("LLM_BASE_URL") or "").strip() or None
+        base_url
+        if base_url is not None
+        else (
+            (runtime.base_url.strip() if runtime and runtime.base_url.strip() else None)
+            or (os.getenv("LLM_BASE_URL") or "").strip()
+            or None
+        )
     )
 
-    resolved_fallback_model = (os.getenv("LLM_FALLBACK_MODEL") or "").strip() or None
+    resolved_fallback_model = (
+        (
+            runtime.fallback_model.strip()
+            if runtime and runtime.fallback_model.strip()
+            else None
+        )
+        or (os.getenv("LLM_FALLBACK_MODEL") or "").strip()
+        or None
+    )
 
     if provider_name == "gemini":
         return GeminiProvider(
