@@ -43,7 +43,7 @@ docker compose exec jobflow-ai python scripts/test_authenticated_flow.py --login
 
 3. Complete the LinkedIn login (and any 2FA/checkpoint) in the `noVNC` browser window. Your session is persisted in `./browser_profile/`.
 
-*(Alternative: you can also run `docker compose exec -p 8000:8000 jobflow-ai python scripts/web_login_bridge.py` and open `http://<linux-ip>:8000`.)*
+*(Alternative: you can also run `docker compose exec jobflow-ai python scripts/web_login_bridge.py` and open `http://<linux-ip>:8000`.)*
 
 ## 5. Run Phase 0 Smoke Tests & Verification
 

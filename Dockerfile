@@ -21,7 +21,7 @@ WORKDIR /app
 # Install Python dependencies first for better layer caching
 COPY pyproject.toml ./
 COPY src ./src
-RUN pip install --no-cache-dir -e ".[dev]" \
+RUN pip install --no-cache-dir --ignore-installed typing-extensions -e ".[dev]" \
     && playwright install chromium
 
 # Copy remaining project files
