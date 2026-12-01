@@ -876,7 +876,7 @@
         <div class="grid-2">
           <div class="field">
             <label for="llmProviderSelect">Sağlayıcı</label>
-            <select id="llmProviderSelect">
+            <select id="llmProviderSelect" onchange="onLLMProviderChange()">
               <option value="gemini">Gemini (Google AI Studio)</option>
               <option value="openai">OpenAI</option>
               <option value="ollama">Ollama (Yerel)</option>
@@ -1633,24 +1633,54 @@
       return `<div class="muted" style="font-size: 11px; margin-top: 4px;">AI Profil: ${summary}</div>`;
     }
 
+    let savedLlmProvider = "gemini";
+    let savedLlmHasKey = false;
+    let savedLlmKeyMasked = "";
+
+    function updateLLMApiKeyBadge(provider) {
+      const badge = document.getElementById("llmApiKeyBadge");
+      if (provider === savedLlmProvider) {
+        if (savedLlmHasKey) {
+          badge.textContent = `Anahtar Kayıtlı (${savedLlmKeyMasked || "***"})`;
+          badge.className = "badge badge-green";
+        } else {
+          badge.textContent = "Anahtar Ayarlanmamış";
+          badge.className = "badge badge-amber";
+        }
+      } else if (provider === "ollama") {
+        badge.textContent = "Yerel (Anahtar opsiyonel)";
+        badge.className = "badge badge-blue";
+      } else {
+        badge.textContent = "Yeni sağlayıcı için anahtar girin";
+        badge.className = "badge badge-amber";
+      }
+    }
+
+    function onLLMProviderChange() {
+      const provider = document.getElementById("llmProviderSelect").value;
+      document.getElementById("llmModelList").innerHTML = "";
+      document.getElementById("scanModelsStatus").textContent = "";
+      updateLLMApiKeyBadge(provider);
+      const typedKey = document.getElementById("llmApiKeyInput").value.trim();
+      if ((provider === savedLlmProvider && savedLlmHasKey) || provider === "ollama" || typedKey !== "") {
+        scanLLMModels(true);
+      }
+    }
+
     async function loadLLMSettings() {
       const res = await api("/api/settings/llm");
       if (!res.ok) return;
       const d = await res.json();
-      document.getElementById("llmProviderSelect").value = d.provider || "gemini";
+      savedLlmProvider = d.provider || "gemini";
+      savedLlmHasKey = Boolean(d.has_api_key);
+      savedLlmKeyMasked = d.api_key_masked || "";
+      document.getElementById("llmProviderSelect").value = savedLlmProvider;
       document.getElementById("llmModelInput").value = d.model || "";
       document.getElementById("llmFallbackInput").value = d.fallback_model || "";
       document.getElementById("llmBaseUrlInput").value = d.base_url || "";
       document.getElementById("llmApiKeyInput").value = "";
-      const badge = document.getElementById("llmApiKeyBadge");
-      if (d.has_api_key) {
-        badge.textContent = `Anahtar Kayıtlı (${d.api_key_masked || "***"})`;
-        badge.className = "badge badge-green";
-      } else {
-        badge.textContent = "Anahtar Ayarlanmamış";
-        badge.className = "badge badge-amber";
-      }
-      if (d.has_api_key || d.provider === "ollama") {
+      updateLLMApiKeyBadge(savedLlmProvider);
+      if (savedLlmHasKey || savedLlmProvider === "ollama") {
         scanLLMModels(true);
       }
     }

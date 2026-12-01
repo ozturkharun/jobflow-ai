@@ -2,9 +2,50 @@
 
 from __future__ import annotations
 
+import re
+
 import httpx
 
 from src.llm.base import LLMError
+
+_GEMINI_EXCLUDED_TOKENS = (
+    "-tts",
+    "-image",
+    "-transcribe",
+    "-audio",
+    "imagen",
+    "veo",
+    "embedding",
+    "aqa",
+    "robotics",
+    "computer-use",
+    "live",
+)
+_GEMINI_LATEST_ALIASES = frozenset(
+    {
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-pro-latest",
+    }
+)
+_GEMINI_VERSION_RE = re.compile(r"^gemini-(\d+)(?:\.(\d+))?(?:-|$)")
+
+
+def _is_allowed_gemini_model(model_id: str) -> bool:
+    """Keep only Gemini >= 3.5 text-generation models and -latest aliases."""
+    lower = model_id.strip().lower()
+    if not lower:
+        return False
+    if any(tok in lower for tok in _GEMINI_EXCLUDED_TOKENS):
+        return False
+    if lower in _GEMINI_LATEST_ALIASES:
+        return True
+    match = _GEMINI_VERSION_RE.match(lower)
+    if not match:
+        return False
+    major = int(match.group(1))
+    minor = int(match.group(2) or 0)
+    return (major, minor) >= (3, 5)
 
 
 async def list_available_models(
@@ -33,10 +74,12 @@ async def list_available_models(
                     )
                 data = resp.json()
                 models = [
-                    str(item.get("name", "")).removeprefix("models/")
+                    model_id
                     for item in data.get("models", [])
                     if "generateContent" in (item.get("supportedGenerationMethods") or [])
                     and item.get("name")
+                    for model_id in [str(item.get("name", "")).removeprefix("models/")]
+                    if _is_allowed_gemini_model(model_id)
                 ]
                 return sorted(set(models)), "live"
 

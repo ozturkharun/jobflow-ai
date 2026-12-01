@@ -131,6 +131,14 @@ class TestLLMSettingsEndpoints:
                 json={
                     "models": [
                         {"name": "models/gemini-3.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-3.8-flash", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-4-argon", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-flash-latest", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-3.5-flash-tts", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-3.5-flash-image", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-3.5-flash-transcribe", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-2.5-pro", "supportedGenerationMethods": ["generateContent"]},
+                        {"name": "models/gemini-3.1-flash-lite", "supportedGenerationMethods": ["generateContent"]},
                         {"name": "models/embedding-001", "supportedGenerationMethods": ["embedContent"]},
                     ]
                 },
@@ -140,7 +148,12 @@ class TestLLMSettingsEndpoints:
             "gemini", api_key="k", transport=httpx.MockTransport(gemini_handler)
         )
         assert src_g == "live"
-        assert models_g == ["gemini-3.5-flash"]
+        assert models_g == [
+            "gemini-3.5-flash",
+            "gemini-3.8-flash",
+            "gemini-4-argon",
+            "gemini-flash-latest",
+        ]
 
         def openai_handler(req: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json={"data": [{"id": "gpt-4o"}, {"id": "gpt-4o-mini"}]})
@@ -210,3 +223,32 @@ class TestLLMSettingsEndpoints:
         assert captured["provider"] == "other"
         assert captured["api_key"] == "saved-secret-key"
         assert captured["base_url"] == "https://api.custom.dev/v1"
+
+    def test_post_llm_models_blocks_cross_provider_key_leak(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        called = False
+
+        async def _fail_if_called(
+            provider: str, *, api_key: str = "", base_url: str = ""
+        ) -> tuple[list[str], str]:
+            nonlocal called
+            called = True
+            return ([], "live")
+
+        import importlib
+
+        web_app_mod = importlib.import_module("src.web.app")
+        monkeypatch.setattr(web_app_mod, "list_available_models", _fail_if_called)
+
+        with _build_client(tmp_path, monkeypatch) as client:
+            res = client.post("/api/settings/llm/models", json={"provider": "openai"})
+
+        assert res.status_code == 200
+        body = res.json()
+        assert body["ok"] is False
+        assert body["models"] == []
+        assert body["source"] == "error"
+        assert "openai" in body["detail"].lower()
+        assert "gemini" in body["detail"].lower()
+        assert called is False

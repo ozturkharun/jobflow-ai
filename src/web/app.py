@@ -412,21 +412,40 @@ def create_app() -> FastAPI:
         req_key = (payload.api_key if payload else "").strip()
         req_base_url = (payload.base_url if payload else "").strip()
 
-        provider = (
-            req_provider
-            or (runtime.provider if runtime and runtime.provider else "")
+        saved_provider = (
+            (runtime.provider if runtime and runtime.provider else "")
             or settings.llm_provider
         ).strip().lower()
-        api_key = (
-            req_key
-            or (runtime.api_key if runtime and runtime.api_key else "")
-            or (os.getenv("LLM_API_KEY") or "")
-        ).strip()
-        base_url = (
-            req_base_url
-            or (runtime.base_url if runtime and runtime.base_url else "")
-            or (os.getenv("LLM_BASE_URL") or "")
-        ).strip()
+        provider = (req_provider or saved_provider).strip().lower()
+
+        norm_saved = "other" if saved_provider == "custom" else saved_provider
+        norm_target = "other" if provider == "custom" else provider
+
+        if norm_target == norm_saved:
+            api_key = (
+                req_key
+                or (runtime.api_key if runtime and runtime.api_key else "")
+                or (os.getenv("LLM_API_KEY") or "")
+            ).strip()
+            base_url = (
+                req_base_url
+                or (runtime.base_url if runtime and runtime.base_url else "")
+                or (os.getenv("LLM_BASE_URL") or "")
+            ).strip()
+        else:
+            api_key = req_key
+            base_url = req_base_url
+            if not api_key and norm_target != "ollama":
+                return {
+                    "ok": False,
+                    "models": [],
+                    "count": 0,
+                    "source": "error",
+                    "detail": (
+                        f"{provider} için API anahtarı girin "
+                        f"(kayıtlı anahtar {saved_provider} sağlayıcısına ait)."
+                    ),
+                }
 
         try:
             models, source = await list_available_models(
