@@ -15,24 +15,31 @@
 - [x] Linux Docker (`Xvfb` + `fluxbox` + `x11vnc` + `noVNC`) & deployment docs (`Dockerfile`, `docker-compose.yml`, `docs/LINUX_DEPLOY.md`)
 - [x] DB & workflow unit tests (`tests/test_db_and_workflow.py`)
 
-## Phase 2: Universal CV Parsing & Multi-Provider LLM Adapter
-- [ ] Multi-provider LLM client (OpenAI, Anthropic, Gemini) configured via `.env`
-- [ ] Universal PDF/DOCX CV parser -> `CandidateProfile.parsed_resume_json`
-- [ ] Interactive CV confirmation flow (`is_confirmed = True`)
-- [ ] Pre-filter rules engine + LLM job-fit evaluator (`JobEvaluation`)
+## Phase 2: Universal CV Parsing, LLM Adapter & Headless Pipeline (Complete)
+- [x] Multi-provider LLM adapter (`GeminiProvider`, `OpenAICompatibleProvider`, `AnthropicProvider`, `get_llm_provider` with per-task overrides)
+- [x] Universal PDF/DOCX/TXT/MD CV parser -> `CanonicalResume` + `CandidateProfile` confirmation
+- [x] Rule-based pre-filter + LLM `JobEvaluator` + `FormFiller` (`NEEDS_HUMAN_INPUT` detection)
+- [x] `ScanOrchestrator` (`semi_auto` & `full_auto` with `DRY_RUN` guard) & headless CLI (`src/cli.py`)
+- [x] Pipeline unit tests (`tests/test_phase2_pipeline.py`, 34/34 passing)
 
-## Phase 3: Tailored Resumes & Semi/Full-Auto Easy Apply
-- [ ] Per-job CV tailoring & PDF generation (`ResumeVersion`)
-- [ ] LLM-assisted Easy Apply form-field mapper (`FormAnswers`)
-- [ ] Human-in-the-loop pause for unknown questions (`NEEDS_HUMAN_INPUT`) and approval gate (`AWAITING_APPROVAL`)
-- [ ] External-apply notification pipeline (`ExternalNotifyHandler`)
+## Phase 3: Web Panel, Tailored CVs & Self-Learning Workflow (Immediate Next)
+- [ ] **Auth-Enabled FastAPI Web Panel + Onboarding Wizard**: `local_jwt` / `none` auth modes, CV upload, search profile setup, pending approvals (`AWAITING_APPROVAL`), and `NEEDS_HUMAN_INPUT` resolution UI.
+- [ ] **Browser Notifications (`NotificationChannel`)**: Pluggable notification abstraction with real-time Web Panel / browser push alerts.
+- [ ] **Interactive CV Confirm & Per-Job CV Tailoring**: Side-by-side CV editor/confirmation and per-job tailored `ResumeVersion` PDF generation.
+- [ ] **Self-Learning Q&A Memory**: Automatically save answers provided during `NEEDS_HUMAN_INPUT` into `custom_qa` and reuse them on future applications.
+- [ ] **Multi-Language Summary & CV Selection**: Select/generate language-matched CV versions and summaries (e.g., EN/TR) per job posting.
+- [ ] **Active-Hours Scheduler & Company Blacklist UI**: Configurable active-hours `ScanRun` scheduler and UI management for `companies` blacklist rules.
 
-## Phase 4: CLI, Authenticated Web Panel & Scheduling
-- [ ] CLI commands (`scan`, `evaluate`, `apply`, `status`)
-- [ ] Authenticated Web Panel (FastAPI) for job review, approvals, and live status
-- [ ] Cloudflare Tunnel integration guide for secure remote access
-- [ ] Scheduled `ScanRun` automation
+## Phase 4: Cloud & Remote Operations
+- [ ] **Supabase PostgreSQL + Auth + Storage Migration**: Seamless switch to `DATABASE_URL` PostgreSQL, `AUTH_MODE=supabase`, and `SupabaseStorageBackend`.
+- [ ] **Cloudflare Tunnel Setup**: Zero-port-forwarding HTTPS remote access guide and configuration for `self_hosted_remote` mode.
+- [ ] **Cover Letter & Recruiter Intro Message Generation**: Tailored cover letters and short recruiter outreach drafts per matched job.
+- [ ] **Application CRM & CV A/B Performance Analytics**: Track response/interview rates across `ResumeVersion` variants and application channels.
+- [ ] **Telegram / Discord / Email Notification Adapters**: Implement `NotificationChannel` plugins for mobile and email alerts.
 
-## Phase 5: Multi-Platform Expansion & Hosted SaaS Readiness
-- [ ] Additional `JobSourceEngine` adapters (e.g., Indeed, Greenhouse, Lever)
-- [ ] Supabase/PostgreSQL production deployment & multi-user auth
+## Phase 5: Multi-Platform Expansion & Hosted SaaS
+- [ ] **Interview Prep & Company Briefs**: Automated company research summaries and role-specific interview prep guides.
+- [ ] **Additional Job Source Engines**: `JobSourceEngine` adapters for Greenhouse, Lever, Kariyer.net, and Indeed.
+- [ ] **Cross-Platform Job Deduplication**: Detect and link identical job postings appearing across different platforms (e.g., LinkedIn, Greenhouse, Kariyer.net, Indeed) — to be designed in detail when Phase 5 starts.
+- [ ] **Chrome Extension Bridge**: Relay browser actions through hosted users' own residential IP without server-side credential storage.
+- [ ] **Billing, Quota & Rate-Limit Layer**: `plan_tier`, daily scan/apply quotas, and Stripe / LemonSqueezy webhook hooks for `hosted_saas` mode.
