@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any, TypeVar
 
 import httpx
@@ -38,18 +39,26 @@ class GeminiProvider(_BaseHTTPProvider):
     """Google AI Studio Gemini REST (`generateContent`) provider."""
 
     DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+    TRANSIENT_STATUS_CODES = frozenset({429, 503})
 
     def __init__(
         self,
         *,
         api_key: str,
         model: str = "gemini-3.5-flash",
+        fallback_model: str | None = None,
         base_url: str | None = None,
-        timeout: float = 60.0,
+        timeout_seconds: float = 45.0,
+        timeout: float | None = None,
+        retry_delay_seconds: float = 1.0,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
-        super().__init__(model=model, timeout=timeout, transport=transport)
+        resolved_timeout = timeout if timeout is not None else timeout_seconds
+        super().__init__(model=model, timeout=resolved_timeout, transport=transport)
         self.api_key = api_key
+        self.fallback_model = (fallback_model or "").strip() or None
+        self.timeout_seconds = resolved_timeout
+        self.retry_delay_seconds = retry_delay_seconds
         self.base_url = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
 
     async def _post_generate(
@@ -63,7 +72,6 @@ class GeminiProvider(_BaseHTTPProvider):
         if not self.api_key:
             raise LLMError("LLM_API_KEY is required for GeminiProvider.")
 
-        url = f"{self.base_url}/models/{self.model}:generateContent"
         generation_config: dict[str, Any] = {"temperature": temperature}
         if json_mode:
             generation_config["responseMimeType"] = "application/json"
@@ -80,8 +88,28 @@ class GeminiProvider(_BaseHTTPProvider):
             "x-goog-api-key": self.api_key,
         }
 
-        async with self._build_client() as client:
-            response = await client.post(url, json=payload, headers=headers)
+        try:
+            async with self._build_client() as client:
+                url = f"{self.base_url}/models/{self.model}:generateContent"
+                response = await client.post(url, json=payload, headers=headers)
+
+                if response.status_code in self.TRANSIENT_STATUS_CODES:
+                    await asyncio.sleep(self.retry_delay_seconds)
+                    response = await client.post(url, json=payload, headers=headers)
+
+                if (
+                    response.status_code in self.TRANSIENT_STATUS_CODES
+                    and self.fallback_model
+                    and self.fallback_model != self.model
+                ):
+                    fallback_url = (
+                        f"{self.base_url}/models/{self.fallback_model}:generateContent"
+                    )
+                    response = await client.post(
+                        fallback_url, json=payload, headers=headers
+                    )
+        except httpx.HTTPError as exc:
+            raise LLMError(f"Gemini request failed: {exc}") from exc
 
         if response.status_code >= 400:
             raise LLMError(

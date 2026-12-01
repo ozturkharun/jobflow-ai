@@ -171,3 +171,34 @@ class TestSystemHealthCheck:
         assert data["linkedin"]["authenticated"] is False
         assert data["linkedin"]["requires_login"] is True
         assert mock_engine.closed is True
+
+    def test_individual_health_check_endpoints(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mock_engine = _MockEngine(
+            EngineStatus(
+                healthy=True,
+                authenticated=True,
+                requires_login=False,
+                requires_captcha=False,
+                message="LinkedIn session is active.",
+            )
+        )
+        with _build_health_client(
+            tmp_path, monkeypatch, llm=_HealthyLLM(), engine=mock_engine
+        ) as client:
+            db_res = client.post("/api/system/health-check/db")
+            li_res = client.post("/api/system/health-check/linkedin")
+            llm_res = client.post("/api/system/health-check/llm")
+
+        assert db_res.status_code == 200
+        assert db_res.json()["ok"] is True
+
+        assert li_res.status_code == 200
+        assert li_res.json()["ok"] is True
+        assert li_res.json()["authenticated"] is True
+        assert mock_engine.closed is True
+
+        assert llm_res.status_code == 200
+        assert llm_res.json()["ok"] is True
+        assert llm_res.json()["model"] == "gemini-3.5-flash"

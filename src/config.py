@@ -50,6 +50,7 @@ class AppSettings(BaseModel):
 
     llm_provider: str = "gemini"
     llm_model: str = "gemini-3.5-flash"
+    llm_fallback_model: str = ""
 
 
 def get_settings() -> AppSettings:
@@ -75,4 +76,5 @@ def get_settings() -> AppSettings:
         browser_profile_dir=os.getenv("LINKEDIN_BROWSER_PROFILE_DIR") or "browser_profile",
         llm_provider=(os.getenv("LLM_PROVIDER") or "gemini").strip().lower(),
         llm_model=os.getenv("LLM_MODEL") or "gemini-3.5-flash",
+        llm_fallback_model=(os.getenv("LLM_FALLBACK_MODEL") or "").strip(),
     )

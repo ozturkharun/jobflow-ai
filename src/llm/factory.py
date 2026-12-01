@@ -60,10 +60,13 @@ def get_llm_provider(
         base_url if base_url is not None else (os.getenv("LLM_BASE_URL") or "").strip() or None
     )
 
+    resolved_fallback_model = (os.getenv("LLM_FALLBACK_MODEL") or "").strip() or None
+
     if provider_name == "gemini":
         return GeminiProvider(
             api_key=resolved_api_key,
             model=resolved_model,
+            fallback_model=resolved_fallback_model,
             base_url=resolved_base_url,
             transport=transport,
         )

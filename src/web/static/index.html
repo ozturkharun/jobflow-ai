@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JobFlow AI — Akıllı İş Başvuru Paneli</title>
+  <title>JobFlow AI — İş Başvuru Paneli</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%233b82f6'/%3E%3Cstop offset='100%25' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial,sans-serif' font-weight='800' font-size='28'%3EJF%3C/text%3E%3C/svg%3E" />
   <style>
     :root, [data-theme="dark"] {
       --bg: #0b1120;
@@ -521,6 +522,21 @@
 
     .muted { color: var(--text-muted); font-size: 13px; }
     .hidden { display: none !important; }
+
+    .spinner {
+      width: 13px;
+      height: 13px;
+      border: 2px solid currentColor;
+      border-right-color: transparent;
+      border-radius: 50%;
+      display: inline-block;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
   </style>
 </head>
 <body>
@@ -580,7 +596,7 @@
           <h3 class="card-title">Başlangıç Kurulumu</h3>
           <p class="muted" style="margin: 2px 0 0;">Otomatik ilan değerlendirme ve CV uyarlama için profilinizi tamamlayın.</p>
         </div>
-        <button class="sm" onclick="showTab('cv')">CV Sekmesine Git</button>
+        <button id="onboardingGoCvBtn" class="sm" onclick="showTab('cv')">CV Sekmesine Git</button>
       </div>
       <div class="stepper">
         <div id="step-1" class="step">
@@ -663,7 +679,7 @@
           <div class="field" style="flex: 2 1 240px;">
             <input id="cvFile" type="file" accept=".pdf,.docx,.txt,.md" />
           </div>
-          <button id="uploadCvBtn" onclick="uploadCV()">Yükle ve Ayrıştır</button>
+          <button id="uploadCvBtn" onclick="uploadCV()">Yükle ve Dönüştür</button>
           <button id="confirmCvBtn" class="success" onclick="confirmCV()">Profili Onayla</button>
         </div>
 
@@ -853,22 +869,35 @@
         <div class="card-header">
           <div>
             <h3 class="card-title">Sistem Sağlık Kontrolü</h3>
-            <p class="muted" style="margin: 2px 0 0;">Veritabanı, LLM API ve LinkedIn tarayıcı oturumu bağlantılarını doğrulayın.</p>
+            <p class="muted" style="margin: 2px 0 0;">Veritabanı, LinkedIn tarayıcı oturumu ve LLM API bağlantılarını sırayla doğrulayın.</p>
           </div>
           <button id="healthCheckBtn" onclick="runSystemHealthCheck()">Bağlantıları Test Et</button>
         </div>
+        <div id="healthCheckProgress" class="muted hidden" style="margin-bottom: 10px; font-weight: 600;"></div>
         <div id="healthCheckGrid" class="grid-3">
-          <div class="kv-box">
-            <div class="kv-label">Veritabanı</div>
-            <div class="kv-value"><span class="badge">Test Edilmedi</span></div>
+          <div id="healthCard-db" class="kv-box">
+            <div class="row" style="justify-content: space-between;">
+              <div class="kv-label">Veritabanı</div>
+              <button class="ghost sm" onclick="retestHealthCard('db')">Tekrar Test Et</button>
+            </div>
+            <div class="kv-value" style="margin-top: 4px;"><span class="badge">Test Edilmedi</span></div>
+            <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
           </div>
-          <div class="kv-box">
-            <div class="kv-label">LLM Bağlantısı</div>
-            <div class="kv-value"><span class="badge">Test Edilmedi</span></div>
+          <div id="healthCard-linkedin" class="kv-box">
+            <div class="row" style="justify-content: space-between;">
+              <div class="kv-label">LinkedIn Oturumu</div>
+              <button class="ghost sm" onclick="retestHealthCard('linkedin')">Tekrar Test Et</button>
+            </div>
+            <div class="kv-value" style="margin-top: 4px;"><span class="badge">Test Edilmedi</span></div>
+            <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
           </div>
-          <div class="kv-box">
-            <div class="kv-label">LinkedIn Oturumu</div>
-            <div class="kv-value"><span class="badge">Test Edilmedi</span></div>
+          <div id="healthCard-llm" class="kv-box">
+            <div class="row" style="justify-content: space-between;">
+              <div class="kv-label">LLM Bağlantısı</div>
+              <button class="ghost sm" onclick="retestHealthCard('llm')">Tekrar Test Et</button>
+            </div>
+            <div class="kv-value" style="margin-top: 4px;"><span class="badge">Test Edilmedi</span></div>
+            <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
           </div>
         </div>
       </div>
@@ -963,6 +992,8 @@
         const navBtn = document.getElementById("nav-" + t);
         if (navBtn) navBtn.classList.toggle("active", t === name);
       });
+      const goCvBtn = document.getElementById("onboardingGoCvBtn");
+      if (goCvBtn) goCvBtn.classList.toggle("hidden", name === "cv");
     }
 
     async function api(url, opts = {}) {
@@ -1272,7 +1303,7 @@
       }
       const btn = document.getElementById("uploadCvBtn");
       btn.disabled = true;
-      btn.textContent = "Ayrıştırılıyor...";
+      btn.innerHTML = `<span class="spinner"></span> Dönüştürülüyor...`;
       try {
         const fd = new FormData();
         fd.append("file", file);
@@ -1283,7 +1314,7 @@
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = "Yükle ve Ayrıştır";
+        btn.textContent = "Yükle ve Dönüştür";
       }
     }
 
@@ -1785,48 +1816,71 @@
       }
     }
 
+    function renderHealthCardLoading(kind) {
+      const card = document.getElementById(`healthCard-${kind}`);
+      if (!card) return;
+      card.querySelector(".kv-value").innerHTML = `<span class="badge badge-blue"><span class="spinner"></span> Kontrol ediliyor...</span>`;
+      card.querySelector(".health-detail").textContent = "";
+    }
+
+    function renderHealthCardResult(kind, data) {
+      const card = document.getElementById(`healthCard-${kind}`);
+      if (!card) return;
+      const valEl = card.querySelector(".kv-value");
+      const detEl = card.querySelector(".health-detail");
+      if (kind === "db") {
+        valEl.innerHTML = `<span class="badge ${data.ok ? "badge-green" : "badge-red"}">${data.ok ? "Sağlıklı" : "Hata"}</span>`;
+        detEl.textContent = data.detail || "";
+      } else if (kind === "linkedin") {
+        valEl.innerHTML = (data.ok && data.authenticated)
+          ? `<span class="badge badge-green">Sağlıklı (Oturum Açık)</span>`
+          : (data.requires_login || data.requires_captcha)
+            ? `<span class="badge badge-amber">${data.requires_captcha ? "CAPTCHA Gerekli" : "Giriş Gerekli"}</span>`
+            : `<span class="badge badge-red">Hata</span>`;
+        detEl.textContent = data.detail || "";
+      } else if (kind === "llm") {
+        valEl.innerHTML = `
+          <span class="badge ${data.ok ? "badge-green" : "badge-red"}">${data.ok ? "Sağlıklı" : "Hata"}</span>
+          ${data.provider ? `<span class="badge" style="margin-left: 4px;">${escapeHtml(data.provider)}${data.model ? ` / ${escapeHtml(data.model)}` : ""}</span>` : ""}
+        `;
+        detEl.textContent = data.detail || "";
+      }
+    }
+
+    async function checkSingleHealth(kind) {
+      renderHealthCardLoading(kind);
+      const res = await api(`/api/system/health-check/${kind}`, { method: "POST" });
+      if (!res.ok) {
+        renderHealthCardResult(kind, { ok: false, detail: `HTTP ${res.status}` });
+        return { ok: false };
+      }
+      const data = await res.json();
+      renderHealthCardResult(kind, data);
+      return data;
+    }
+
+    async function retestHealthCard(kind) {
+      await checkSingleHealth(kind);
+    }
+
     async function runSystemHealthCheck() {
       const btn = document.getElementById("healthCheckBtn");
-      const grid = document.getElementById("healthCheckGrid");
+      const prog = document.getElementById("healthCheckProgress");
       btn.disabled = true;
-      btn.textContent = "Test Ediliyor...";
+      btn.innerHTML = `<span class="spinner"></span> Test Ediliyor...`;
+      prog.classList.remove("hidden");
       try {
-        const res = await api("/api/system/health-check", { method: "POST" });
-        if (!res.ok) return;
-        const data = await res.json();
-        const db = data.db || {};
-        const llm = data.llm || {};
-        const li = data.linkedin || {};
+        prog.textContent = "1/3 Veritabanı kontrol ediliyor...";
+        const db = await checkSingleHealth("db");
 
-        const liBadge = (li.ok && li.authenticated)
-          ? `<span class="badge badge-green">Oturum Açık</span>`
-          : (li.requires_login || li.requires_captcha)
-            ? `<span class="badge badge-amber">${li.requires_captcha ? "CAPTCHA Gerekli" : "Giriş Gerekli"}</span>`
-            : `<span class="badge badge-red">Bağlantı Hatası</span>`;
+        prog.textContent = "2/3 LinkedIn oturumu kontrol ediliyor...";
+        const li = await checkSingleHealth("linkedin");
 
-        grid.innerHTML = `
-          <div class="kv-box">
-            <div class="kv-label">Veritabanı</div>
-            <div class="kv-value" style="margin-top: 4px;">
-              <span class="badge ${db.ok ? "badge-green" : "badge-red"}">${db.ok ? "Sağlıklı" : "Hata"}</span>
-            </div>
-            <div class="muted" style="font-size: 12px; margin-top: 6px;">${escapeHtml(db.detail || "")}</div>
-          </div>
-          <div class="kv-box">
-            <div class="kv-label">LLM Bağlantısı</div>
-            <div class="kv-value" style="margin-top: 4px;">
-              <span class="badge ${llm.ok ? "badge-green" : "badge-red"}">${llm.ok ? "Bağlı" : "Bağlantı Yok"}</span>
-              ${llm.provider ? `<span class="badge" style="margin-left: 4px;">${escapeHtml(llm.provider)}${llm.model ? ` / ${escapeHtml(llm.model)}` : ""}</span>` : ""}
-            </div>
-            <div class="muted" style="font-size: 12px; margin-top: 6px;">${escapeHtml(llm.detail || "")}</div>
-          </div>
-          <div class="kv-box">
-            <div class="kv-label">LinkedIn Oturumu</div>
-            <div class="kv-value" style="margin-top: 4px;">${liBadge}</div>
-            <div class="muted" style="font-size: 12px; margin-top: 6px;">${escapeHtml(li.detail || "")}</div>
-          </div>
-        `;
-        showToast("Sistem sağlık kontrolü tamamlandı.", db.ok && llm.ok && li.ok ? "success" : "info");
+        prog.textContent = "3/3 LLM bağlantısı kontrol ediliyor...";
+        const llm = await checkSingleHealth("llm");
+
+        prog.textContent = "Tüm kontroller tamamlandı.";
+        showToast("Sistem sağlık kontrolü tamamlandı.", db.ok && li.ok && llm.ok ? "success" : "info");
       } finally {
         btn.disabled = false;
         btn.textContent = "Bağlantıları Test Et";

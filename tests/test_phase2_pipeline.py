@@ -119,6 +119,37 @@ class TestLLMProvidersAndFactory:
         parsed = await provider.generate_json("hi", _SampleSchema)
         assert parsed == _SampleSchema(answer="ok", score=95)
 
+    async def test_gemini_503_retries_and_falls_back_to_fallback_model(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url_str = str(request.url)
+            calls.append(url_str)
+            if "gemini-3.5-flash:generateContent" in url_str:
+                return httpx.Response(503, json={"error": {"message": "high demand"}})
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "fallback ok"}]}}]},
+            )
+
+        monkeypatch.setenv("LLM_PROVIDER", "gemini")
+        monkeypatch.setenv("LLM_MODEL", "gemini-3.5-flash")
+        monkeypatch.setenv("LLM_FALLBACK_MODEL", "gemini-flash-lite-latest")
+        monkeypatch.setenv("LLM_API_KEY", "test-key")
+
+        provider = get_llm_provider(transport=httpx.MockTransport(handler))
+        assert isinstance(provider, GeminiProvider)
+        provider.retry_delay_seconds = 0.0
+        result = await provider.generate_text("hi")
+
+        assert result == "fallback ok"
+        assert len(calls) == 3
+        assert "gemini-3.5-flash" in calls[0]
+        assert "gemini-3.5-flash" in calls[1]
+        assert "gemini-flash-lite-latest" in calls[2]
+
     async def test_openai_compatible_generate_text_and_json(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
             body = json.loads(request.content.decode("utf-8"))

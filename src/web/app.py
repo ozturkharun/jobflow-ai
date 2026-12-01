@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -199,22 +200,15 @@ def create_app() -> FastAPI:
             "dry_run": settings.dry_run,
         }
 
-    @app.post("/api/system/health-check")
-    async def system_health_check(
-        request: Request,
-        _user_id: str = Depends(get_current_user),
-        session: Session = Depends(get_db_session),
-    ) -> dict[str, Any]:
-        settings = get_settings()
-
-        # 1. Database check
+    async def _check_db_health(session: Session) -> dict[str, Any]:
         try:
             session.execute(text("SELECT 1"))
-            db_res = {"ok": True, "detail": "Veritabanı bağlantısı aktif."}
+            return {"ok": True, "detail": "Veritabanı bağlantısı aktif."}
         except Exception as exc:
-            db_res = {"ok": False, "detail": f"Veritabanı hatası: {exc}"}
+            return {"ok": False, "detail": f"Veritabanı hatası: {exc}"}
 
-        # 2. LLM check (supports dependency_overrides[get_llm_dep] without raising 500/503)
+    async def _check_llm_health(request: Request) -> dict[str, Any]:
+        settings = get_settings()
         llm_res: dict[str, Any] = {
             "ok": False,
             "provider": settings.llm_provider,
@@ -225,19 +219,25 @@ def create_app() -> FastAPI:
             llm_provider_fn = request.app.dependency_overrides.get(get_llm_dep, get_llm_dep)
             llm = llm_provider_fn()
             llm_res["model"] = getattr(llm, "model", settings.llm_model)
-            reply = await llm.generate_text(
-                "Reply with OK.",
-                system="Reply only OK.",
-                temperature=0.0,
+            reply = await asyncio.wait_for(
+                llm.generate_text(
+                    "Reply with OK.",
+                    system="Reply only OK.",
+                    temperature=0.0,
+                ),
+                timeout=15.0,
             )
             llm_res["ok"] = True
             llm_res["detail"] = f"Bağlantı başarılı: {reply.strip()[:80]}"
+        except asyncio.TimeoutError:
+            llm_res["detail"] = "LLM zaman aşımı (15s içinde yanıt alınamadı)."
         except HTTPException as exc:
             llm_res["detail"] = str(exc.detail)
         except Exception as exc:
             llm_res["detail"] = f"LLM hatası: {exc}"
+        return llm_res
 
-        # 3. LinkedIn Playwright session check
+    async def _check_linkedin_health(request: Request) -> dict[str, Any]:
         linkedin_res: dict[str, Any] = {
             "ok": False,
             "authenticated": False,
@@ -267,7 +267,38 @@ def create_app() -> FastAPI:
                     await engine.close()
                 except Exception:
                     pass
+        return linkedin_res
 
+    @app.post("/api/system/health-check/db")
+    async def system_health_check_db(
+        _user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        return await _check_db_health(session)
+
+    @app.post("/api/system/health-check/linkedin")
+    async def system_health_check_linkedin(
+        request: Request,
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        return await _check_linkedin_health(request)
+
+    @app.post("/api/system/health-check/llm")
+    async def system_health_check_llm(
+        request: Request,
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        return await _check_llm_health(request)
+
+    @app.post("/api/system/health-check")
+    async def system_health_check(
+        request: Request,
+        _user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        db_res = await _check_db_health(session)
+        linkedin_res = await _check_linkedin_health(request)
+        llm_res = await _check_llm_health(request)
         return {"db": db_res, "llm": llm_res, "linkedin": linkedin_res}
 
     @app.get("/api/settings")
