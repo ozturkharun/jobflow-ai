@@ -36,6 +36,7 @@
 - [ ] **Cover Letter & Recruiter Intro Message Generation**: Tailored cover letters and short recruiter outreach drafts per matched job.
 - [ ] **Application CRM & CV A/B Performance Analytics**: Track response/interview rates across `ResumeVersion` variants and application channels.
 - [ ] **Telegram / Discord / Email Notification Adapters**: Implement `NotificationChannel` plugins for mobile and email alerts.
+- [ ] **Company Whitelist, Filter Modes & Auto-Enrichment**: Extend `companies` with `is_whitelisted` and `company_profile_json` (employee count/range, corporate/startup/agency type, reviews/rating summary, work conditions, `enriched_at`); support `company_filter_mode` (`blacklist_only`, `whitelist_only`, `auto_qualify`) with AI-driven company qualification via a free-text user prompt (`company_criteria_prompt` for culture, product vs. agency, global/remote footprint, compensation style, etc.) plus optional structured filters (`company_criteria_json`), never restricted to hardcoded fields, with manual Blacklist/Whitelist management and automatic enrichment/whitelist suggestions.
 
 ## Phase 5: Multi-Platform Expansion & Hosted SaaS
 - [ ] **Interview Prep & Company Briefs**: Automated company research summaries and role-specific interview prep guides.

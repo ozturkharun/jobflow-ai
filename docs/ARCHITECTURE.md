@@ -41,7 +41,7 @@ JobFlow AI follows a **Ports & Adapters (Hexagonal)** architecture so that job s
 - **Engine & Session** (`src/db/session.py`): Reads `DATABASE_URL` (defaults to `sqlite:///./data/app.db`). Automatically enables `PRAGMA foreign_keys=ON` for SQLite and `pool_pre_ping=True` for PostgreSQL/Supabase.
 - **Multi-Tenant Ready**: Every user-owned table carries `user_id` (defaulting to `"default_user"` for single-user local mode, ready for Supabase Auth UUID isolation in Hosted SaaS).
 - **10-Table Schema** (`src/db/models.py`):
-  1. `companies` — Employer metadata and company blacklist flags.
+  1. `companies` — Employer metadata, blacklist/whitelist flags (`is_blacklisted`, `is_whitelisted`), and `company_profile_json` (employee count/range, company type such as corporate/startup/agency, general reviews/rating summary, work conditions, `enriched_at`).
   2. `candidate_profiles` — `raw_cv_path`, `parsed_resume_json`, `is_confirmed`.
   3. `resume_versions` — Base and per-job tailored resumes (`is_tailored`, `content_json`, `pdf_path`).
   4. `search_profiles` — Saved search queries, active-hours schedules, and filter presets.
@@ -80,7 +80,7 @@ Keys application handlers by `(source, apply_type)`:
 
 - **Multi-Provider LLM Adapter** (`src/llm/`): `LLMProvider` protocol supporting Gemini (`generateContent`), OpenAI-compatible/Ollama (`/v1/chat/completions`), and Anthropic (`/v1/messages`) with per-task model overrides (`LLM_MATCH_MODEL`, `LLM_FORM_MODEL`).
 - **Universal CV Parsing & Tailoring** (`src/resume/`): Extracts text from `.pdf`, `.docx`, `.txt`, `.md` -> `CanonicalResume` -> interactive confirmation -> per-job tailored `ResumeVersion` PDFs + multi-language CV selection.
-- **Pre-Filter & LLM Evaluator** (`src/matching/`): Zero-cost rule pre-filter (company blacklist, excluded keywords, work type, language) followed by LLM fit scoring (`JobEvaluation`).
+- **Pre-Filter & LLM Evaluator** (`src/matching/`): Zero-cost rule pre-filter (company blacklist/whitelist modes `blacklist_only`, `whitelist_only`, `auto_qualify`; excluded keywords; work type; language) followed by LLM fit scoring (`JobEvaluation`). In `auto_qualify` mode, newly discovered companies are auto-enriched and evaluated by AI against a free-text user prompt (`company_criteria_prompt` — e.g., natural-language preferences for culture, product vs. agency, global/remote footprint, compensation style) plus optional structured filters (`company_criteria_json`), never restricted to hardcoded fields, and added to or suggested for the whitelist when qualified.
 - **Self-Learning Form Filler** (`src/apply/`): Maps `CanonicalResume` + `custom_qa` first, falls back to LLM for open questions, flags uncertain required fields as `NEEDS_HUMAN_INPUT`, and saves user-provided answers back to Q&A memory for automatic reuse.
 
 ## 7. Deployment Modes (`DEPLOYMENT_MODE` & `AUTH_MODE`)
