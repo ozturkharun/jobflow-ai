@@ -30,7 +30,7 @@ from src.db.models import (
 )
 from src.db.session import create_db_engine, get_session_factory
 from src.engines.linkedin_playwright import LinkedInPlaywrightEngine
-from src.llm.base import LLMProvider
+from src.llm.base import LLMError, LLMProvider
 from src.llm.factory import get_llm_provider
 from src.orchestrator import ScanOrchestrator
 from src.resume.parser import extract_resume_text, parse_resume_to_canonical
@@ -58,7 +58,13 @@ def get_db_session() -> Generator[Session, None, None]:
 
 def get_llm_dep() -> LLMProvider:
     """Resolve the default LLMProvider for web requests."""
-    return get_llm_provider("form")
+    try:
+        return get_llm_provider("form")
+    except (LLMError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"LLM API anahtarı yapılandırılmamış veya ulaşılamıyor: {exc}",
+        ) from exc
 
 
 def get_storage_dep() -> StorageBackend:
@@ -229,10 +235,16 @@ def create_app() -> FastAPI:
             tmp_path = Path(tmp.name)
         try:
             text = extract_resume_text(tmp_path)
+            canonical = await parse_resume_to_canonical(text, llm)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except LLMError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"LLM API anahtarı yapılandırılmamış veya ulaşılamıyor: {exc}",
+            ) from exc
         finally:
             tmp_path.unlink(missing_ok=True)
-
-        canonical = await parse_resume_to_canonical(text, llm)
         profile = upsert_candidate_profile(
             session,
             canonical,
@@ -280,6 +292,11 @@ def create_app() -> FastAPI:
             rv = await tailor_resume_for_job(session, llm, storage, user_id, job_id)
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except LLMError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"LLM API anahtarı yapılandırılmamış veya ulaşılamıyor: {exc}",
+            ) from exc
         return {
             "resume_version_id": rv.id,
             "job_id": rv.job_id,

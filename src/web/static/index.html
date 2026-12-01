@@ -15,16 +15,17 @@
     header {
       background: #1e293b;
       border-bottom: 1px solid #334155;
-      padding: 14px 24px;
+      padding: 14px 16px;
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 16px;
+      gap: 12px;
     }
     header h1 { margin: 0; font-size: 18px; color: #f8fafc; }
-    .tabs { display: flex; gap: 8px; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
     button {
-      padding: 8px 14px;
+      padding: 8px 12px;
       border-radius: 6px;
       border: 1px solid #475569;
       background: #2563eb;
@@ -36,13 +37,14 @@
     button.secondary { background: #334155; }
     button.success { background: #16a34a; border-color: #15803d; }
     button.danger { background: #dc2626; border-color: #b91c1c; }
-    main { max-width: 1120px; margin: 24px auto; padding: 0 16px; }
+    main { max-width: 1120px; margin: 20px auto; padding: 0 12px; }
     .card {
       background: #1e293b;
       border: 1px solid #334155;
       border-radius: 10px;
       padding: 16px;
       margin-bottom: 14px;
+      overflow-wrap: anywhere;
     }
     .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
     input, textarea {
@@ -52,6 +54,18 @@
       background: #0f172a;
       color: #f8fafc;
       font-size: 14px;
+      max-width: 100%;
+      min-width: 0;
+    }
+    pre { max-width: 100%; overflow-x: auto; }
+    .alert-banner {
+      background: #7f1d1d;
+      border: 1px solid #ef4444;
+      color: #fecaca;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
     }
     .badge {
       display: inline-block;
@@ -78,6 +92,7 @@
   </header>
 
   <main>
+    <div id="alertBanner" class="alert-banner hidden"></div>
     <div id="authCard" class="card hidden">
       <h3>Sign In</h3>
       <div class="row">
@@ -144,11 +159,31 @@
       });
     }
 
+    function showError(msg) {
+      const el = document.getElementById("alertBanner");
+      if (!msg) {
+        el.classList.add("hidden");
+        el.textContent = "";
+        return;
+      }
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
+
     async function api(url, opts = {}) {
       opts.headers = Object.assign({}, authHeaders(), opts.headers || {});
       const res = await fetch(url, opts);
       if (res.status === 401) {
         document.getElementById("authCard").classList.remove("hidden");
+      } else if (!res.ok) {
+        try {
+          const err = await res.clone().json();
+          showError(err.detail || `Request failed (${res.status})`);
+        } catch (_) {
+          showError(`Request failed (${res.status})`);
+        }
+      } else if (opts.method && opts.method !== "GET") {
+        showError("");
       }
       return res;
     }
@@ -215,18 +250,18 @@
     }
 
     async function approveJob(id) {
-      await api(`/api/jobs/${id}/approve`, { method: "POST" });
-      loadJobs();
+      const res = await api(`/api/jobs/${id}/approve`, { method: "POST" });
+      if (res.ok) loadJobs();
     }
 
     async function skipJob(id) {
-      await api(`/api/jobs/${id}/skip`, { method: "POST" });
-      loadJobs();
+      const res = await api(`/api/jobs/${id}/skip`, { method: "POST" });
+      if (res.ok) loadJobs();
     }
 
     async function tailorCV(id) {
-      await api(`/api/cv/tailor/${id}`, { method: "POST" });
-      alert("Tailored PDF generated.");
+      const res = await api(`/api/cv/tailor/${id}`, { method: "POST" });
+      if (res.ok) alert("Tailored PDF generated.");
     }
 
     async function uploadCV() {
@@ -234,13 +269,13 @@
       if (!file) return;
       const fd = new FormData();
       fd.append("file", file);
-      await api("/api/cv/upload", { method: "POST", body: fd });
-      loadCVStatus();
+      const res = await api("/api/cv/upload", { method: "POST", body: fd });
+      if (res.ok) loadCVStatus();
     }
 
     async function confirmCV() {
-      await api("/api/cv/confirm", { method: "POST" });
-      loadCVStatus();
+      const res = await api("/api/cv/confirm", { method: "POST" });
+      if (res.ok) loadCVStatus();
     }
 
     async function loadCVStatus() {
@@ -273,8 +308,8 @@
     }
 
     async function markRead(id) {
-      await api(`/api/notifications/${id}/read`, { method: "POST" });
-      loadNotifications();
+      const res = await api(`/api/notifications/${id}/read`, { method: "POST" });
+      if (res.ok) loadNotifications();
     }
 
     function enableBrowserNotifs() {
@@ -297,19 +332,21 @@
     async function addBlacklist() {
       const name = document.getElementById("blacklistName").value;
       if (!name) return;
-      await api("/api/companies/blacklist", {
+      const res = await api("/api/companies/blacklist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name })
       });
-      document.getElementById("blacklistName").value = "";
-      loadSettingsAndBlacklist();
+      if (res.ok) {
+        document.getElementById("blacklistName").value = "";
+        loadSettingsAndBlacklist();
+      }
     }
 
     async function triggerScan() {
       const keywords = document.getElementById("scanKeywords").value;
       if (!keywords) return;
-      await api("/api/scan/trigger", {
+      const res = await api("/api/scan/trigger", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -317,8 +354,10 @@
           location: document.getElementById("scanLocation").value
         })
       });
-      loadJobs();
-      loadNotifications();
+      if (res.ok) {
+        loadJobs();
+        loadNotifications();
+      }
     }
 
     function refreshAll() {
