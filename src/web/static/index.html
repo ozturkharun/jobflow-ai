@@ -5,30 +5,82 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>JobFlow AI — Akıllı İş Başvuru Paneli</title>
   <style>
-    :root {
+    :root, [data-theme="dark"] {
       --bg: #0b1120;
       --surface: #111827;
       --surface-2: #1e293b;
       --surface-3: #0f172a;
+      --header-bg: rgba(17, 24, 39, 0.92);
+      --secondary-hover: #273549;
       --border: #263244;
       --border-strong: #3b4b63;
       --text: #f1f5f9;
+      --text-soft: #cbd5e1;
       --text-muted: #94a3b8;
+      --link-color: #60a5fa;
       --primary: #3b82f6;
       --primary-hover: #2563eb;
       --success: #16a34a;
       --success-bg: rgba(22, 163, 74, 0.16);
       --success-border: rgba(34, 197, 94, 0.4);
+      --badge-green-text: #86efac;
       --warning: #d97706;
       --warning-bg: rgba(217, 119, 6, 0.16);
       --warning-border: rgba(245, 158, 11, 0.4);
+      --badge-amber-text: #fcd34d;
       --danger: #dc2626;
       --danger-bg: rgba(220, 38, 38, 0.16);
       --danger-border: rgba(239, 68, 68, 0.45);
+      --badge-red-text: #fca5a5;
       --info-bg: rgba(59, 130, 246, 0.15);
       --info-border: rgba(96, 165, 250, 0.4);
+      --badge-blue-text: #93c5fd;
+      --alert-bg: #450a0a;
+      --alert-text: #fecaca;
+      --toast-success-bg: #052e16;
+      --toast-success-text: #bbf7d0;
+      --toast-error-bg: #450a0a;
+      --toast-error-text: #fecaca;
       --radius: 12px;
       --radius-sm: 8px;
+    }
+
+    [data-theme="light"] {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #e2e8f0;
+      --surface-3: #f8fafc;
+      --header-bg: rgba(255, 255, 255, 0.94);
+      --secondary-hover: #cbd5e1;
+      --border: #cbd5e1;
+      --border-strong: #94a3b8;
+      --text: #0f172a;
+      --text-soft: #334155;
+      --text-muted: #475569;
+      --link-color: #2563eb;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --success: #16a34a;
+      --success-bg: rgba(22, 163, 74, 0.12);
+      --success-border: rgba(22, 163, 74, 0.45);
+      --badge-green-text: #15803d;
+      --warning: #d97706;
+      --warning-bg: rgba(217, 119, 6, 0.12);
+      --warning-border: rgba(217, 119, 6, 0.45);
+      --badge-amber-text: #b45309;
+      --danger: #dc2626;
+      --danger-bg: rgba(220, 38, 38, 0.12);
+      --danger-border: rgba(220, 38, 38, 0.45);
+      --badge-red-text: #b91c1c;
+      --info-bg: rgba(37, 99, 235, 0.12);
+      --info-border: rgba(37, 99, 235, 0.4);
+      --badge-blue-text: #1d4ed8;
+      --alert-bg: #fef2f2;
+      --alert-text: #991b1b;
+      --toast-success-bg: #f0fdf4;
+      --toast-success-text: #166534;
+      --toast-error-bg: #fef2f2;
+      --toast-error-text: #991b1b;
     }
 
     * { box-sizing: border-box; }
@@ -43,7 +95,7 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    a { color: #60a5fa; text-decoration: none; }
+    a { color: var(--link-color); text-decoration: none; }
     a:hover { text-decoration: underline; }
 
     /* Header & Navigation */
@@ -51,7 +103,7 @@
       position: sticky;
       top: 0;
       z-index: 30;
-      background: rgba(17, 24, 39, 0.92);
+      background: var(--header-bg);
       backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
       padding: 12px 16px;
@@ -129,7 +181,7 @@
       border-color: var(--border-strong);
     }
     button.secondary:hover:not(:disabled), .btn.secondary:hover {
-      background: #273549;
+      background: var(--secondary-hover);
     }
     button.tab-btn.active {
       background: var(--primary);
@@ -264,9 +316,9 @@
 
     /* Alert Banner & Toast */
     .alert-banner {
-      background: #450a0a;
+      background: var(--alert-bg);
       border: 1px solid #ef4444;
-      color: #fecaca;
+      color: var(--alert-text);
       border-radius: var(--radius-sm);
       padding: 12px 14px;
       margin-bottom: 14px;
@@ -297,11 +349,11 @@
       border-radius: var(--radius-sm);
       font-size: 13px;
       font-weight: 500;
-      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.25);
       animation: fadeIn 0.2s ease;
     }
-    .toast.success { border-color: var(--success-border); background: #052e16; color: #bbf7d0; }
-    .toast.error { border-color: var(--danger-border); background: #450a0a; color: #fecaca; }
+    .toast.success { border-color: var(--success-border); background: var(--toast-success-bg); color: var(--toast-success-text); }
+    .toast.error { border-color: var(--danger-border); background: var(--toast-error-bg); color: var(--toast-error-text); }
 
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(6px); }
@@ -323,10 +375,10 @@
       white-space: nowrap;
     }
 
-    .badge-green { background: var(--success-bg); border-color: var(--success-border); color: #86efac; }
-    .badge-amber { background: var(--warning-bg); border-color: var(--warning-border); color: #fcd34d; }
-    .badge-red { background: var(--danger-bg); border-color: var(--danger-border); color: #fca5a5; }
-    .badge-blue { background: var(--info-bg); border-color: var(--info-border); color: #93c5fd; }
+    .badge-green { background: var(--success-bg); border-color: var(--success-border); color: var(--badge-green-text); }
+    .badge-amber { background: var(--warning-bg); border-color: var(--warning-border); color: var(--badge-amber-text); }
+    .badge-red { background: var(--danger-bg); border-color: var(--danger-border); color: var(--badge-red-text); }
+    .badge-blue { background: var(--info-bg); border-color: var(--info-border); color: var(--badge-blue-text); }
 
     .chip-list {
       display: flex;
@@ -342,8 +394,8 @@
       border-radius: 6px;
       border: 1px solid var(--border);
     }
-    .chip-match { background: var(--success-bg); border-color: var(--success-border); color: #86efac; }
-    .chip-miss { background: var(--danger-bg); border-color: var(--danger-border); color: #fca5a5; }
+    .chip-match { background: var(--success-bg); border-color: var(--success-border); color: var(--badge-green-text); }
+    .chip-miss { background: var(--danger-bg); border-color: var(--danger-border); color: var(--badge-red-text); }
 
     /* Stepper */
     .stepper {
@@ -413,7 +465,7 @@
 
     .job-reasoning {
       font-size: 13px;
-      color: #cbd5e1;
+      color: var(--text-soft);
       margin: 10px 0 0;
       background: var(--surface-3);
       border-left: 3px solid var(--primary);
@@ -486,6 +538,7 @@
           Bildirimler &amp; Hafıza (<span id="notifCount">0</span>)
         </button>
         <button id="nav-settings" class="secondary tab-btn" onclick="showTab('settings')">Şirket Kuralları &amp; Ayarlar</button>
+        <button id="themeToggleBtn" class="ghost sm" onclick="toggleTheme()" title="Temayı Değiştir">🌙 Karanlık</button>
         <button id="logoutBtn" class="ghost sm hidden" onclick="logoutUser()">Çıkış</button>
       </nav>
     </div>
@@ -1793,6 +1846,22 @@
       ]);
     }
 
+    function applyTheme(theme) {
+      const t = theme === "light" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", t);
+      localStorage.setItem("jobflow_theme", t);
+      const btn = document.getElementById("themeToggleBtn");
+      if (btn) {
+        btn.textContent = t === "dark" ? "🌙 Karanlık" : "☀️ Aydınlık";
+      }
+    }
+
+    function toggleTheme() {
+      const current = document.documentElement.getAttribute("data-theme") || "dark";
+      applyTheme(current === "dark" ? "light" : "dark");
+    }
+
+    applyTheme(localStorage.getItem("jobflow_theme") || "dark");
     refreshAll();
     setInterval(loadNotifications, 15000);
   </script>
