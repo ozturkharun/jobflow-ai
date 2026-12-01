@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JobFlow AI — Dashboard</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+    }
+    header {
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    header h1 { margin: 0; font-size: 18px; color: #f8fafc; }
+    .tabs { display: flex; gap: 8px; }
+    button {
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.secondary { background: #334155; }
+    button.success { background: #16a34a; border-color: #15803d; }
+    button.danger { background: #dc2626; border-color: #b91c1c; }
+    main { max-width: 1120px; margin: 24px auto; padding: 0 16px; }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input, textarea {
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #f8fafc;
+      font-size: 14px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #334155;
+    }
+    .hidden { display: none; }
+    a { color: #60a5fa; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>JobFlow AI</h1>
+    <div class="tabs">
+      <button class="secondary" onclick="showTab('jobs')">Approval Queue</button>
+      <button class="secondary" onclick="showTab('cv')">CV &amp; Tailor</button>
+      <button class="secondary" onclick="showTab('notifications')">Notifications (<span id="notifCount">0</span>)</button>
+      <button class="secondary" onclick="showTab('settings')">Blacklist &amp; Settings</button>
+      <button class="secondary" onclick="enableBrowserNotifs()">Enable Desktop Alerts</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="authCard" class="card hidden">
+      <h3>Sign In</h3>
+      <div class="row">
+        <input id="authEmail" type="email" placeholder="Email" />
+        <input id="authPassword" type="password" placeholder="Password" />
+        <button onclick="loginUser()">Login</button>
+        <button class="secondary" onclick="registerUser()">Register</button>
+      </div>
+    </div>
+
+    <section id="tab-jobs">
+      <div class="card row">
+        <input id="scanKeywords" type="text" placeholder="Keywords (e.g. Python Developer)" />
+        <input id="scanLocation" type="text" placeholder="Location" />
+        <button onclick="triggerScan()">Run Scan</button>
+        <button class="secondary" onclick="loadJobs()">Refresh</button>
+      </div>
+      <div id="jobsList"></div>
+    </section>
+
+    <section id="tab-cv" class="hidden">
+      <div class="card">
+        <h3>Universal CV Onboarding</h3>
+        <div class="row">
+          <input id="cvFile" type="file" accept=".pdf,.docx,.txt,.md" />
+          <button onclick="uploadCV()">Upload &amp; Parse</button>
+          <button class="success" onclick="confirmCV()">Confirm Profile</button>
+        </div>
+        <pre id="cvStatusBox" style="white-space:pre-wrap;margin-top:12px;font-size:12px;"></pre>
+      </div>
+    </section>
+
+    <section id="tab-notifications" class="hidden">
+      <div id="notificationsList"></div>
+    </section>
+
+    <section id="tab-settings" class="hidden">
+      <div class="card">
+        <h3>Company Blacklist</h3>
+        <div class="row">
+          <input id="blacklistName" type="text" placeholder="Company name..." />
+          <button onclick="addBlacklist()">Add to Blacklist</button>
+        </div>
+        <ul id="blacklistItems"></ul>
+      </div>
+      <div class="card">
+        <h3>Runtime Settings</h3>
+        <pre id="settingsBox" style="font-size:12px;"></pre>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let token = localStorage.getItem("jobflow_token") || "";
+    let seenNotifIds = new Set();
+
+    function authHeaders() {
+      return token ? { "Authorization": "Bearer " + token } : {};
+    }
+
+    function showTab(name) {
+      ["jobs", "cv", "notifications", "settings"].forEach(t => {
+        document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
+      });
+    }
+
+    async function api(url, opts = {}) {
+      opts.headers = Object.assign({}, authHeaders(), opts.headers || {});
+      const res = await fetch(url, opts);
+      if (res.status === 401) {
+        document.getElementById("authCard").classList.remove("hidden");
+      }
+      return res;
+    }
+
+    async function loginUser() {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: document.getElementById("authEmail").value,
+          password: document.getElementById("authPassword").value
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        token = data.access_token;
+        localStorage.setItem("jobflow_token", token);
+        document.getElementById("authCard").classList.add("hidden");
+        refreshAll();
+      }
+    }
+
+    async function registerUser() {
+      const res = await fetch("/api/auth/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: document.getElementById("authEmail").value,
+          password: document.getElementById("authPassword").value
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        token = data.access_token;
+        localStorage.setItem("jobflow_token", token);
+        document.getElementById("authCard").classList.add("hidden");
+        refreshAll();
+      }
+    }
+
+    async function loadJobs() {
+      const res = await api("/api/jobs");
+      if (!res.ok) return;
+      const data = await res.json();
+      const box = document.getElementById("jobsList");
+      box.innerHTML = data.jobs.map(j => `
+        <div class="card">
+          <div class="row" style="justify-content:space-between;">
+            <div>
+              <strong>${j.title}</strong> — ${j.company_name}
+              <span class="badge">${j.status}</span>
+              ${j.score !== null ? `<span class="badge">Score: ${j.score}</span>` : ""}
+            </div>
+            <div class="row">
+              <a href="${j.url}" target="_blank">View</a>
+              <button class="secondary" onclick="tailorCV(${j.id})">Tailor CV</button>
+              ${j.status === "AWAITING_APPROVAL" ? `<button class="success" onclick="approveJob(${j.id})">Approve</button>` : ""}
+              <button class="danger" onclick="skipJob(${j.id})">Skip</button>
+            </div>
+          </div>
+          <p style="font-size:13px;color:#94a3b8;margin:8px 0 0;">${j.reasoning || ""}</p>
+        </div>
+      `).join("") || "<p>No jobs yet.</p>";
+    }
+
+    async function approveJob(id) {
+      await api(`/api/jobs/${id}/approve`, { method: "POST" });
+      loadJobs();
+    }
+
+    async function skipJob(id) {
+      await api(`/api/jobs/${id}/skip`, { method: "POST" });
+      loadJobs();
+    }
+
+    async function tailorCV(id) {
+      await api(`/api/cv/tailor/${id}`, { method: "POST" });
+      alert("Tailored PDF generated.");
+    }
+
+    async function uploadCV() {
+      const file = document.getElementById("cvFile").files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      await api("/api/cv/upload", { method: "POST", body: fd });
+      loadCVStatus();
+    }
+
+    async function confirmCV() {
+      await api("/api/cv/confirm", { method: "POST" });
+      loadCVStatus();
+    }
+
+    async function loadCVStatus() {
+      const res = await api("/api/cv/status");
+      if (res.ok) {
+        document.getElementById("cvStatusBox").textContent = JSON.stringify(await res.json(), null, 2);
+      }
+    }
+
+    async function loadNotifications() {
+      const res = await api("/api/notifications");
+      if (!res.ok) return;
+      const data = await res.json();
+      const unread = data.notifications.filter(n => !n.is_read);
+      document.getElementById("notifCount").textContent = unread.length;
+      unread.forEach(n => {
+        if (!seenNotifIds.has(n.id)) {
+          seenNotifIds.add(n.id);
+          if (window.Notification && Notification.permission === "granted") {
+            new Notification(n.title, { body: n.message });
+          }
+        }
+      });
+      document.getElementById("notificationsList").innerHTML = data.notifications.map(n => `
+        <div class="card row" style="justify-content:space-between;">
+          <div><strong>${n.title}</strong>: ${n.message}</div>
+          ${!n.is_read ? `<button class="secondary" onclick="markRead(${n.id})">Mark Read</button>` : `<span class="badge">Read</span>`}
+        </div>
+      `).join("") || "<p>No notifications.</p>";
+    }
+
+    async function markRead(id) {
+      await api(`/api/notifications/${id}/read`, { method: "POST" });
+      loadNotifications();
+    }
+
+    function enableBrowserNotifs() {
+      if (window.Notification) {
+        Notification.requestPermission();
+      }
+    }
+
+    async function loadSettingsAndBlacklist() {
+      const [sRes, bRes] = await Promise.all([api("/api/settings"), api("/api/companies/blacklist")]);
+      if (sRes.ok) {
+        document.getElementById("settingsBox").textContent = JSON.stringify(await sRes.json(), null, 2);
+      }
+      if (bRes.ok) {
+        const bData = await bRes.json();
+        document.getElementById("blacklistItems").innerHTML = bData.companies.map(c => `<li>${c.name}</li>`).join("");
+      }
+    }
+
+    async function addBlacklist() {
+      const name = document.getElementById("blacklistName").value;
+      if (!name) return;
+      await api("/api/companies/blacklist", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+      document.getElementById("blacklistName").value = "";
+      loadSettingsAndBlacklist();
+    }
+
+    async function triggerScan() {
+      const keywords = document.getElementById("scanKeywords").value;
+      if (!keywords) return;
+      await api("/api/scan/trigger", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          keywords,
+          location: document.getElementById("scanLocation").value
+        })
+      });
+      loadJobs();
+      loadNotifications();
+    }
+
+    function refreshAll() {
+      loadJobs();
+      loadCVStatus();
+      loadNotifications();
+      loadSettingsAndBlacklist();
+    }
+
+    refreshAll();
+    setInterval(loadNotifications, 15000);
+  </script>
+</body>
+</html>

@@ -33,6 +33,9 @@ class Company(TimestampMixin, Base):
     industry: Mapped[str | None] = mapped_column(String(255), nullable=True)
     linkedin_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_blacklisted: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
 
     jobs: Mapped[list[Job]] = relationship(back_populates="company")
 
@@ -66,6 +69,11 @@ class ResumeVersion(TimestampMixin, Base):
     user_id: Mapped[str] = mapped_column(String(64), default="default_user", index=True)
     candidate_profile_id: Mapped[int | None] = mapped_column(
         ForeignKey("candidate_profiles.id", ondelete="SET NULL"), nullable=True
+    )
+    job_id: Mapped[int | None] = mapped_column(
+        ForeignKey("jobs.id", ondelete="SET NULL", name="fk_resume_versions_job_id"),
+        nullable=True,
+        index=True,
     )
     name: Mapped[str] = mapped_column(String(255), default="default")
     is_tailored: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -211,6 +219,10 @@ class Notification(TimestampMixin, Base):
     sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    read_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     job: Mapped[Job | None] = relationship(back_populates="notifications")
 
@@ -261,3 +273,37 @@ class StateTransition(Base):
     )
 
     job: Mapped[Job] = relationship(back_populates="state_transitions")
+
+
+class UserAccount(TimestampMixin, Base):
+    """Registered user account for local JWT or hosted SaaS auth."""
+
+    __tablename__ = "users"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    full_name: Mapped[str] = mapped_column(String(255), default="")
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    plan_tier: Mapped[str] = mapped_column(String(32), default="free")
+
+
+class QAMemory(TimestampMixin, Base):
+    """Self-learning Q&A memory for reusable form-field answers."""
+
+    __tablename__ = "qa_memories"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "question_key",
+            name="uq_qa_memories_user_question_key",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    user_id: Mapped[str] = mapped_column(String(64), default="default_user", index=True)
+    question_key: Mapped[str] = mapped_column(String(255), index=True)
+    question_label: Mapped[str] = mapped_column(String(500))
+    answer: Mapped[str] = mapped_column(Text)
+    usage_count: Mapped[int] = mapped_column(Integer, default=1)
