@@ -80,9 +80,14 @@ class ScanScheduler:
         )
 
     def start(self) -> None:
+        """Start the underlying AsyncIOScheduler if not already running."""
         if not self.scheduler.running:
             self.scheduler.start()
 
     def shutdown(self) -> None:
+        """Shut down the scheduler safely if running."""
         if self.scheduler.running:
-            self.scheduler.shutdown(wait=False)
+            try:
+                self.scheduler.shutdown(wait=False)
+            except Exception:
+                pass

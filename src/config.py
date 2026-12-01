@@ -41,6 +41,8 @@ class AppSettings(BaseModel):
     active_hours_end: str = "22:00"
     daily_apply_limit: int = Field(default=15, ge=1)
     preferred_summary_lang: str = "tr"
+    scheduler_enabled: bool = False
+    scan_interval_minutes: int = Field(default=120, ge=1)
 
     dry_run: bool = True
     headless: bool = False
@@ -66,6 +68,8 @@ def get_settings() -> AppSettings:
         active_hours_end=os.getenv("ACTIVE_HOURS_END") or "22:00",
         daily_apply_limit=_parse_int(os.getenv("DAILY_APPLY_LIMIT"), 15),
         preferred_summary_lang=os.getenv("PREFERRED_SUMMARY_LANG") or "tr",
+        scheduler_enabled=_parse_bool(os.getenv("SCHEDULER_ENABLED"), False),
+        scan_interval_minutes=_parse_int(os.getenv("SCAN_INTERVAL_MINUTES"), 120),
         dry_run=_parse_bool(os.getenv("DRY_RUN"), True),
         headless=_parse_bool(os.getenv("HEADLESS"), False),
         browser_profile_dir=os.getenv("LINKEDIN_BROWSER_PROFILE_DIR") or "browser_profile",

@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from src.config import get_settings
 from src.core.models import RawJobPosting
 from src.db.models import Job, JobEvaluation
 from src.llm.base import LLMProvider
@@ -33,9 +34,18 @@ class EvaluationResult(BaseModel):
 class JobEvaluator:
     """Evaluates jobs against a CanonicalResume using an LLMProvider."""
 
-    def __init__(self, llm: LLMProvider, *, min_match_score: int = 60) -> None:
+    def __init__(
+        self,
+        llm: LLMProvider,
+        *,
+        min_match_score: int = 60,
+        summary_lang: str | None = None,
+    ) -> None:
         self.llm = llm
         self.min_match_score = min_match_score
+        self.summary_lang = (
+            summary_lang or get_settings().preferred_summary_lang or "tr"
+        ).strip()
 
     async def evaluate(
         self, job: Job | RawJobPosting, resume: CanonicalResume
@@ -61,6 +71,8 @@ class JobEvaluator:
             ],
         }
         prompt = (
+            f"Write the 'reasoning' field in language '{self.summary_lang}' "
+            "(e.g., Turkish if 'tr', English if 'en').\n\n"
             "Candidate Resume (JSON):\n"
             f"{json.dumps(resume_summary, ensure_ascii=False)}\n\n"
             "Job Posting:\n"

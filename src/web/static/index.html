@@ -3,151 +3,797 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JobFlow AI — Dashboard</title>
+  <title>JobFlow AI — Akıllı İş Başvuru Paneli</title>
   <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #0f172a;
-      color: #e2e8f0;
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --surface-3: #0f172a;
+      --border: #263244;
+      --border-strong: #3b4b63;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --primary: #3b82f6;
+      --primary-hover: #2563eb;
+      --success: #16a34a;
+      --success-bg: rgba(22, 163, 74, 0.16);
+      --success-border: rgba(34, 197, 94, 0.4);
+      --warning: #d97706;
+      --warning-bg: rgba(217, 119, 6, 0.16);
+      --warning-border: rgba(245, 158, 11, 0.4);
+      --danger: #dc2626;
+      --danger-bg: rgba(220, 38, 38, 0.16);
+      --danger-border: rgba(239, 68, 68, 0.45);
+      --info-bg: rgba(59, 130, 246, 0.15);
+      --info-border: rgba(96, 165, 250, 0.4);
+      --radius: 12px;
+      --radius-sm: 8px;
     }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: #60a5fa; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Header & Navigation */
     header {
-      background: #1e293b;
-      border-bottom: 1px solid #334155;
-      padding: 14px 16px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(17, 24, 39, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+    }
+
+    .header-inner {
+      max-width: 1180px;
+      margin: 0 auto;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
     }
-    header h1 { margin: 0; font-size: 18px; color: #f8fafc; }
-    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-    button {
-      padding: 8px 12px;
-      border-radius: 6px;
-      border: 1px solid #475569;
-      background: #2563eb;
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #3b82f6, #8b5cf6);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 15px;
+      color: #fff;
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    /* Buttons */
+    button, .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 13px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--primary);
       color: #fff;
       font-weight: 600;
       font-size: 13px;
       cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+      max-width: 100%;
     }
-    button.secondary { background: #334155; }
-    button.success { background: #16a34a; border-color: #15803d; }
-    button.danger { background: #dc2626; border-color: #b91c1c; }
-    main { max-width: 1120px; margin: 20px auto; padding: 0 12px; }
+
+    button:hover:not(:disabled), .btn:hover { background: var(--primary-hover); }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    button.secondary, .btn.secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border-color: var(--border-strong);
+    }
+    button.secondary:hover:not(:disabled), .btn.secondary:hover {
+      background: #273549;
+    }
+    button.tab-btn.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    button.success {
+      background: var(--success);
+      border-color: #15803d;
+    }
+    button.success:hover:not(:disabled) { background: #15803d; }
+
+    button.danger {
+      background: var(--danger);
+      border-color: #b91c1c;
+    }
+    button.danger:hover:not(:disabled) { background: #b91c1c; }
+
+    button.ghost {
+      background: transparent;
+      border-color: var(--border);
+      color: var(--text-muted);
+    }
+    button.ghost:hover:not(:disabled) {
+      background: var(--surface-2);
+      color: var(--text);
+    }
+
+    button.sm, .btn.sm {
+      padding: 5px 10px;
+      font-size: 12px;
+    }
+
+    /* Layout */
+    main {
+      max-width: 1180px;
+      margin: 20px auto 48px;
+      padding: 0 12px;
+    }
+
     .card {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
       padding: 16px;
       margin-bottom: 14px;
       overflow-wrap: anywhere;
     }
-    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-    input, textarea {
-      padding: 8px 12px;
-      border-radius: 6px;
-      border: 1px solid #475569;
-      background: #0f172a;
-      color: #f8fafc;
-      font-size: 14px;
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .card-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .row {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 12px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+      flex: 1 1 180px;
+    }
+
+    .field label {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    input, textarea, select {
+      width: 100%;
       max-width: 100%;
       min-width: 0;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-3);
+      color: var(--text);
+      font-size: 14px;
+      font-family: inherit;
     }
-    pre { max-width: 100%; overflow-x: auto; }
-    .alert-banner {
-      background: #7f1d1d;
-      border: 1px solid #ef4444;
-      color: #fecaca;
-      border-radius: 8px;
-      padding: 10px 14px;
-      margin-bottom: 14px;
+
+    input[type="checkbox"] {
+      width: auto;
+      accent-color: var(--primary);
+    }
+
+    input[type="file"] {
+      padding: 7px 10px;
       font-size: 13px;
     }
+
+    pre {
+      max-width: 100%;
+      overflow-x: auto;
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      font-size: 12px;
+      margin: 0;
+    }
+
+    /* Alert Banner & Toast */
+    .alert-banner {
+      background: #450a0a;
+      border: 1px solid #ef4444;
+      color: #fecaca;
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      margin-bottom: 14px;
+      font-size: 13px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    #toastContainer {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: calc(100vw - 32px);
+    }
+
+    .toast {
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
+      animation: fadeIn 0.2s ease;
+    }
+    .toast.success { border-color: var(--success-border); background: #052e16; color: #bbf7d0; }
+    .toast.error { border-color: var(--danger-border); background: #450a0a; color: #fecaca; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Pills & Badges */
     .badge {
-      display: inline-block;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
       padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .badge-green { background: var(--success-bg); border-color: var(--success-border); color: #86efac; }
+    .badge-amber { background: var(--warning-bg); border-color: var(--warning-border); color: #fcd34d; }
+    .badge-red { background: var(--danger-bg); border-color: var(--danger-border); color: #fca5a5; }
+    .badge-blue { background: var(--info-bg); border-color: var(--info-border); color: #93c5fd; }
+
+    .chip-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .chip {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .chip-match { background: var(--success-bg); border-color: var(--success-border); color: #86efac; }
+    .chip-miss { background: var(--danger-bg); border-color: var(--danger-border); color: #fca5a5; }
+
+    /* Stepper */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 10px;
+      margin-top: 10px;
+    }
+
+    .step {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-3);
+    }
+    .step.active { border-color: var(--primary); background: var(--info-bg); }
+    .step.done { border-color: var(--success-border); background: var(--success-bg); }
+
+    .step-num {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--surface-2);
+      flex-shrink: 0;
+    }
+    .step.active .step-num { background: var(--primary); color: #fff; }
+    .step.done .step-num { background: var(--success); color: #fff; }
+
+    /* Filter Pills */
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+    }
+
+    .filter-pill {
+      padding: 5px 11px;
       border-radius: 999px;
       font-size: 12px;
       font-weight: 600;
-      background: #334155;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      cursor: pointer;
     }
-    .hidden { display: none; }
-    a { color: #60a5fa; }
+    .filter-pill.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    /* Job Card Internals */
+    .job-meta {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .job-reasoning {
+      font-size: 13px;
+      color: #cbd5e1;
+      margin: 10px 0 0;
+      background: var(--surface-3);
+      border-left: 3px solid var(--primary);
+      padding: 8px 12px;
+      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    }
+
+    .human-input-box {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      background: var(--warning-bg);
+      border: 1px solid var(--warning-border);
+    }
+
+    .audit-box {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+
+    .audit-item {
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .audit-item:last-child { border-bottom: none; }
+
+    /* Tables / Lists */
+    .list-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-3);
+      margin-bottom: 8px;
+    }
+
+    .kv-box {
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+    }
+    .kv-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .kv-value { font-size: 14px; font-weight: 600; margin-top: 2px; }
+
+    .muted { color: var(--text-muted); font-size: 13px; }
+    .hidden { display: none !important; }
   </style>
 </head>
 <body>
   <header>
-    <h1>JobFlow AI</h1>
-    <div class="tabs">
-      <button class="secondary" onclick="showTab('jobs')">Approval Queue</button>
-      <button class="secondary" onclick="showTab('cv')">CV &amp; Tailor</button>
-      <button class="secondary" onclick="showTab('notifications')">Notifications (<span id="notifCount">0</span>)</button>
-      <button class="secondary" onclick="showTab('settings')">Blacklist &amp; Settings</button>
-      <button class="secondary" onclick="enableBrowserNotifs()">Enable Desktop Alerts</button>
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-logo">JF</span>
+        <h1>JobFlow AI</h1>
+        <span id="modeBadge" class="badge badge-blue">Yükleniyor...</span>
+      </div>
+      <nav class="tabs">
+        <button id="nav-jobs" class="secondary tab-btn active" onclick="showTab('jobs')">Onay Kuyruğu</button>
+        <button id="nav-cv" class="secondary tab-btn" onclick="showTab('cv')">CV &amp; Uyarlama</button>
+        <button id="nav-notifications" class="secondary tab-btn" onclick="showTab('notifications')">
+          Bildirimler &amp; Hafıza (<span id="notifCount">0</span>)
+        </button>
+        <button id="nav-settings" class="secondary tab-btn" onclick="showTab('settings')">Kara Liste &amp; Ayarlar</button>
+        <button id="logoutBtn" class="ghost sm hidden" onclick="logoutUser()">Çıkış</button>
+      </nav>
     </div>
   </header>
 
   <main>
     <div id="alertBanner" class="alert-banner hidden"></div>
+
+    <!-- Auth Card -->
     <div id="authCard" class="card hidden">
-      <h3>Sign In</h3>
+      <div class="card-header">
+        <h3 class="card-title">Hesap Girişi</h3>
+        <span class="badge badge-amber">Kimlik Doğrulama Gerekli</span>
+      </div>
       <div class="row">
-        <input id="authEmail" type="email" placeholder="Email" />
-        <input id="authPassword" type="password" placeholder="Password" />
-        <button onclick="loginUser()">Login</button>
-        <button class="secondary" onclick="registerUser()">Register</button>
+        <div class="field">
+          <label for="authEmail">E-posta</label>
+          <input id="authEmail" type="email" placeholder="ornek@mail.com" />
+        </div>
+        <div class="field">
+          <label for="authPassword">Şifre</label>
+          <input id="authPassword" type="password" placeholder="••••••" />
+        </div>
+        <div class="field">
+          <label for="authFullName">Ad Soyad (Kayıt için)</label>
+          <input id="authFullName" type="text" placeholder="Adınız Soyadınız" />
+        </div>
+      </div>
+      <div class="row" style="margin-top: 12px;">
+        <button onclick="loginUser()">Giriş Yap</button>
+        <button class="secondary" onclick="registerUser()">Kayıt Ol</button>
       </div>
     </div>
 
-    <section id="tab-jobs">
-      <div class="card row">
-        <input id="scanKeywords" type="text" placeholder="Keywords (e.g. Python Developer)" />
-        <input id="scanLocation" type="text" placeholder="Location" />
-        <button onclick="triggerScan()">Run Scan</button>
-        <button class="secondary" onclick="loadJobs()">Refresh</button>
+    <!-- Onboarding Stepper Banner -->
+    <div id="onboardingBanner" class="card hidden">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title">Başlangıç Kurulumu</h3>
+          <p class="muted" style="margin: 2px 0 0;">Otomatik ilan değerlendirme ve CV uyarlama için profilinizi tamamlayın.</p>
+        </div>
+        <button class="sm" onclick="showTab('cv')">CV Sekmesine Git</button>
       </div>
+      <div class="stepper">
+        <div id="step-1" class="step">
+          <span class="step-num">1</span>
+          <div>
+            <div style="font-size:13px;font-weight:700;">CV Yükle</div>
+            <div class="muted" style="font-size:11px;">PDF, DOCX veya TXT</div>
+          </div>
+        </div>
+        <div id="step-2" class="step">
+          <span class="step-num">2</span>
+          <div>
+            <div style="font-size:13px;font-weight:700;">Profili İncele &amp; Onayla</div>
+            <div class="muted" style="font-size:11px;">Alanları kontrol edin</div>
+          </div>
+        </div>
+        <div id="step-3" class="step">
+          <span class="step-num">3</span>
+          <div>
+            <div style="font-size:13px;font-weight:700;">Tarama Başlat</div>
+            <div class="muted" style="font-size:11px;">Onay kuyruğunu yönetin</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 1: JOBS & APPROVAL QUEUE -->
+    <section id="tab-jobs">
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Yeni İlan Taraması</h3>
+          <button class="secondary sm" onclick="loadJobs()">Listeyi Yenile</button>
+        </div>
+        <div class="row">
+          <div class="field" style="flex: 2 1 220px;">
+            <label for="scanKeywords">Anahtar Kelimeler</label>
+            <input id="scanKeywords" type="text" placeholder="Örn: Python Developer, Backend Engineer" />
+          </div>
+          <div class="field" style="flex: 1 1 160px;">
+            <label for="scanLocation">Konum</label>
+            <input id="scanLocation" type="text" placeholder="Örn: Istanbul, Remote" />
+          </div>
+          <div class="field" style="flex: 0 1 100px;">
+            <label for="scanLimit">Limit</label>
+            <input id="scanLimit" type="number" min="1" max="50" value="10" />
+          </div>
+          <div class="field" style="flex: 0 1 110px;">
+            <label for="scanMinScore">Min. Skor</label>
+            <input id="scanMinScore" type="number" min="0" max="100" value="60" />
+          </div>
+        </div>
+        <div class="row" style="margin-top: 10px; justify-content: space-between;">
+          <div class="row">
+            <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer;">
+              <input id="scanEasyApply" type="checkbox" /> Sadece Kolay Başvuru
+            </label>
+            <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer;">
+              <input id="scanRemoteOnly" type="checkbox" /> Uzaktan (Remote)
+            </label>
+          </div>
+          <button id="scanTriggerBtn" onclick="triggerScan()">Taramayı Başlat</button>
+        </div>
+      </div>
+
+      <div id="jobFilters" class="filter-bar"></div>
       <div id="jobsList"></div>
     </section>
 
+    <!-- TAB 2: CV ONBOARDING & TAILORING -->
     <section id="tab-cv" class="hidden">
       <div class="card">
-        <h3>Universal CV Onboarding</h3>
-        <div class="row">
-          <input id="cvFile" type="file" accept=".pdf,.docx,.txt,.md" />
-          <button onclick="uploadCV()">Upload &amp; Parse</button>
-          <button class="success" onclick="confirmCV()">Confirm Profile</button>
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">CV Yükleme ve Profil Onayı</h3>
+            <p class="muted" style="margin: 2px 0 0;">Desteklenen formatlar: .pdf, .docx, .txt, .md</p>
+          </div>
+          <span id="cvConfirmedBadge" class="badge badge-amber">Onay Bekliyor</span>
         </div>
-        <pre id="cvStatusBox" style="white-space:pre-wrap;margin-top:12px;font-size:12px;"></pre>
+        <div class="row">
+          <div class="field" style="flex: 2 1 240px;">
+            <input id="cvFile" type="file" accept=".pdf,.docx,.txt,.md" />
+          </div>
+          <button id="uploadCvBtn" onclick="uploadCV()">Yükle ve Ayrıştır</button>
+          <button id="confirmCvBtn" class="success" onclick="confirmCV()">Profili Onayla</button>
+        </div>
+
+        <div id="cvEditorWrap" class="hidden" style="margin-top: 16px;">
+          <h4 style="margin: 0 0 10px; font-size: 14px;">Ayrıştırılan Profil Bilgileri (Düzenlenebilir)</h4>
+          <div class="grid-2">
+            <div class="field">
+              <label for="cvFullName">Ad Soyad</label>
+              <input id="cvFullName" type="text" />
+            </div>
+            <div class="field">
+              <label for="cvEmail">E-posta</label>
+              <input id="cvEmail" type="email" />
+            </div>
+            <div class="field">
+              <label for="cvPhone">Telefon</label>
+              <input id="cvPhone" type="text" />
+            </div>
+            <div class="field">
+              <label for="cvLocation">Konum</label>
+              <input id="cvLocation" type="text" />
+            </div>
+          </div>
+          <div class="field" style="margin-top: 10px;">
+            <label for="cvSummary">Profesyonel Özet</label>
+            <textarea id="cvSummary" rows="3"></textarea>
+          </div>
+          <div class="field" style="margin-top: 10px;">
+            <label for="cvSkills">Yetenekler (virgülle ayırın)</label>
+            <input id="cvSkills" type="text" placeholder="Python, FastAPI, PostgreSQL..." />
+          </div>
+          <details style="margin-top: 12px;">
+            <summary class="muted" style="cursor: pointer;">Ham CanonicalResume JSON'u Görüntüle / Düzenle</summary>
+            <textarea id="cvRawJson" rows="8" style="margin-top: 8px; font-family: monospace; font-size: 12px;"></textarea>
+          </details>
+        </div>
+
+        <pre id="cvStatusBox" class="hidden" style="margin-top: 12px;"></pre>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Oluşturulan CV Sürümleri (PDF)</h3>
+          <button class="secondary sm" onclick="loadCVVersions()">Yenile</button>
+        </div>
+        <div id="cvVersionsList"></div>
       </div>
     </section>
 
+    <!-- TAB 3: NOTIFICATIONS, Q&A MEMORY & SCAN RUNS -->
     <section id="tab-notifications" class="hidden">
-      <div id="notificationsList"></div>
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Bildirimler</h3>
+          <div class="row">
+            <span id="notifPermBadge" class="badge">Tarayıcı İzni: Kontrol Ediliyor</span>
+            <button class="secondary sm" onclick="enableBrowserNotifs()">Masaüstü Bildirimlerini Aç</button>
+          </div>
+        </div>
+        <div id="notificationsList"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">Soru-Cevap Hafızası (Q&amp;A Memory)</h3>
+            <p class="muted" style="margin: 2px 0 0;">Başvuru formlarında öğrenilen yanıtlar sonraki başvurularda otomatik kullanılır.</p>
+          </div>
+          <button class="secondary sm" onclick="loadQAMemory()">Yenile</button>
+        </div>
+        <div id="qaMemoryList"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Tarama Geçmişi (Scan Runs)</h3>
+          <button class="secondary sm" onclick="loadScanRuns()">Yenile</button>
+        </div>
+        <div id="scanRunsList"></div>
+      </div>
     </section>
 
+    <!-- TAB 4: BLACKLIST & SETTINGS -->
     <section id="tab-settings" class="hidden">
       <div class="card">
-        <h3>Company Blacklist</h3>
-        <div class="row">
-          <input id="blacklistName" type="text" placeholder="Company name..." />
-          <button onclick="addBlacklist()">Add to Blacklist</button>
+        <div class="card-header">
+          <h3 class="card-title">Şirket Kara Listesi</h3>
         </div>
-        <ul id="blacklistItems"></ul>
+        <div class="row">
+          <div class="field" style="flex: 2 1 200px;">
+            <label for="blacklistName">Şirket Adı</label>
+            <input id="blacklistName" type="text" placeholder="Örn: İstenmeyen Ajans A.Ş." />
+          </div>
+          <div class="field" style="flex: 2 1 200px;">
+            <label for="blacklistNotes">Not (Opsiyonel)</label>
+            <input id="blacklistNotes" type="text" placeholder="Kara liste nedeni..." />
+          </div>
+          <div style="align-self: flex-end;">
+            <button onclick="addBlacklist()">Kara Listeye Ekle</button>
+          </div>
+        </div>
+        <div id="blacklistItems" style="margin-top: 12px;"></div>
       </div>
+
       <div class="card">
-        <h3>Runtime Settings</h3>
-        <pre id="settingsBox" style="font-size:12px;"></pre>
+        <div class="card-header">
+          <h3 class="card-title">Çalışma Zamanı Ayarları &amp; Zamanlayıcı Durumu</h3>
+          <button class="secondary sm" onclick="loadSettingsAndBlacklist()">Yenile</button>
+        </div>
+        <div id="settingsGrid" class="grid-3"></div>
+        <pre id="settingsBox" class="hidden" style="margin-top: 12px;"></pre>
       </div>
     </section>
   </main>
 
+  <div id="toastContainer"></div>
+
   <script>
     let token = localStorage.getItem("jobflow_token") || "";
     let seenNotifIds = new Set();
+    let allJobs = [];
+    let activeJobFilter = "ALL";
+    let cvVersionsByJob = {};
+    let currentParsedResume = null;
+    let healthInfo = { auth_mode: "none", deployment_mode: "local", dry_run: true };
+
+    const STATUS_LABELS = {
+      DISCOVERED: { text: "Keşfedildi", cls: "badge-blue" },
+      FILTERED_OUT: { text: "Filtrelendi", cls: "badge" },
+      EVALUATED: { text: "Değerlendirildi", cls: "badge-blue" },
+      REJECTED_BY_AI: { text: "Düşük Uyum", cls: "badge-red" },
+      NEEDS_HUMAN_INPUT: { text: "Ek Bilgi Gerekli", cls: "badge-amber" },
+      AWAITING_APPROVAL: { text: "Onay Bekliyor", cls: "badge-amber" },
+      APPLYING: { text: "Başvuruluyor", cls: "badge-blue" },
+      APPLIED: { text: "Başvuruldu", cls: "badge-green" },
+      SKIPPED_BY_USER: { text: "Atlandı", cls: "badge" },
+      FAILED: { text: "Hata", cls: "badge-red" }
+    };
+
+    function escapeHtml(val) {
+      return String(val ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function safeUrl(url) {
+      if (!url) return "#";
+      try {
+        const u = new URL(url, window.location.origin);
+        if (u.protocol === "http:" || u.protocol === "https:") return u.href;
+      } catch (_) {}
+      return "#";
+    }
+
+    function formatDate(iso) {
+      if (!iso) return "-";
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return escapeHtml(iso);
+      return d.toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
+    }
+
+    function showToast(msg, type = "info") {
+      const container = document.getElementById("toastContainer");
+      const el = document.createElement("div");
+      el.className = `toast ${type}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => el.remove(), 3500);
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("alertBanner");
+      if (!msg) {
+        el.classList.add("hidden");
+        el.innerHTML = "";
+        return;
+      }
+      el.innerHTML = `<span>${escapeHtml(msg)}</span><button class="ghost sm" onclick="showError('')">Kapat</button>`;
+      el.classList.remove("hidden");
+    }
 
     function authHeaders() {
       return token ? { "Authorization": "Bearer " + token } : {};
@@ -156,18 +802,9 @@
     function showTab(name) {
       ["jobs", "cv", "notifications", "settings"].forEach(t => {
         document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
+        const navBtn = document.getElementById("nav-" + t);
+        if (navBtn) navBtn.classList.toggle("active", t === name);
       });
-    }
-
-    function showError(msg) {
-      const el = document.getElementById("alertBanner");
-      if (!msg) {
-        el.classList.add("hidden");
-        el.textContent = "";
-        return;
-      }
-      el.textContent = msg;
-      el.classList.remove("hidden");
     }
 
     async function api(url, opts = {}) {
@@ -178,9 +815,9 @@
       } else if (!res.ok) {
         try {
           const err = await res.clone().json();
-          showError(err.detail || `Request failed (${res.status})`);
+          showError(err.detail || `İstek başarısız (${res.status})`);
         } catch (_) {
-          showError(`Request failed (${res.status})`);
+          showError(`İstek başarısız (${res.status})`);
         }
       } else if (opts.method && opts.method !== "GET") {
         showError("");
@@ -188,8 +825,25 @@
       return res;
     }
 
+    async function loadHealth() {
+      try {
+        const res = await fetch("/api/health");
+        if (!res.ok) return;
+        healthInfo = await res.json();
+        const badge = document.getElementById("modeBadge");
+        badge.textContent = healthInfo.dry_run ? "Dry-Run (Güvenli Mod)" : "Canlı Başvuru Modu";
+        badge.className = `badge ${healthInfo.dry_run ? "badge-blue" : "badge-amber"}`;
+        if (healthInfo.auth_mode !== "none") {
+          document.getElementById("logoutBtn").classList.toggle("hidden", !token);
+          if (!token) {
+            document.getElementById("authCard").classList.remove("hidden");
+          }
+        }
+      } catch (_) {}
+    }
+
     async function loginUser() {
-      const res = await fetch("/api/auth/login", {
+      const res = await api("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -202,17 +856,20 @@
         token = data.access_token;
         localStorage.setItem("jobflow_token", token);
         document.getElementById("authCard").classList.add("hidden");
+        document.getElementById("logoutBtn").classList.remove("hidden");
+        showToast("Giriş başarılı.", "success");
         refreshAll();
       }
     }
 
     async function registerUser() {
-      const res = await fetch("/api/auth/register", {
+      const res = await api("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           email: document.getElementById("authEmail").value,
-          password: document.getElementById("authPassword").value
+          password: document.getElementById("authPassword").value,
+          full_name: document.getElementById("authFullName").value
         })
       });
       if (res.ok) {
@@ -220,76 +877,406 @@
         token = data.access_token;
         localStorage.setItem("jobflow_token", token);
         document.getElementById("authCard").classList.add("hidden");
+        document.getElementById("logoutBtn").classList.remove("hidden");
+        showToast("Kayıt oluşturuldu ve giriş yapıldı.", "success");
         refreshAll();
       }
+    }
+
+    function logoutUser() {
+      token = "";
+      localStorage.removeItem("jobflow_token");
+      document.getElementById("logoutBtn").classList.add("hidden");
+      document.getElementById("authCard").classList.remove("hidden");
+      showToast("Oturum kapatıldı.");
+    }
+
+    function scoreBadgeHtml(score) {
+      if (score === null || score === undefined) return "";
+      const n = Number(score);
+      const cls = n >= 75 ? "badge-green" : n >= 50 ? "badge-amber" : "badge-red";
+      return `<span class="badge ${cls}">Skor: ${n}</span>`;
+    }
+
+    function statusBadgeHtml(statusVal) {
+      const info = STATUS_LABELS[statusVal] || { text: statusVal, cls: "badge" };
+      return `<span class="badge ${info.cls}">${escapeHtml(info.text)}</span>`;
+    }
+
+    function renderJobFilters() {
+      const counts = {
+        ALL: allJobs.length,
+        AWAITING_APPROVAL: allJobs.filter(j => j.status === "AWAITING_APPROVAL").length,
+        NEEDS_HUMAN_INPUT: allJobs.filter(j => j.status === "NEEDS_HUMAN_INPUT").length,
+        APPLIED: allJobs.filter(j => j.status === "APPLIED").length,
+        SKIPPED_BY_USER: allJobs.filter(j => j.status === "SKIPPED_BY_USER").length
+      };
+      const defs = [
+        ["ALL", "Tümü"],
+        ["AWAITING_APPROVAL", "Onay Bekleyenler"],
+        ["NEEDS_HUMAN_INPUT", "Ek Bilgi Gerekli"],
+        ["APPLIED", "Başvurulanlar"],
+        ["SKIPPED_BY_USER", "Atlananlar"]
+      ];
+      document.getElementById("jobFilters").innerHTML = defs.map(([key, label]) => `
+        <button class="filter-pill ${activeJobFilter === key ? "active" : ""}" onclick="setJobFilter('${key}')">
+          ${label} (${counts[key] ?? 0})
+        </button>
+      `).join("");
+    }
+
+    function setJobFilter(key) {
+      activeJobFilter = key;
+      renderJobFilters();
+      renderJobs();
+    }
+
+    function renderHumanInputForm(job) {
+      const snap = job.form_snapshot || {};
+      const fields = snap.unanswered_fields || [];
+      if (job.status !== "NEEDS_HUMAN_INPUT" && !snap.needs_human_input) return "";
+      const items = fields.length ? fields : [{ id: "custom_note", label: "Ek Başvuru Notu / Yanıt" }];
+      const inputsHtml = items.map((f, idx) => {
+        const fid = typeof f === "string" ? f : (f.field_id || f.id || f.name || `field_${idx}`);
+        const label = typeof f === "string" ? f : (f.label || f.question || fid);
+        return `
+          <div class="field" style="margin-top: 8px;">
+            <label for="ans-${job.id}-${escapeHtml(fid)}">${escapeHtml(label)}</label>
+            <input
+              id="ans-${job.id}-${escapeHtml(fid)}"
+              data-job-id="${job.id}"
+              data-field-id="${escapeHtml(fid)}"
+              data-field-label="${escapeHtml(label)}"
+              type="text"
+              placeholder="Yanıtınızı girin..."
+            />
+          </div>
+        `;
+      }).join("");
+      return `
+        <div class="human-input-box">
+          <strong style="font-size: 13px; color: #fde68a;">Başvuru Formu Ek Bilgi Gerektiriyor</strong>
+          ${inputsHtml}
+          <div class="row" style="margin-top: 10px;">
+            <button class="sm" onclick="submitJobAnswers(${job.id})">Yanıtları Kaydet ve Onaya Gönder</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderJobs() {
+      const box = document.getElementById("jobsList");
+      const list = activeJobFilter === "ALL" ? allJobs : allJobs.filter(j => j.status === activeJobFilter);
+      if (!list.length) {
+        box.innerHTML = `<div class="card"><p class="muted" style="margin:0;">Bu filtrede henüz ilan yok. Yukarıdan yeni tarama başlatabilirsiniz.</p></div>`;
+        return;
+      }
+      box.innerHTML = list.map(j => {
+        const matched = Array.isArray(j.matched_skills) ? j.matched_skills : [];
+        const missing = Array.isArray(j.missing_skills) ? j.missing_skills : [];
+        const tailoredVer = cvVersionsByJob[j.id];
+        return `
+          <div class="card">
+            <div class="row" style="justify-content: space-between; align-items: flex-start;">
+              <div style="flex: 1 1 260px; min-width: 0;">
+                <div class="row" style="gap: 8px;">
+                  <strong style="font-size: 16px;">${escapeHtml(j.title)}</strong>
+                  ${statusBadgeHtml(j.status)}
+                  ${scoreBadgeHtml(j.score)}
+                </div>
+                <div class="job-meta">
+                  ${escapeHtml(j.company_name)}
+                  ${j.location ? ` • ${escapeHtml(j.location)}` : ""}
+                  ${j.apply_type ? ` • ${escapeHtml(j.apply_type)}` : ""}
+                </div>
+              </div>
+              <div class="row">
+                <a class="btn secondary sm" href="${safeUrl(j.url)}" target="_blank" rel="noopener noreferrer">İlana Git</a>
+                <button class="secondary sm" onclick="tailorCV(${j.id})">CV'yi İlana Uyarla</button>
+                ${tailoredVer ? `<button class="secondary sm" onclick="downloadCVVersion(${tailoredVer.id}, '${escapeHtml(tailoredVer.name || ("cv_" + j.id))}')">Uyarlanmış PDF İndir</button>` : ""}
+                ${j.status === "AWAITING_APPROVAL" ? `<button class="success sm" onclick="approveJob(${j.id})">Onayla ve Başvur</button>` : ""}
+                ${j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED" ? `<button class="danger sm" onclick="skipJob(${j.id})">Atla</button>` : ""}
+                <button class="ghost sm" onclick="toggleTransitions(${j.id})">Geçmiş</button>
+              </div>
+            </div>
+            ${j.reasoning ? `<div class="job-reasoning">${escapeHtml(j.reasoning)}</div>` : ""}
+            ${(matched.length || missing.length) ? `
+              <div class="chip-list">
+                ${matched.map(s => `<span class="chip chip-match">+ ${escapeHtml(s)}</span>`).join("")}
+                ${missing.map(s => `<span class="chip chip-miss">- ${escapeHtml(s)}</span>`).join("")}
+              </div>
+            ` : ""}
+            ${renderHumanInputForm(j)}
+            <div id="transitions-${j.id}" class="audit-box hidden"></div>
+          </div>
+        `;
+      }).join("");
     }
 
     async function loadJobs() {
       const res = await api("/api/jobs");
       if (!res.ok) return;
       const data = await res.json();
-      const box = document.getElementById("jobsList");
-      box.innerHTML = data.jobs.map(j => `
-        <div class="card">
-          <div class="row" style="justify-content:space-between;">
-            <div>
-              <strong>${j.title}</strong> — ${j.company_name}
-              <span class="badge">${j.status}</span>
-              ${j.score !== null ? `<span class="badge">Score: ${j.score}</span>` : ""}
-            </div>
-            <div class="row">
-              <a href="${j.url}" target="_blank">View</a>
-              <button class="secondary" onclick="tailorCV(${j.id})">Tailor CV</button>
-              ${j.status === "AWAITING_APPROVAL" ? `<button class="success" onclick="approveJob(${j.id})">Approve</button>` : ""}
-              <button class="danger" onclick="skipJob(${j.id})">Skip</button>
-            </div>
+      allJobs = data.jobs || [];
+      renderJobFilters();
+      renderJobs();
+    }
+
+    async function submitJobAnswers(jobId) {
+      const inputs = document.querySelectorAll(`input[data-job-id="${jobId}"]`);
+      const answers = {};
+      const labels = {};
+      inputs.forEach(inp => {
+        const fid = inp.getAttribute("data-field-id");
+        const label = inp.getAttribute("data-field-label");
+        if (inp.value.trim()) {
+          answers[fid] = inp.value.trim();
+          labels[fid] = label;
+        }
+      });
+      if (!Object.keys(answers).length) {
+        showToast("Lütfen en az bir alanı doldurun.", "error");
+        return;
+      }
+      const res = await api(`/api/jobs/${jobId}/answer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers, labels })
+      });
+      if (res.ok) {
+        showToast("Yanıtlar kaydedildi ve ilan onay kuyruğuna alındı.", "success");
+        await Promise.all([loadJobs(), loadQAMemory()]);
+      }
+    }
+
+    async function toggleTransitions(jobId) {
+      const box = document.getElementById(`transitions-${jobId}`);
+      if (!box) return;
+      if (!box.classList.contains("hidden")) {
+        box.classList.add("hidden");
+        return;
+      }
+      box.innerHTML = `<span class="muted">Durum geçmişi yükleniyor...</span>`;
+      box.classList.remove("hidden");
+      const res = await api(`/api/jobs/${jobId}/transitions`);
+      if (!res.ok) {
+        box.classList.add("hidden");
+        return;
+      }
+      const data = await res.json();
+      const rows = data.transitions || [];
+      if (!rows.length) {
+        box.innerHTML = `<span class="muted">Henüz durum geçişi kaydı yok.</span>`;
+        return;
+      }
+      box.innerHTML = rows.map(t => `
+        <div class="audit-item">
+          <div class="row" style="justify-content: space-between;">
+            <span><strong>${escapeHtml(t.from_status || "BAŞLANGIÇ")}</strong> → <strong>${escapeHtml(t.to_status)}</strong></span>
+            <span class="muted" style="font-size: 11px;">${formatDate(t.created_at)} • ${escapeHtml(t.actor || "sistem")}</span>
           </div>
-          <p style="font-size:13px;color:#94a3b8;margin:8px 0 0;">${j.reasoning || ""}</p>
+          ${t.reason ? `<div class="muted" style="font-size: 12px;">${escapeHtml(t.reason)}</div>` : ""}
         </div>
-      `).join("") || "<p>No jobs yet.</p>";
+      `).join("");
     }
 
     async function approveJob(id) {
       const res = await api(`/api/jobs/${id}/approve`, { method: "POST" });
-      if (res.ok) loadJobs();
+      if (res.ok) {
+        showToast("Başvuru onaylandı.", "success");
+        loadJobs();
+      }
     }
 
     async function skipJob(id) {
       const res = await api(`/api/jobs/${id}/skip`, { method: "POST" });
-      if (res.ok) loadJobs();
+      if (res.ok) {
+        showToast("İlan atlandı.");
+        loadJobs();
+      }
     }
 
     async function tailorCV(id) {
+      showToast("CV ilana uyarlanıyor...");
       const res = await api(`/api/cv/tailor/${id}`, { method: "POST" });
-      if (res.ok) alert("Tailored PDF generated.");
+      if (res.ok) {
+        showToast("İlana özel PDF CV oluşturuldu.", "success");
+        await loadCVVersions();
+        renderJobs();
+      }
     }
 
     async function uploadCV() {
       const file = document.getElementById("cvFile").files[0];
-      if (!file) return;
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await api("/api/cv/upload", { method: "POST", body: fd });
-      if (res.ok) loadCVStatus();
+      if (!file) {
+        showToast("Lütfen bir CV dosyası seçin.", "error");
+        return;
+      }
+      const btn = document.getElementById("uploadCvBtn");
+      btn.disabled = true;
+      btn.textContent = "Ayrıştırılıyor...";
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await api("/api/cv/upload", { method: "POST", body: fd });
+        if (res.ok) {
+          showToast("CV başarıyla ayrıştırıldı. Bilgileri kontrol edip onaylayın.", "success");
+          await loadCVStatus();
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Yükle ve Ayrıştır";
+      }
+    }
+
+    function populateCVEditor(data) {
+      const wrap = document.getElementById("cvEditorWrap");
+      if (!data.has_profile) {
+        wrap.classList.add("hidden");
+        return;
+      }
+      wrap.classList.remove("hidden");
+      let parsed = data.parsed_resume_json;
+      if (typeof parsed === "string") {
+        try { parsed = JSON.parse(parsed); } catch (_) { parsed = {}; }
+      }
+      parsed = parsed && typeof parsed === "object" ? parsed : {};
+      currentParsedResume = parsed;
+
+      document.getElementById("cvFullName").value = parsed.full_name || data.full_name || "";
+      document.getElementById("cvEmail").value = parsed.email || data.email || "";
+      document.getElementById("cvPhone").value = parsed.phone || data.phone || "";
+      document.getElementById("cvLocation").value = parsed.location || data.location || "";
+      document.getElementById("cvSummary").value = parsed.summary || parsed.headline || "";
+      const skillsArr = Array.isArray(parsed.skills) ? parsed.skills : [];
+      document.getElementById("cvSkills").value = skillsArr.join(", ");
+      document.getElementById("cvRawJson").value = JSON.stringify(parsed, null, 2);
+    }
+
+    function updateOnboardingBanner(cvData) {
+      const banner = document.getElementById("onboardingBanner");
+      const s1 = document.getElementById("step-1");
+      const s2 = document.getElementById("step-2");
+      const s3 = document.getElementById("step-3");
+      if (!cvData || cvData.is_confirmed) {
+        banner.classList.add("hidden");
+        return;
+      }
+      banner.classList.remove("hidden");
+      s1.className = `step ${cvData.has_profile ? "done" : "active"}`;
+      s2.className = `step ${cvData.has_profile && !cvData.is_confirmed ? "active" : ""}`;
+      s3.className = "step";
     }
 
     async function confirmCV() {
-      const res = await api("/api/cv/confirm", { method: "POST" });
-      if (res.ok) loadCVStatus();
+      let overrides = {};
+      const rawText = document.getElementById("cvRawJson").value.trim();
+      if (rawText) {
+        try {
+          overrides = JSON.parse(rawText);
+        } catch (_) {
+          showToast("Ham JSON formatı geçersiz.", "error");
+          return;
+        }
+      }
+      const fullName = document.getElementById("cvFullName").value.trim();
+      const email = document.getElementById("cvEmail").value.trim();
+      const phone = document.getElementById("cvPhone").value.trim();
+      const location = document.getElementById("cvLocation").value.trim();
+      const summary = document.getElementById("cvSummary").value.trim();
+      const skillsText = document.getElementById("cvSkills").value.trim();
+
+      if (fullName) overrides.full_name = fullName;
+      if (email) overrides.email = email;
+      if (phone) overrides.phone = phone;
+      if (location) overrides.location = location;
+      if (summary) overrides.summary = summary;
+      if (skillsText) {
+        overrides.skills = skillsText.split(",").map(s => s.trim()).filter(Boolean);
+      }
+
+      const res = await api("/api/cv/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ overrides })
+      });
+      if (res.ok) {
+        showToast("CV profili onaylandı ve ana PDF oluşturuldu.", "success");
+        await Promise.all([loadCVStatus(), loadCVVersions()]);
+      }
     }
 
     async function loadCVStatus() {
       const res = await api("/api/cv/status");
-      if (res.ok) {
-        document.getElementById("cvStatusBox").textContent = JSON.stringify(await res.json(), null, 2);
+      if (!res.ok) return;
+      const data = await res.json();
+      document.getElementById("cvStatusBox").textContent = JSON.stringify(data, null, 2);
+      const badge = document.getElementById("cvConfirmedBadge");
+      if (!data.has_profile) {
+        badge.textContent = "CV Yüklenmedi";
+        badge.className = "badge";
+      } else if (data.is_confirmed) {
+        badge.textContent = "Onaylandı";
+        badge.className = "badge badge-green";
+      } else {
+        badge.textContent = "Onay Bekliyor";
+        badge.className = "badge badge-amber";
       }
+      populateCVEditor(data);
+      updateOnboardingBanner(data);
+    }
+
+    async function loadCVVersions() {
+      const res = await api("/api/cv/versions");
+      if (!res.ok) return;
+      const data = await res.json();
+      const versions = data.versions || [];
+      cvVersionsByJob = {};
+      versions.forEach(v => {
+        if (v.job_id && !cvVersionsByJob[v.job_id]) {
+          cvVersionsByJob[v.job_id] = v;
+        }
+      });
+      const box = document.getElementById("cvVersionsList");
+      if (!versions.length) {
+        box.innerHTML = `<p class="muted" style="margin:0;">Henüz oluşturulmuş PDF CV sürümü yok.</p>`;
+        return;
+      }
+      box.innerHTML = versions.map(v => `
+        <div class="list-row">
+          <div>
+            <strong>${escapeHtml(v.name)}</strong>
+            <span class="badge ${v.is_tailored ? "badge-blue" : "badge-green"}" style="margin-left: 6px;">
+              ${v.is_tailored ? `İlana Özel (#${v.job_id})` : "Ana CV"}
+            </span>
+            <div class="muted" style="font-size: 12px;">${formatDate(v.created_at)}</div>
+          </div>
+          <button class="secondary sm" onclick="downloadCVVersion(${v.id}, '${escapeHtml(v.name)}')">PDF İndir</button>
+        </div>
+      `).join("");
+    }
+
+    async function downloadCVVersion(versionId, name) {
+      const res = await api(`/api/cv/download/${versionId}`);
+      if (!res.ok) return;
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${name || "resume"}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
     }
 
     async function loadNotifications() {
+      updateNotifPermBadge();
       const res = await api("/api/notifications");
       if (!res.ok) return;
       const data = await res.json();
-      const unread = data.notifications.filter(n => !n.is_read);
+      const items = data.notifications || [];
+      const unread = items.filter(n => !n.is_read);
       document.getElementById("notifCount").textContent = unread.length;
       unread.forEach(n => {
         if (!seenNotifIds.has(n.id)) {
@@ -299,12 +1286,16 @@
           }
         }
       });
-      document.getElementById("notificationsList").innerHTML = data.notifications.map(n => `
-        <div class="card row" style="justify-content:space-between;">
-          <div><strong>${n.title}</strong>: ${n.message}</div>
-          ${!n.is_read ? `<button class="secondary" onclick="markRead(${n.id})">Mark Read</button>` : `<span class="badge">Read</span>`}
+      document.getElementById("notificationsList").innerHTML = items.map(n => `
+        <div class="list-row">
+          <div style="flex: 1 1 240px;">
+            <strong>${escapeHtml(n.title)}</strong>
+            <div style="font-size: 13px; color: #cbd5e1;">${escapeHtml(n.message)}</div>
+            <div class="muted" style="font-size: 11px;">${formatDate(n.created_at)}</div>
+          </div>
+          ${!n.is_read ? `<button class="secondary sm" onclick="markRead(${n.id})">Okundu İşaretle</button>` : `<span class="badge badge-green">Okundu</span>`}
         </div>
-      `).join("") || "<p>No notifications.</p>";
+      `).join("") || `<p class="muted" style="margin:0;">Henüz bildirim yok.</p>`;
     }
 
     async function markRead(id) {
@@ -312,59 +1303,195 @@
       if (res.ok) loadNotifications();
     }
 
-    function enableBrowserNotifs() {
-      if (window.Notification) {
-        Notification.requestPermission();
+    function updateNotifPermBadge() {
+      const el = document.getElementById("notifPermBadge");
+      if (!el) return;
+      if (!window.Notification) {
+        el.textContent = "Tarayıcı Desteklemiyor";
+        el.className = "badge";
+        return;
       }
+      if (Notification.permission === "granted") {
+        el.textContent = "Masaüstü Bildirimi: Açık";
+        el.className = "badge badge-green";
+      } else if (Notification.permission === "denied") {
+        el.textContent = "Masaüstü Bildirimi: Engelli";
+        el.className = "badge badge-red";
+      } else {
+        el.textContent = "Masaüstü Bildirimi: İzin Bekliyor";
+        el.className = "badge badge-amber";
+      }
+    }
+
+    async function enableBrowserNotifs() {
+      if (!window.Notification) {
+        showToast("Tarayıcınız masaüstü bildirimlerini desteklemiyor.", "error");
+        return;
+      }
+      await Notification.requestPermission();
+      updateNotifPermBadge();
+    }
+
+    async function loadQAMemory() {
+      const res = await api("/api/qa-memory");
+      if (!res.ok) return;
+      const data = await res.json();
+      const items = data.items || [];
+      const box = document.getElementById("qaMemoryList");
+      if (!items.length) {
+        box.innerHTML = `<p class="muted" style="margin:0;">Henüz öğrenilmiş soru-cevap kaydı yok.</p>`;
+        return;
+      }
+      box.innerHTML = items.map(q => `
+        <div class="list-row">
+          <div style="flex: 1 1 240px;">
+            <strong>${escapeHtml(q.question_label)}</strong>
+            <span class="badge" style="margin-left: 6px;">${q.usage_count} kez kullanıldı</span>
+            <div style="font-size: 13px; color: #cbd5e1; margin-top: 2px;">${escapeHtml(q.answer)}</div>
+          </div>
+          <button class="danger sm" onclick="deleteQAMemory(${q.id})">Sil</button>
+        </div>
+      `).join("");
+    }
+
+    async function deleteQAMemory(id) {
+      const res = await api(`/api/qa-memory/${id}`, { method: "DELETE" });
+      if (res.ok) {
+        showToast("Soru-cevap kaydı silindi.");
+        loadQAMemory();
+      }
+    }
+
+    async function loadScanRuns() {
+      const res = await api("/api/scan/runs");
+      if (!res.ok) return;
+      const data = await res.json();
+      const runs = data.runs || [];
+      const box = document.getElementById("scanRunsList");
+      if (!runs.length) {
+        box.innerHTML = `<p class="muted" style="margin:0;">Henüz tarama geçmişi yok.</p>`;
+        return;
+      }
+      box.innerHTML = runs.map(r => `
+        <div class="list-row">
+          <div>
+            <strong>#${r.id} • ${escapeHtml(r.source)}</strong>
+            <span class="badge ${r.status === "completed" ? "badge-green" : r.status === "failed" ? "badge-red" : "badge-amber"}" style="margin-left: 6px;">
+              ${escapeHtml(r.status)}
+            </span>
+            <div class="muted" style="font-size: 12px;">
+              Bulunan: ${r.jobs_found} • Yeni: ${r.jobs_new} • ${formatDate(r.started_at)}
+            </div>
+            ${r.error_message ? `<div style="font-size:12px;color:#fca5a5;">${escapeHtml(r.error_message)}</div>` : ""}
+          </div>
+        </div>
+      `).join("");
     }
 
     async function loadSettingsAndBlacklist() {
       const [sRes, bRes] = await Promise.all([api("/api/settings"), api("/api/companies/blacklist")]);
       if (sRes.ok) {
-        document.getElementById("settingsBox").textContent = JSON.stringify(await sRes.json(), null, 2);
+        const s = await sRes.json();
+        document.getElementById("settingsBox").textContent = JSON.stringify(s, null, 2);
+        const items = [
+          ["Çalışma Modu", s.deployment_mode],
+          ["Kimlik Doğrulama", s.auth_mode],
+          ["Dry-Run (Güvenli Mod)", s.dry_run ? "Açık" : "Kapalı"],
+          ["Zamanlayıcı", s.scheduler_enabled ? `Aktif (Her ${s.scan_interval_minutes} dk)` : "Kapalı"],
+          ["Aktif Saatler", `${s.active_hours_start}:00 – ${s.active_hours_end}:00`],
+          ["Günlük Başvuru Limiti", s.daily_apply_limit],
+          ["Özet Dili", (s.preferred_summary_lang || "tr").toUpperCase()],
+          ["LLM Sağlayıcı", `${s.llm_provider} (${s.llm_model})`],
+          ["Depolama", s.storage_backend]
+        ];
+        document.getElementById("settingsGrid").innerHTML = items.map(([k, v]) => `
+          <div class="kv-box">
+            <div class="kv-label">${escapeHtml(k)}</div>
+            <div class="kv-value">${escapeHtml(v)}</div>
+          </div>
+        `).join("");
       }
       if (bRes.ok) {
         const bData = await bRes.json();
-        document.getElementById("blacklistItems").innerHTML = bData.companies.map(c => `<li>${c.name}</li>`).join("");
+        const companies = bData.companies || [];
+        document.getElementById("blacklistItems").innerHTML = companies.length
+          ? companies.map(c => `
+              <div class="list-row">
+                <div>
+                  <strong>${escapeHtml(c.name)}</strong>
+                  ${c.notes ? `<span class="muted" style="margin-left: 8px;">${escapeHtml(c.notes)}</span>` : ""}
+                </div>
+                <span class="badge badge-red">Engelli</span>
+              </div>
+            `).join("")
+          : `<p class="muted" style="margin:0;">Kara listede şirket bulunmuyor.</p>`;
       }
     }
 
     async function addBlacklist() {
-      const name = document.getElementById("blacklistName").value;
-      if (!name) return;
+      const nameEl = document.getElementById("blacklistName");
+      const notesEl = document.getElementById("blacklistNotes");
+      const name = nameEl.value.trim();
+      if (!name) {
+        showToast("Lütfen şirket adı girin.", "error");
+        return;
+      }
       const res = await api("/api/companies/blacklist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name })
+        body: JSON.stringify({ name, notes: notesEl.value.trim() || "blacklisted" })
       });
       if (res.ok) {
-        document.getElementById("blacklistName").value = "";
+        nameEl.value = "";
+        notesEl.value = "";
+        showToast(`${name} kara listeye eklendi.`, "success");
         loadSettingsAndBlacklist();
       }
     }
 
     async function triggerScan() {
-      const keywords = document.getElementById("scanKeywords").value;
-      if (!keywords) return;
-      const res = await api("/api/scan/trigger", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          keywords,
-          location: document.getElementById("scanLocation").value
-        })
-      });
-      if (res.ok) {
-        loadJobs();
-        loadNotifications();
+      const keywords = document.getElementById("scanKeywords").value.trim();
+      if (!keywords) {
+        showToast("Lütfen arama için anahtar kelime girin.", "error");
+        return;
+      }
+      const btn = document.getElementById("scanTriggerBtn");
+      btn.disabled = true;
+      btn.textContent = "Taranıyor...";
+      try {
+        const res = await api("/api/scan/trigger", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            keywords,
+            location: document.getElementById("scanLocation").value.trim(),
+            limit: Number(document.getElementById("scanLimit").value) || 10,
+            min_score: Number(document.getElementById("scanMinScore").value) || 60,
+            easy_apply_only: document.getElementById("scanEasyApply").checked,
+            remote_only: document.getElementById("scanRemoteOnly").checked
+          })
+        });
+        if (res.ok) {
+          showToast("İlan taraması tamamlandı.", "success");
+          await Promise.all([loadJobs(), loadNotifications(), loadScanRuns()]);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Taramayı Başlat";
       }
     }
 
-    function refreshAll() {
-      loadJobs();
-      loadCVStatus();
-      loadNotifications();
-      loadSettingsAndBlacklist();
+    async function refreshAll() {
+      await loadHealth();
+      await Promise.all([
+        loadCVVersions(),
+        loadJobs(),
+        loadCVStatus(),
+        loadNotifications(),
+        loadQAMemory(),
+        loadScanRuns(),
+        loadSettingsAndBlacklist()
+      ]);
     }
 
     refreshAll();

@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+import threading
 from typing import Any, Generator
 import uuid
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, UploadFile, status
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import select, text
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
 
 from src.apply.qa_memory import save_qa_memory
 from src.auth.dependencies import get_current_user
@@ -26,6 +29,10 @@ from src.db.models import (
     Job,
     JobEvaluation,
     Notification,
+    QAMemory,
+    ResumeVersion,
+    ScanRun,
+    StateTransition,
     UserAccount,
 )
 from src.db.session import create_db_engine, get_session_factory
@@ -36,19 +43,37 @@ from src.orchestrator import ScanOrchestrator
 from src.resume.parser import extract_resume_text, parse_resume_to_canonical
 from src.resume.service import confirm_candidate_profile, upsert_candidate_profile
 from src.resume.tailor import tailor_resume_for_job
+from src.scheduler import ScanScheduler
 from src.storage import get_storage_backend
 from src.storage.base import StorageBackend
 from src.workflow.state_machine import JobStatus, transition_job_status
 
 _STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
+_DB_CACHE_LOCK = threading.Lock()
+_DB_CACHE: dict[str, tuple[Engine, sessionmaker[Session]]] = {}
+
+
+def _get_cached_session_factory(database_url: str) -> sessionmaker[Session]:
+    """Return a cached sessionmaker for `database_url`, initializing schema once."""
+    with _DB_CACHE_LOCK:
+        cached = _DB_CACHE.get(database_url)
+        if cached is not None:
+            return cached[1]
+        engine = create_db_engine(database_url)
+        if database_url.startswith("sqlite"):
+            with engine.begin() as conn:
+                conn.execute(text("PRAGMA journal_mode=WAL"))
+                conn.execute(text("PRAGMA busy_timeout=15000"))
+        Base.metadata.create_all(bind=engine)
+        factory = get_session_factory(engine)
+        _DB_CACHE[database_url] = (engine, factory)
+        return factory
 
 
 def get_db_session() -> Generator[Session, None, None]:
     """Yield a SQLAlchemy Session configured from AppSettings."""
     settings = get_settings()
-    engine = create_db_engine(settings.database_url)
-    Base.metadata.create_all(bind=engine)
-    factory = get_session_factory(engine)
+    factory = _get_cached_session_factory(settings.database_url)
     session = factory()
     try:
         yield session
@@ -109,7 +134,21 @@ class ScanTriggerRequest(BaseModel):
 
 def create_app() -> FastAPI:
     """Create and configure the JobFlow AI FastAPI application."""
-    app = FastAPI(title="JobFlow AI Web Panel", version="0.3.0")
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        settings = get_settings()
+        scheduler: ScanScheduler | None = None
+        if settings.scheduler_enabled:
+            scheduler = ScanScheduler(settings)
+            scheduler.start()
+        try:
+            yield
+        finally:
+            if scheduler is not None:
+                scheduler.shutdown()
+
+    app = FastAPI(title="JobFlow AI Web Panel", version="0.3.5", lifespan=lifespan)
 
     @app.get("/", response_class=HTMLResponse)
     async def index() -> str:
@@ -143,6 +182,8 @@ def create_app() -> FastAPI:
             "dry_run": settings.dry_run,
             "llm_provider": settings.llm_provider,
             "llm_model": settings.llm_model,
+            "scheduler_enabled": settings.scheduler_enabled,
+            "scan_interval_minutes": settings.scan_interval_minutes,
         }
 
     @app.post("/api/auth/register")
@@ -304,6 +345,78 @@ def create_app() -> FastAPI:
             "pdf_path": rv.pdf_path,
         }
 
+    @app.get("/api/cv/versions")
+    async def list_cv_versions(
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        rows = session.scalars(
+            select(ResumeVersion)
+            .where(ResumeVersion.user_id == user_id)
+            .order_by(ResumeVersion.id.desc())
+        ).all()
+        return {
+            "versions": [
+                {
+                    "id": rv.id,
+                    "name": rv.name,
+                    "is_tailored": rv.is_tailored,
+                    "job_id": rv.job_id,
+                    "pdf_path": rv.pdf_path,
+                    "created_at": rv.created_at.isoformat() if rv.created_at else None,
+                }
+                for rv in rows
+            ]
+        }
+
+    @app.get("/api/cv/download/{version_id}")
+    async def download_cv_version(
+        version_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+        storage: StorageBackend = Depends(get_storage_dep),
+    ) -> Response:
+        rv = session.get(ResumeVersion, version_id)
+        if rv is None or rv.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Resume version not found.")
+        if not rv.pdf_path:
+            raise HTTPException(status_code=404, detail="No PDF file associated with this version.")
+
+        pdf_bytes: bytes | None = None
+        if rv.job_id is not None:
+            candidate_key = f"resumes/{user_id}/job_{rv.job_id}_tailored.pdf"
+            if storage.exists(candidate_key):
+                pdf_bytes = storage.read_bytes(candidate_key)
+
+        if pdf_bytes is None and hasattr(storage, "base_dir"):
+            try:
+                rel_key = Path(rv.pdf_path).resolve().relative_to(storage.base_dir).as_posix()
+                if storage.exists(rel_key):
+                    pdf_bytes = storage.read_bytes(rel_key)
+            except ValueError:
+                pass
+
+        if pdf_bytes is None:
+            try:
+                if storage.exists(rv.pdf_path):
+                    pdf_bytes = storage.read_bytes(rv.pdf_path)
+            except (ValueError, FileNotFoundError):
+                pass
+
+        if pdf_bytes is None:
+            direct_path = Path(rv.pdf_path)
+            if direct_path.exists():
+                pdf_bytes = direct_path.read_bytes()
+
+        if pdf_bytes is None:
+            raise HTTPException(status_code=404, detail="PDF artifact not found in storage.")
+
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={"Content-Disposition": f'attachment; filename="{rv.name}.pdf"'},
+        )
+
     @app.get("/api/jobs")
     async def list_jobs(
         status_filter: str | None = Query(default=None, alias="status"),
@@ -448,6 +561,99 @@ def create_app() -> FastAPI:
             "job_id": job.id,
             "status": job.status,
             "saved_qa_keys": saved_keys,
+        }
+
+    @app.get("/api/jobs/{job_id}/transitions")
+    async def list_job_transitions(
+        job_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        job = session.get(Job, job_id)
+        if job is None or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        rows = session.scalars(
+            select(StateTransition)
+            .where(StateTransition.job_id == job_id, StateTransition.user_id == user_id)
+            .order_by(StateTransition.id.asc())
+        ).all()
+        return {
+            "job_id": job_id,
+            "transitions": [
+                {
+                    "id": t.id,
+                    "from_status": t.from_status,
+                    "to_status": t.to_status,
+                    "reason": t.reason,
+                    "actor": t.actor,
+                    "created_at": t.created_at.isoformat() if t.created_at else None,
+                }
+                for t in rows
+            ],
+        }
+
+    @app.get("/api/qa-memory")
+    async def list_qa_memory(
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        rows = session.scalars(
+            select(QAMemory)
+            .where(QAMemory.user_id == user_id)
+            .order_by(QAMemory.updated_at.desc())
+        ).all()
+        return {
+            "items": [
+                {
+                    "id": q.id,
+                    "question_key": q.question_key,
+                    "question_label": q.question_label,
+                    "answer": q.answer,
+                    "usage_count": q.usage_count,
+                    "updated_at": q.updated_at.isoformat() if q.updated_at else None,
+                }
+                for q in rows
+            ]
+        }
+
+    @app.delete("/api/qa-memory/{memory_id}")
+    async def delete_qa_memory(
+        memory_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        row = session.get(QAMemory, memory_id)
+        if row is None or row.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Q&A memory entry not found.")
+        session.delete(row)
+        session.commit()
+        return {"deleted": True, "id": memory_id}
+
+    @app.get("/api/scan/runs")
+    async def list_scan_runs(
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        rows = session.scalars(
+            select(ScanRun)
+            .where(ScanRun.user_id == user_id)
+            .order_by(ScanRun.id.desc())
+            .limit(20)
+        ).all()
+        return {
+            "runs": [
+                {
+                    "id": r.id,
+                    "source": r.source,
+                    "status": r.status,
+                    "jobs_found": r.jobs_found,
+                    "jobs_new": r.jobs_new,
+                    "error_message": r.error_message,
+                    "started_at": r.started_at.isoformat() if r.started_at else None,
+                    "finished_at": r.finished_at.isoformat() if r.finished_at else None,
+                }
+                for r in rows
+            ]
         }
 
     @app.get("/api/notifications")
