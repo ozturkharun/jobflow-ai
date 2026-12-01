@@ -881,16 +881,18 @@
               <option value="openai">OpenAI</option>
               <option value="ollama">Ollama (Yerel)</option>
               <option value="anthropic">Anthropic Claude</option>
+              <option value="other">Diğer (OpenAI Uyumlu / Özel API)</option>
             </select>
           </div>
           <div class="field">
-            <label for="llmModelInput">Model</label>
-            <input id="llmModelInput" type="text" placeholder="Örn: gemini-3.5-flash, gpt-4o-mini, llama3.1" />
+            <label for="llmModelInput">Model (Aramak için yazın veya listeden seçin)</label>
+            <input id="llmModelInput" type="text" list="llmModelList" placeholder="Örn: gemini-3.5-flash, gpt-4o-mini, llama3.1" />
           </div>
           <div class="field">
             <label for="llmFallbackInput">Yedek Model (Opsiyonel)</label>
-            <input id="llmFallbackInput" type="text" placeholder="Örn: gemini-flash-lite-latest" />
+            <input id="llmFallbackInput" type="text" list="llmModelList" placeholder="Örn: gemini-flash-lite-latest" />
           </div>
+          <datalist id="llmModelList"></datalist>
           <div class="field">
             <label for="llmApiKeyInput">API Anahtarı (Mevcut anahtarı korumak için boş bırakın)</label>
             <input id="llmApiKeyInput" type="password" autocomplete="new-password" placeholder="••••••••••••" />
@@ -901,8 +903,10 @@
           <input id="llmBaseUrlInput" type="text" placeholder="Örn: http://localhost:11434" />
         </div>
         <div class="row" style="margin-top: 12px;">
+          <button id="scanModelsBtn" class="secondary" onclick="scanLLMModels(false)">Modelleri Tara</button>
           <button id="saveLlmBtn" onclick="saveLLMSettings()">API Ayarlarını Kaydet</button>
           <button id="saveAndTestLlmBtn" class="secondary" onclick="saveAndTestLLM()">Kaydet ve LLM'i Test Et</button>
+          <span id="scanModelsStatus" class="muted" style="font-size: 12px;"></span>
         </div>
       </div>
 
@@ -1645,6 +1649,51 @@
       } else {
         badge.textContent = "Anahtar Ayarlanmamış";
         badge.className = "badge badge-amber";
+      }
+      if (d.has_api_key || d.provider === "ollama") {
+        scanLLMModels(true);
+      }
+    }
+
+    async function scanLLMModels(silent = false) {
+      const btn = document.getElementById("scanModelsBtn");
+      const statusEl = document.getElementById("scanModelsStatus");
+      const listEl = document.getElementById("llmModelList");
+      if (!silent) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span> Taranıyor...`;
+      }
+      statusEl.textContent = "Modeller taranıyor...";
+      try {
+        const payload = {
+          provider: document.getElementById("llmProviderSelect").value,
+          api_key: document.getElementById("llmApiKeyInput").value.trim(),
+          base_url: document.getElementById("llmBaseUrlInput").value.trim()
+        };
+        const res = await api("/api/settings/llm/models", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+          statusEl.textContent = `Tarama hatası (${res.status})`;
+          return;
+        }
+        const data = await res.json();
+        const models = Array.isArray(data.models) ? data.models : [];
+        listEl.innerHTML = models.map(m => `<option value="${escapeHtml(m)}"></option>`).join("");
+        if (data.ok && models.length) {
+          statusEl.textContent = `${models.length} model bulundu`;
+          if (!silent) showToast(`${models.length} model listelendi.`, "success");
+        } else {
+          statusEl.textContent = data.detail || "Model bulunamadı.";
+          if (!silent) showToast(data.detail || "Model listesi alınamadı.", "error");
+        }
+      } finally {
+        if (!silent) {
+          btn.disabled = false;
+          btn.textContent = "Modelleri Tara";
+        }
       }
     }
 

@@ -43,6 +43,7 @@ from src.db.models import (
 from src.db.session import create_db_engine, get_session_factory
 from src.engines.linkedin_playwright import LinkedInPlaywrightEngine
 from src.llm.base import LLMError, LLMProvider
+from src.llm.discovery import list_available_models
 from src.llm.factory import get_llm_provider
 from src.llm.settings_store import (
     LLMRuntimeSettings,
@@ -164,11 +165,17 @@ class CompanyQualifyRequest(BaseModel):
 
 
 class LLMSettingsUpdateRequest(BaseModel):
-    provider: Literal["gemini", "openai", "ollama", "anthropic"]
+    provider: Literal["gemini", "openai", "ollama", "anthropic", "other"]
     model: str = Field(..., min_length=1)
     fallback_model: str = ""
     base_url: str = ""
     api_key: str = ""
+
+
+class LLMModelsRequest(BaseModel):
+    provider: str = ""
+    api_key: str = ""
+    base_url: str = ""
 
 
 def _effective_llm_summary() -> dict[str, Any]:
@@ -392,6 +399,54 @@ def create_app() -> FastAPI:
             preserve_existing_key=True,
         )
         return _effective_llm_summary()
+
+    @app.post("/api/settings/llm/models")
+    async def list_llm_models_endpoint(
+        payload: LLMModelsRequest | None = None,
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        settings = get_settings()
+        runtime = load_llm_runtime_settings()
+
+        req_provider = (payload.provider if payload else "").strip().lower()
+        req_key = (payload.api_key if payload else "").strip()
+        req_base_url = (payload.base_url if payload else "").strip()
+
+        provider = (
+            req_provider
+            or (runtime.provider if runtime and runtime.provider else "")
+            or settings.llm_provider
+        ).strip().lower()
+        api_key = (
+            req_key
+            or (runtime.api_key if runtime and runtime.api_key else "")
+            or (os.getenv("LLM_API_KEY") or "")
+        ).strip()
+        base_url = (
+            req_base_url
+            or (runtime.base_url if runtime and runtime.base_url else "")
+            or (os.getenv("LLM_BASE_URL") or "")
+        ).strip()
+
+        try:
+            models, source = await list_available_models(
+                provider, api_key=api_key, base_url=base_url
+            )
+            return {
+                "ok": True,
+                "models": models,
+                "count": len(models),
+                "source": source,
+                "detail": f"{len(models)} model bulundu.",
+            }
+        except LLMError as exc:
+            return {
+                "ok": False,
+                "models": [],
+                "count": 0,
+                "source": "error",
+                "detail": str(exc),
+            }
 
     @app.post("/api/auth/register")
     async def register(

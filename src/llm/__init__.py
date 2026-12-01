@@ -7,6 +7,7 @@ from src.llm.base import (
     extract_json_payload,
     validate_json_response,
 )
+from src.llm.discovery import list_available_models
 from src.llm.factory import DEFAULT_MODELS, get_llm_provider
 from src.llm.providers import (
     AnthropicProvider,
@@ -24,5 +25,6 @@ __all__ = [
     "build_json_instruction",
     "extract_json_payload",
     "get_llm_provider",
+    "list_available_models",
     "validate_json_response",
 ]

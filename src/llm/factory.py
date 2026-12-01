@@ -19,6 +19,8 @@ DEFAULT_MODELS: dict[str, str] = {
     "gemini": "gemini-3.5-flash",
     "openai": "gpt-4o-mini",
     "openai_compatible": "gpt-4o-mini",
+    "other": "gpt-4o-mini",
+    "custom": "gpt-4o-mini",
     "ollama": "llama3.1",
     "anthropic": "claude-3-5-sonnet-latest",
 }
@@ -99,7 +101,7 @@ def get_llm_provider(
             transport=transport,
         )
 
-    if provider_name in {"openai", "openai_compatible", "ollama"}:
+    if provider_name in {"openai", "openai_compatible", "ollama", "other", "custom"}:
         if provider_name == "ollama" and not resolved_base_url:
             resolved_base_url = "http://localhost:11434/v1"
         return OpenAICompatibleProvider(
