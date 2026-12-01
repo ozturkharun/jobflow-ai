@@ -77,8 +77,9 @@ class TestLLMProvidersAndFactory:
     """Verify get_llm_provider factory and mocked httpx transports."""
 
     def test_factory_selects_providers_and_task_overrides(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        monkeypatch.setenv("JOBFLOW_LLM_SETTINGS_PATH", str(tmp_path / "none.json"))
         monkeypatch.setenv("LLM_PROVIDER", "gemini")
         monkeypatch.setenv("LLM_MODEL", "gemini-3.5-flash")
         monkeypatch.setenv("LLM_MATCH_MODEL", "gemini-flash-lite-latest")
@@ -120,7 +121,7 @@ class TestLLMProvidersAndFactory:
         assert parsed == _SampleSchema(answer="ok", score=95)
 
     async def test_gemini_503_retries_and_falls_back_to_fallback_model(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         calls: list[str] = []
 
@@ -134,6 +135,7 @@ class TestLLMProvidersAndFactory:
                 json={"candidates": [{"content": {"parts": [{"text": "fallback ok"}]}}]},
             )
 
+        monkeypatch.setenv("JOBFLOW_LLM_SETTINGS_PATH", str(tmp_path / "none.json"))
         monkeypatch.setenv("LLM_PROVIDER", "gemini")
         monkeypatch.setenv("LLM_MODEL", "gemini-3.5-flash")
         monkeypatch.setenv("LLM_FALLBACK_MODEL", "gemini-flash-lite-latest")

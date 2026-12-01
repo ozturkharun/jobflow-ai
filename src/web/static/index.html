@@ -869,11 +869,16 @@
         <div class="card-header">
           <div>
             <h3 class="card-title">LLM &amp; API Ayarları</h3>
-            <p class="muted" style="margin: 2px 0 0;">Yapay zeka sağlayıcısı, model ve API anahtarını çalışma zamanında güncelleyin.</p>
+            <p class="muted" style="margin: 2px 0 0;">Önce API anahtarınızı ve sağlayıcınızı bağlayın, ardından isterseniz modeli özelleştirin.</p>
           </div>
           <span id="llmApiKeyBadge" class="badge">Kontrol ediliyor...</span>
         </div>
+
         <div class="grid-2">
+          <div class="field">
+            <label for="llmApiKeyInput">API Anahtarı (Mevcut anahtarı korumak için boş bırakın)</label>
+            <input id="llmApiKeyInput" type="password" autocomplete="new-password" placeholder="••••••••••••" />
+          </div>
           <div class="field">
             <label for="llmProviderSelect">Sağlayıcı</label>
             <select id="llmProviderSelect" onchange="onLLMProviderChange()">
@@ -884,26 +889,52 @@
               <option value="other">Diğer (OpenAI Uyumlu / Özel API)</option>
             </select>
           </div>
-          <div class="field">
-            <label for="llmModelInput">Model (Aramak için yazın veya listeden seçin)</label>
-            <input id="llmModelInput" type="text" list="llmModelList" placeholder="Örn: gemini-3.5-flash, gpt-4o-mini, llama3.1" />
+        </div>
+        <div class="row" style="margin-top: 10px; align-items: flex-end;">
+          <div class="field" style="flex: 2 1 240px;">
+            <label for="llmBaseUrlInput">Base URL (Opsiyonel — Ollama veya özel uç noktalar için)</label>
+            <input id="llmBaseUrlInput" type="text" placeholder="Örn: http://localhost:11434" />
           </div>
-          <div class="field">
-            <label for="llmFallbackInput">Yedek Model (Opsiyonel)</label>
-            <input id="llmFallbackInput" type="text" list="llmModelList" placeholder="Örn: gemini-flash-lite-latest" />
+          <div>
+            <button id="scanModelsBtn" class="secondary" onclick="scanLLMModels(false)">Modelleri Tara</button>
+          </div>
+        </div>
+
+        <div style="border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px;">
+          <p class="muted" style="margin: 0 0 10px; font-size: 12px;">
+            Model Seçimi (İsteğe bağlı — standart kullanıcılar varsayılan ayarlarla devam edebilir)
+          </p>
+          <div class="grid-2">
+            <div class="field">
+              <label for="llmModelInput">Model (Aramak için yazın veya listeden seçin)</label>
+              <div style="position: relative; display: flex; align-items: center;">
+                <input
+                  id="llmModelInput"
+                  type="text"
+                  list="llmModelList"
+                  placeholder="Örn: gemini-3.5-flash, gpt-4o-mini, llama3.1"
+                  style="padding-right: 36px;"
+                />
+                <button
+                  id="inlineScanModelsBtn"
+                  type="button"
+                  class="ghost sm"
+                  onclick="scanLLMModels(false)"
+                  title="Modelleri Yenile"
+                  aria-label="Modelleri Yenile"
+                  style="position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 4px 8px; border: none; background: transparent; color: var(--text-muted);"
+                >↻</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="llmFallbackInput">Yedek Model (Opsiyonel)</label>
+              <input id="llmFallbackInput" type="text" list="llmModelList" placeholder="Örn: gemini-flash-lite-latest" />
+            </div>
           </div>
           <datalist id="llmModelList"></datalist>
-          <div class="field">
-            <label for="llmApiKeyInput">API Anahtarı (Mevcut anahtarı korumak için boş bırakın)</label>
-            <input id="llmApiKeyInput" type="password" autocomplete="new-password" placeholder="••••••••••••" />
-          </div>
         </div>
-        <div class="field" style="margin-top: 10px;">
-          <label for="llmBaseUrlInput">Base URL (Opsiyonel — Ollama veya özel uç noktalar için)</label>
-          <input id="llmBaseUrlInput" type="text" placeholder="Örn: http://localhost:11434" />
-        </div>
+
         <div class="row" style="margin-top: 12px;">
-          <button id="scanModelsBtn" class="secondary" onclick="scanLLMModels(false)">Modelleri Tara</button>
           <button id="saveLlmBtn" onclick="saveLLMSettings()">API Ayarlarını Kaydet</button>
           <button id="saveAndTestLlmBtn" class="secondary" onclick="saveAndTestLLM()">Kaydet ve LLM'i Test Et</button>
           <span id="scanModelsStatus" class="muted" style="font-size: 12px;"></span>
