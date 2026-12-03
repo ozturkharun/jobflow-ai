@@ -44,6 +44,7 @@ from src.db.models import (
 )
 from src.db.session import create_db_engine, get_session_factory
 from src.engines.linkedin_playwright import LinkedInPlaywrightEngine, extract_job_id
+from src.i18n import get_supported_locales, load_locale, t
 from src.llm.base import LLMError, LLMProvider
 from src.llm.discovery import list_available_models
 from src.llm.factory import get_llm_provider
@@ -119,6 +120,30 @@ def get_engine_dep() -> JobSourceEngine:
         headless=settings.headless,
         fetch_descriptions=True,
     )
+
+
+def get_request_lang(request: Request) -> str:
+    """Resolve UI/API response language: X-Lang -> ?lang= -> Accept-Language -> default_ui_lang."""
+    settings = get_settings()
+    supported = {item["code"] for item in get_supported_locales()}
+    default_lang = settings.default_ui_lang if settings.default_ui_lang in supported else "en"
+
+    candidates = [
+        request.headers.get("X-Lang"),
+        request.query_params.get("lang"),
+    ]
+    accept_lang = request.headers.get("Accept-Language") or ""
+    if accept_lang:
+        first_tag = accept_lang.split(",")[0].split(";")[0].strip()
+        candidates.append(first_tag)
+
+    for cand in candidates:
+        if not cand:
+            continue
+        code = cand.strip().lower().split("-")[0]
+        if code in supported:
+            return code
+    return default_lang
 
 
 class RegisterRequest(BaseModel):
@@ -266,14 +291,30 @@ def create_app() -> FastAPI:
             "dry_run": settings.dry_run,
         }
 
-    async def _check_db_health(session: Session) -> dict[str, Any]:
+    @app.get("/api/i18n/locales")
+    async def i18n_locales() -> dict[str, Any]:
+        settings = get_settings()
+        return {
+            "default": settings.default_ui_lang,
+            "supported": get_supported_locales(),
+        }
+
+    @app.get("/api/i18n/{lang}")
+    async def i18n_messages(lang: str) -> dict[str, Any]:
+        settings = get_settings()
+        supported = {item["code"] for item in get_supported_locales()}
+        code = lang.strip().lower().split("-")[0]
+        resolved = code if code in supported else settings.default_ui_lang
+        return {"lang": resolved, "messages": load_locale(resolved)}
+
+    async def _check_db_health(session: Session, lang: str = "en") -> dict[str, Any]:
         try:
             session.execute(text("SELECT 1"))
-            return {"ok": True, "detail": "Veritabanı bağlantısı aktif."}
+            return {"ok": True, "detail": t("backend.health.db_ok", lang)}
         except Exception as exc:
-            return {"ok": False, "detail": f"Veritabanı hatası: {exc}"}
+            return {"ok": False, "detail": t("backend.health.db_error", lang, error=str(exc))}
 
-    async def _check_llm_health(request: Request) -> dict[str, Any]:
+    async def _check_llm_health(request: Request, lang: str = "en") -> dict[str, Any]:
         eff = _effective_llm_summary()
         llm_res: dict[str, Any] = {
             "ok": False,
@@ -294,16 +335,16 @@ def create_app() -> FastAPI:
                 timeout=15.0,
             )
             llm_res["ok"] = True
-            llm_res["detail"] = f"Bağlantı başarılı: {reply.strip()[:80]}"
+            llm_res["detail"] = t("backend.health.llm_ok", lang, reply=reply.strip()[:80])
         except asyncio.TimeoutError:
-            llm_res["detail"] = "LLM zaman aşımı (15s içinde yanıt alınamadı)."
+            llm_res["detail"] = t("backend.health.llm_timeout", lang)
         except HTTPException as exc:
             llm_res["detail"] = str(exc.detail)
         except Exception as exc:
-            llm_res["detail"] = f"LLM hatası: {exc}"
+            llm_res["detail"] = t("backend.health.llm_error", lang, error=str(exc))
         return llm_res
 
-    async def _check_linkedin_health(request: Request) -> dict[str, Any]:
+    async def _check_linkedin_health(request: Request, lang: str = "en") -> dict[str, Any]:
         linkedin_res: dict[str, Any] = {
             "ok": False,
             "authenticated": False,
@@ -318,15 +359,24 @@ def create_app() -> FastAPI:
             )
             engine = engine_provider_fn()
             status_obj = await engine.health_check()
+            is_ok = bool(status_obj.healthy and status_obj.authenticated)
+            if is_ok:
+                detail = t("backend.health.linkedin_ok", lang)
+            elif status_obj.requires_captcha:
+                detail = t("backend.health.linkedin_captcha_required", lang)
+            elif status_obj.requires_login:
+                detail = t("backend.health.linkedin_login_required", lang)
+            else:
+                detail = status_obj.message
             linkedin_res = {
-                "ok": bool(status_obj.healthy and status_obj.authenticated),
+                "ok": is_ok,
                 "authenticated": status_obj.authenticated,
                 "requires_login": status_obj.requires_login,
                 "requires_captcha": status_obj.requires_captcha,
-                "detail": status_obj.message,
+                "detail": detail,
             }
         except Exception as exc:
-            linkedin_res["detail"] = f"LinkedIn kontrol hatası: {exc}"
+            linkedin_res["detail"] = t("backend.health.linkedin_error", lang, error=str(exc))
         finally:
             if engine is not None and hasattr(engine, "close"):
                 try:
@@ -337,24 +387,25 @@ def create_app() -> FastAPI:
 
     @app.post("/api/system/health-check/db")
     async def system_health_check_db(
+        request: Request,
         _user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
-        return await _check_db_health(session)
+        return await _check_db_health(session, get_request_lang(request))
 
     @app.post("/api/system/health-check/linkedin")
     async def system_health_check_linkedin(
         request: Request,
         _user_id: str = Depends(get_current_user),
     ) -> dict[str, Any]:
-        return await _check_linkedin_health(request)
+        return await _check_linkedin_health(request, get_request_lang(request))
 
     @app.post("/api/system/health-check/llm")
     async def system_health_check_llm(
         request: Request,
         _user_id: str = Depends(get_current_user),
     ) -> dict[str, Any]:
-        return await _check_llm_health(request)
+        return await _check_llm_health(request, get_request_lang(request))
 
     @app.post("/api/system/health-check")
     async def system_health_check(
@@ -362,9 +413,10 @@ def create_app() -> FastAPI:
         _user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
-        db_res = await _check_db_health(session)
-        linkedin_res = await _check_linkedin_health(request)
-        llm_res = await _check_llm_health(request)
+        lang = get_request_lang(request)
+        db_res = await _check_db_health(session, lang)
+        linkedin_res = await _check_linkedin_health(request, lang)
+        llm_res = await _check_llm_health(request, lang)
         return {"db": db_res, "llm": llm_res, "linkedin": linkedin_res}
 
     @app.get("/api/settings")
@@ -413,9 +465,11 @@ def create_app() -> FastAPI:
 
     @app.post("/api/settings/llm/models")
     async def list_llm_models_endpoint(
+        request: Request,
         payload: LLMModelsRequest | None = None,
         _user_id: str = Depends(get_current_user),
     ) -> dict[str, Any]:
+        lang = get_request_lang(request)
         settings = get_settings()
         runtime = load_llm_runtime_settings()
 
@@ -452,9 +506,11 @@ def create_app() -> FastAPI:
                     "models": [],
                     "count": 0,
                     "source": "error",
-                    "detail": (
-                        f"{provider} için API anahtarı girin "
-                        f"(kayıtlı anahtar {saved_provider} sağlayıcısına ait)."
+                    "detail": t(
+                        "backend.llm.cross_provider_key_error",
+                        lang,
+                        target_provider=provider,
+                        saved_provider=saved_provider,
                     ),
                 }
 
@@ -467,7 +523,7 @@ def create_app() -> FastAPI:
                 "models": models,
                 "count": len(models),
                 "source": source,
-                "detail": f"{len(models)} model bulundu.",
+                "detail": t("backend.llm.models_found", lang, count=len(models)),
             }
         except LLMError as exc:
             return {
@@ -556,18 +612,20 @@ def create_app() -> FastAPI:
 
     @app.post("/api/cv/upload")
     async def cv_upload(
+        request: Request,
         file: UploadFile = File(...),
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
         llm: LLMProvider = Depends(get_llm_dep),
         storage: StorageBackend = Depends(get_storage_dep),
     ) -> dict[str, Any]:
+        lang = get_request_lang(request)
         orig_name = Path(file.filename or "resume.txt").name
         suffix = Path(orig_name).suffix.lower() or ".txt"
         if suffix not in {".pdf", ".doc", ".docx", ".txt", ".md"}:
             raise HTTPException(
                 status_code=400,
-                detail=f"Desteklenmeyen CV formatı: {suffix}. Desteklenen: .pdf, .doc, .docx, .txt, .md",
+                detail=t("backend.cv.invalid_extension", lang),
             )
         raw_bytes = await file.read()
         saved_upload_path = storage.save_bytes(
@@ -584,7 +642,7 @@ def create_app() -> FastAPI:
         except LLMError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"LLM API anahtarı yapılandırılmamış veya ulaşılamıyor: {exc}",
+                detail=t("backend.cv.llm_unavailable", lang, error=str(exc)),
             ) from exc
         finally:
             tmp_path.unlink(missing_ok=True)
@@ -810,6 +868,7 @@ def create_app() -> FastAPI:
     @app.post("/api/jobs/{job_id}/approve")
     async def approve_job(
         job_id: int,
+        request: Request,
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
@@ -856,12 +915,13 @@ def create_app() -> FastAPI:
         except Exception as exc:
             session.rollback()
             raise HTTPException(
-                status_code=500, detail=f"İşlem hatası: {exc}"
+                status_code=500, detail=t("backend.scan.failed", get_request_lang(request), error=str(exc))
             ) from exc
 
     @app.post("/api/jobs/apply-url")
     async def apply_single_url(
         payload: ApplyUrlRequest,
+        request: Request,
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
         engine: JobSourceEngine = Depends(get_engine_dep),
@@ -1007,7 +1067,7 @@ def create_app() -> FastAPI:
         except Exception as exc:
             session.rollback()
             raise HTTPException(
-                status_code=500, detail=f"İşlem hatası: {exc}"
+                status_code=500, detail=t("backend.scan.failed", get_request_lang(request), error=str(exc))
             ) from exc
         finally:
             if hasattr(engine, "close"):
@@ -1438,6 +1498,7 @@ def create_app() -> FastAPI:
     @app.post("/api/scan/trigger")
     async def trigger_scan(
         payload: ScanTriggerRequest,
+        request: Request,
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
         llm: LLMProvider = Depends(get_llm_dep),
@@ -1468,7 +1529,7 @@ def create_app() -> FastAPI:
         except Exception as exc:
             session.rollback()
             raise HTTPException(
-                status_code=500, detail=f"İşlem hatası: {exc}"
+                status_code=500, detail=t("backend.scan.failed", get_request_lang(request), error=str(exc))
             ) from exc
         finally:
             if hasattr(engine, "close"):

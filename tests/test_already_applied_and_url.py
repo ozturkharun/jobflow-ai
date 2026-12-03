@@ -249,9 +249,16 @@ class TestAlreadyAppliedAndApplicationSource:
                 "/api/scan/trigger",
                 json={"keywords": "Python", "limit": 5},
             )
+            err_tr = client.post(
+                "/api/scan/trigger",
+                json={"keywords": "Python", "limit": 5},
+                headers={"X-Lang": "tr"},
+            )
         assert err_res.status_code == 500
-        assert "İşlem hatası:" in err_res.json()["detail"]
+        assert "Scan failed:" in err_res.json()["detail"]
         assert "Simulated browser crash" in err_res.json()["detail"]
+        assert err_tr.status_code == 500
+        assert "Tarama" in err_tr.json()["detail"] or "hatası" in err_tr.json()["detail"]
 
         db_engine.dispose()
 

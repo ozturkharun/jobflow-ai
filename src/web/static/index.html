@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JobFlow AI — İş Başvuru Paneli</title>
+  <title>JobFlow AI — Job Application Panel</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%233b82f6'/%3E%3Cstop offset='100%25' stop-color='%238b5cf6'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='Arial,sans-serif' font-weight='800' font-size='28'%3EJF%3C/text%3E%3C/svg%3E" />
   <style>
     :root, [data-theme="dark"] {
@@ -153,6 +153,18 @@
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
+    }
+
+    .lang-select {
+      width: auto;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-2);
+      color: var(--text);
+      cursor: pointer;
     }
 
     /* Buttons */
@@ -545,17 +557,21 @@
       <div class="brand">
         <span class="brand-logo">JF</span>
         <h1>JobFlow AI</h1>
-        <span id="modeBadge" class="badge badge-blue">Yükleniyor...</span>
+        <span id="modeBadge" class="badge badge-blue">DRY RUN</span>
       </div>
       <nav class="tabs">
-        <button id="nav-jobs" class="secondary tab-btn active" onclick="showTab('jobs')">Onay Kuyruğu</button>
-        <button id="nav-cv" class="secondary tab-btn" onclick="showTab('cv')">CV &amp; Uyarlama</button>
+        <button id="nav-jobs" class="secondary tab-btn active" onclick="showTab('jobs')" data-i18n="ui.tabs.jobs">Approval Queue &amp; Jobs</button>
+        <button id="nav-cv" class="secondary tab-btn" onclick="showTab('cv')" data-i18n="ui.tabs.cv">CV &amp; Tailoring</button>
         <button id="nav-notifications" class="secondary tab-btn" onclick="showTab('notifications')">
-          Bildirimler &amp; Hafıza (<span id="notifCount">0</span>)
+          <span data-i18n="ui.tabs.notifications">Notifications &amp; Memory</span> (<span id="notifCount">0</span>)
         </button>
-        <button id="nav-settings" class="secondary tab-btn" onclick="showTab('settings')">Şirket Kuralları &amp; Ayarlar</button>
-        <button id="themeToggleBtn" class="ghost sm" onclick="toggleTheme()" title="Temayı Değiştir">🌙 Karanlık</button>
-        <button id="logoutBtn" class="ghost sm hidden" onclick="logoutUser()">Çıkış</button>
+        <button id="nav-settings" class="secondary tab-btn" onclick="showTab('settings')" data-i18n="ui.tabs.settings">Company Rules &amp; Settings</button>
+        <select id="langSelect" class="lang-select" onchange="changeLanguage(this.value)" aria-label="Language">
+          <option value="en">English</option>
+          <option value="tr">Türkçe</option>
+        </select>
+        <button id="themeToggleBtn" class="ghost sm" onclick="toggleTheme()">🌙 Dark</button>
+        <button id="logoutBtn" class="ghost sm hidden" onclick="logoutUser()" data-i18n="ui.header.logout">Sign Out</button>
       </nav>
     </div>
   </header>
@@ -566,26 +582,25 @@
     <!-- Auth Card -->
     <div id="authCard" class="card hidden">
       <div class="card-header">
-        <h3 class="card-title">Hesap Girişi</h3>
-        <span class="badge badge-amber">Kimlik Doğrulama Gerekli</span>
+        <h3 class="card-title" data-i18n="ui.auth.login_title">Sign In</h3>
       </div>
       <div class="row">
         <div class="field">
-          <label for="authEmail">E-posta</label>
-          <input id="authEmail" type="email" placeholder="ornek@mail.com" />
+          <label for="authEmail" data-i18n="ui.auth.email">Email</label>
+          <input id="authEmail" type="email" placeholder="name@example.com" />
         </div>
         <div class="field">
-          <label for="authPassword">Şifre</label>
+          <label for="authPassword" data-i18n="ui.auth.password">Password</label>
           <input id="authPassword" type="password" placeholder="••••••" />
         </div>
         <div class="field">
-          <label for="authFullName">Ad Soyad (Kayıt için)</label>
-          <input id="authFullName" type="text" placeholder="Adınız Soyadınız" />
+          <label for="authFullName" data-i18n="ui.auth.full_name">Full Name</label>
+          <input id="authFullName" type="text" />
         </div>
       </div>
       <div class="row" style="margin-top: 12px;">
-        <button onclick="loginUser()">Giriş Yap</button>
-        <button class="secondary" onclick="registerUser()">Kayıt Ol</button>
+        <button onclick="loginUser()" data-i18n="ui.auth.login_btn">Sign In</button>
+        <button class="secondary" onclick="registerUser()" data-i18n="ui.auth.register_btn">Register</button>
       </div>
     </div>
 
@@ -593,32 +608,22 @@
     <div id="onboardingBanner" class="card hidden">
       <div class="card-header">
         <div>
-          <h3 class="card-title">Başlangıç Kurulumu</h3>
-          <p class="muted" style="margin: 2px 0 0;">Otomatik ilan değerlendirme ve CV uyarlama için profilinizi tamamlayın.</p>
+          <h3 class="card-title" data-i18n="ui.onboarding.title">Quick Setup</h3>
         </div>
-        <button id="onboardingGoCvBtn" class="sm" onclick="showTab('cv')">CV Sekmesine Git</button>
+        <button id="onboardingGoCvBtn" class="sm" onclick="showTab('cv')" data-i18n="ui.onboarding.go_cv_btn">Go to CV Tab</button>
       </div>
       <div class="stepper">
         <div id="step-1" class="step">
           <span class="step-num">1</span>
-          <div>
-            <div style="font-size:13px;font-weight:700;">CV Yükle</div>
-            <div class="muted" style="font-size:11px;">PDF, DOCX veya TXT</div>
-          </div>
+          <div style="font-size:13px;font-weight:700;" data-i18n="ui.onboarding.step1">1. Upload CV</div>
         </div>
         <div id="step-2" class="step">
           <span class="step-num">2</span>
-          <div>
-            <div style="font-size:13px;font-weight:700;">Profili İncele &amp; Onayla</div>
-            <div class="muted" style="font-size:11px;">Alanları kontrol edin</div>
-          </div>
+          <div style="font-size:13px;font-weight:700;" data-i18n="ui.onboarding.step2">2. Confirm Profile</div>
         </div>
         <div id="step-3" class="step">
           <span class="step-num">3</span>
-          <div>
-            <div style="font-size:13px;font-weight:700;">Tarama Başlat</div>
-            <div class="muted" style="font-size:11px;">Onay kuyruğunu yönetin</div>
-          </div>
+          <div style="font-size:13px;font-weight:700;" data-i18n="ui.onboarding.step3">3. Run Scan</div>
         </div>
       </div>
     </div>
@@ -627,59 +632,55 @@
     <section id="tab-jobs">
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Yeni İlan Taraması</h3>
-          <button class="secondary sm" onclick="loadJobs()">Listeyi Yenile</button>
+          <h3 class="card-title" data-i18n="ui.scan.title">New Job Scan</h3>
+          <button class="secondary sm" onclick="loadJobs()">↻</button>
         </div>
         <div class="row">
           <div class="field" style="flex: 2 1 220px;">
-            <label for="scanKeywords">Anahtar Kelimeler</label>
-            <input id="scanKeywords" type="text" placeholder="Örn: Python Developer, Backend Engineer" />
+            <input id="scanKeywords" type="text" data-i18n-placeholder="ui.scan.keywords_placeholder" placeholder="Keywords (e.g. Python Developer)" />
           </div>
           <div class="field" style="flex: 1 1 160px;">
-            <label for="scanLocation">Konum</label>
-            <input id="scanLocation" type="text" placeholder="Örn: Istanbul, Remote" />
+            <input id="scanLocation" type="text" data-i18n-placeholder="ui.scan.location_placeholder" placeholder="Location (e.g. Remote, Istanbul)" />
           </div>
           <div class="field" style="flex: 0 1 100px;">
-            <label for="scanLimit">Limit</label>
+            <label for="scanLimit" data-i18n="ui.scan.limit_label">Limit</label>
             <input id="scanLimit" type="number" min="1" max="50" value="10" />
           </div>
           <div class="field" style="flex: 0 1 110px;">
-            <label for="scanMinScore">Min. Skor</label>
+            <label for="scanMinScore">Min Score</label>
             <input id="scanMinScore" type="number" min="0" max="100" value="60" />
           </div>
         </div>
         <div class="row" style="margin-top: 10px; justify-content: space-between;">
           <div class="row">
             <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer;">
-              <input id="scanEasyApply" type="checkbox" /> Sadece Kolay Başvuru
+              <input id="scanEasyApply" type="checkbox" />
+              <span data-i18n="ui.scan.easy_apply_only">Easy Apply Only</span>
             </label>
             <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer;">
-              <input id="scanRemoteOnly" type="checkbox" /> Uzaktan (Remote)
+              <input id="scanRemoteOnly" type="checkbox" /> Remote
             </label>
           </div>
-          <button id="scanTriggerBtn" onclick="triggerScan()">Taramayı Başlat</button>
+          <button id="scanTriggerBtn" onclick="triggerScan()" data-i18n="ui.scan.run_btn">Run Scan</button>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <div>
-            <h3 class="card-title">İlan Linki ile Tekil Başvuru / Test</h3>
-            <p class="muted" style="margin: 2px 0 0;">Tek bir LinkedIn ilan bağlantısını yapıştırarak başvuru durumunu veya kolay başvuru formunu test edin.</p>
-          </div>
+          <h3 class="card-title" data-i18n="ui.scan.single_url_title">Single Job URL Test / Apply</h3>
         </div>
         <div class="row">
           <div class="field" style="flex: 3 1 260px;">
-            <label for="singleJobUrlInput">LinkedIn İlan Bağlantısı</label>
-            <input id="singleJobUrlInput" type="url" placeholder="https://www.linkedin.com/jobs/view/..." />
+            <input id="singleJobUrlInput" type="url" data-i18n-placeholder="ui.scan.single_url_placeholder" placeholder="https://www.linkedin.com/jobs/view/..." />
           </div>
-          <div style="align-self: flex-end;">
-            <button id="applyUrlBtn" class="secondary" onclick="applySingleJobUrl()">İlanı Test Et / Başvur</button>
+          <div>
+            <button id="applyUrlBtn" class="secondary" onclick="applySingleJobUrl()" data-i18n="ui.scan.single_url_btn">Inspect / Apply URL</button>
           </div>
         </div>
         <div class="row" style="margin-top: 8px;">
           <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer;">
-            <input id="singleJobDryRun" type="checkbox" checked /> Yalnızca Test Et (Dry-Run — gerçek gönderim yapma)
+            <input id="singleJobDryRun" type="checkbox" checked />
+            <span data-i18n="ui.scan.single_url_dry_run">Dry Run (Do not submit)</span>
           </label>
         </div>
         <div id="singleJobUrlResult" class="audit-box hidden" style="margin-top: 10px;"></div>
@@ -694,49 +695,49 @@
       <div class="card">
         <div class="card-header">
           <div>
-            <h3 class="card-title">CV Yükleme ve Profil Onayı</h3>
-            <p class="muted" style="margin: 2px 0 0;">Desteklenen formatlar: PDF, Word (.doc, .docx) veya TXT (.txt, .md)</p>
+            <h3 class="card-title" data-i18n="ui.cv.upload_title">Upload Resume</h3>
+            <p class="muted" style="margin: 2px 0 0;" data-i18n="ui.cv.upload_hint">PDF, Word (.doc, .docx) or TXT (.txt, .md)</p>
           </div>
-          <span id="cvConfirmedBadge" class="badge badge-amber">Onay Bekliyor</span>
+          <span id="cvConfirmedBadge" class="badge badge-amber" data-i18n="ui.cv.unconfirmed_badge">Pending Confirmation</span>
         </div>
         <div class="row">
           <div class="field" style="flex: 2 1 240px;">
             <input id="cvFile" type="file" accept=".pdf,.doc,.docx,.txt,.md" />
           </div>
-          <button id="uploadCvBtn" onclick="uploadCV()">Yükle ve Dönüştür</button>
-          <button id="confirmCvBtn" class="success" onclick="confirmCV()">Profili Onayla</button>
+          <button id="uploadCvBtn" onclick="uploadCV()" data-i18n="ui.cv.upload_btn">Upload &amp; Parse</button>
+          <button id="confirmCvBtn" class="success" onclick="confirmCV()" data-i18n="ui.cv.confirm_btn">Confirm Profile</button>
         </div>
 
         <div id="cvEditorWrap" class="hidden" style="margin-top: 16px;">
-          <h4 style="margin: 0 0 10px; font-size: 14px;">Ayrıştırılan Profil Bilgileri (Düzenlenebilir)</h4>
+          <h4 style="margin: 0 0 10px; font-size: 14px;" data-i18n="ui.cv.confirm_title">Confirm Parsed Profile</h4>
           <div class="grid-2">
             <div class="field">
-              <label for="cvFullName">Ad Soyad</label>
+              <label for="cvFullName" data-i18n="ui.auth.full_name">Full Name</label>
               <input id="cvFullName" type="text" />
             </div>
             <div class="field">
-              <label for="cvEmail">E-posta</label>
+              <label for="cvEmail" data-i18n="ui.auth.email">Email</label>
               <input id="cvEmail" type="email" />
             </div>
             <div class="field">
-              <label for="cvPhone">Telefon</label>
+              <label for="cvPhone">Phone</label>
               <input id="cvPhone" type="text" />
             </div>
             <div class="field">
-              <label for="cvLocation">Konum</label>
+              <label for="cvLocation">Location</label>
               <input id="cvLocation" type="text" />
             </div>
           </div>
           <div class="field" style="margin-top: 10px;">
-            <label for="cvSummary">Profesyonel Özet</label>
+            <label for="cvSummary">Summary</label>
             <textarea id="cvSummary" rows="3"></textarea>
           </div>
           <div class="field" style="margin-top: 10px;">
-            <label for="cvSkills">Yetenekler (virgülle ayırın)</label>
+            <label for="cvSkills">Skills</label>
             <input id="cvSkills" type="text" placeholder="Python, FastAPI, PostgreSQL..." />
           </div>
           <details style="margin-top: 12px;">
-            <summary class="muted" style="cursor: pointer;">Ham CanonicalResume JSON'u Görüntüle / Düzenle</summary>
+            <summary class="muted" style="cursor: pointer;">CanonicalResume JSON</summary>
             <textarea id="cvRawJson" rows="8" style="margin-top: 8px; font-family: monospace; font-size: 12px;"></textarea>
           </details>
         </div>
@@ -746,8 +747,8 @@
 
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Kayıtlı CV Sürümleri</h3>
-          <button class="secondary sm" onclick="loadCVVersions()">Yenile</button>
+          <h3 class="card-title" data-i18n="ui.cv.versions_title">Saved CV Versions</h3>
+          <button class="secondary sm" onclick="loadCVVersions()">↻</button>
         </div>
         <div id="cvVersionsList"></div>
       </div>
@@ -757,10 +758,10 @@
     <section id="tab-notifications" class="hidden">
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Bildirimler</h3>
+          <h3 class="card-title" data-i18n="ui.notifications.title">Notifications</h3>
           <div class="row">
-            <span id="notifPermBadge" class="badge">Tarayıcı İzni: Kontrol Ediliyor</span>
-            <button class="secondary sm" onclick="enableBrowserNotifs()">Masaüstü Bildirimlerini Aç</button>
+            <span id="notifPermBadge" class="badge">...</span>
+            <button class="secondary sm" onclick="enableBrowserNotifs()" data-i18n="ui.notifications.enable_browser_btn">Enable Browser Notifications</button>
           </div>
         </div>
         <div id="notificationsList"></div>
@@ -768,19 +769,16 @@
 
       <div class="card">
         <div class="card-header">
-          <div>
-            <h3 class="card-title">Soru-Cevap Hafızası (Q&amp;A Memory)</h3>
-            <p class="muted" style="margin: 2px 0 0;">Başvuru formlarında öğrenilen yanıtlar sonraki başvurularda otomatik kullanılır.</p>
-          </div>
-          <button class="secondary sm" onclick="loadQAMemory()">Yenile</button>
+          <h3 class="card-title" data-i18n="ui.notifications.qa_title">Learned Q&amp;A Memory</h3>
+          <button class="secondary sm" onclick="loadQAMemory()">↻</button>
         </div>
         <div id="qaMemoryList"></div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Tarama Geçmişi (Scan Runs)</h3>
-          <button class="secondary sm" onclick="loadScanRuns()">Yenile</button>
+          <h3 class="card-title" data-i18n="ui.notifications.runs_title">Recent Scan Runs</h3>
+          <button class="secondary sm" onclick="loadScanRuns()">↻</button>
         </div>
         <div id="scanRunsList"></div>
       </div>
@@ -790,56 +788,48 @@
     <section id="tab-settings" class="hidden">
       <div class="card">
         <div class="card-header">
-          <div>
-            <h3 class="card-title">Şirket Filtreleme Modu &amp; AI Kriterleri</h3>
-            <p class="muted" style="margin: 2px 0 0;">İlan taramasında şirketlerin beyaz/kara listeye alınma kurallarını belirleyin.</p>
-          </div>
-          <button id="savePolicyBtn" onclick="saveCompanyPolicy()">Kuralları Kaydet</button>
+          <h3 class="card-title" data-i18n="ui.settings.company_title">Company Rules &amp; AI Filtering</h3>
+          <button id="savePolicyBtn" onclick="saveCompanyPolicy()" data-i18n="ui.settings.save_policy_btn">Save Rules</button>
         </div>
         <div class="grid-2">
           <div class="field">
-            <label for="policyFilterMode">Filtreleme Modu</label>
+            <label for="policyFilterMode" data-i18n="ui.settings.filter_mode_label">Filter Mode</label>
             <select id="policyFilterMode">
-              <option value="blacklist_only">Kara Liste Dışı Tümü (blacklist_only)</option>
-              <option value="whitelist_only">Yalnızca Beyaz Liste (whitelist_only)</option>
-              <option value="auto_qualify">AI Otomatik Nitelendirme (auto_qualify)</option>
+              <option value="blacklist_only" data-i18n="ui.settings.mode_blacklist_only">All Except Blacklist</option>
+              <option value="whitelist_only" data-i18n="ui.settings.mode_whitelist_only">Whitelist Only</option>
+              <option value="auto_qualify" data-i18n="ui.settings.mode_auto_qualify">AI Auto-Qualify</option>
             </select>
           </div>
           <div class="field" style="justify-content: flex-end;">
             <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
               <input id="policyAutoAdd" type="checkbox" checked />
-              AI kararlarını otomatik olarak Beyaz / Kara Listeye kaydet (auto_add)
+              <span data-i18n="ui.settings.auto_add_label">Automatically add AI-qualified companies</span>
             </label>
           </div>
         </div>
         <div class="grid-2" style="margin-top: 12px;">
           <div class="field">
-            <label for="policyWhitelistPrompt">Beyaz Liste AI Kriteri (Serbest Metin)</label>
-            <textarea id="policyWhitelistPrompt" rows="3" placeholder="Örn: Küresel ürün şirketleri, uzaktan çalışma kültürü, güçlü mühendislik ekipleri..."></textarea>
+            <label for="policyWhitelistPrompt" data-i18n="ui.settings.whitelist_prompt_label">Whitelist AI Criteria</label>
+            <textarea id="policyWhitelistPrompt" rows="3"></textarea>
           </div>
           <div class="field">
-            <label for="policyBlacklistPrompt">Kara Liste AI Kriteri (Serbest Metin)</label>
-            <textarea id="policyBlacklistPrompt" rows="3" placeholder="Örn: Dış kaynak (body-shop) ajansları, düşük maaşlı danışmanlık firmaları..."></textarea>
+            <label for="policyBlacklistPrompt" data-i18n="ui.settings.blacklist_prompt_label">Blacklist AI Criteria</label>
+            <textarea id="policyBlacklistPrompt" rows="3"></textarea>
           </div>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <div>
-            <h3 class="card-title">AI Kriter Test Kutusu</h3>
-            <p class="muted" style="margin: 2px 0 0;">Bir firma adını ve kısa açıklamasını girerek AI sınıflandırmasını canlı test edin.</p>
-          </div>
-          <button id="qualifyBtn" class="secondary" onclick="testQualifyCompany()">AI ile Test Et</button>
+          <h3 class="card-title" data-i18n="ui.settings.ai_test_title">Test AI Company Criteria</h3>
+          <button id="qualifyBtn" class="secondary" onclick="testQualifyCompany()" data-i18n="ui.settings.ai_test_btn">Test with AI</button>
         </div>
         <div class="grid-2">
           <div class="field">
-            <label for="qualifyCompanyName">Firma Adı</label>
-            <input id="qualifyCompanyName" type="text" placeholder="Örn: Acme Cloud Inc." />
+            <input id="qualifyCompanyName" type="text" data-i18n-placeholder="ui.settings.company_name_placeholder" placeholder="Company name..." />
           </div>
           <div class="field">
-            <label for="qualifyContextText">Firma Açıklaması / İlan Özeti</label>
-            <input id="qualifyContextText" type="text" placeholder="Örn: B2B SaaS ürün şirketi, tam uzaktan çalışma..." />
+            <input id="qualifyContextText" type="text" data-i18n-placeholder="ui.settings.ai_test_context_placeholder" placeholder="Short company description or job snippet..." />
           </div>
         </div>
         <div id="qualifyResultBox" class="audit-box hidden" style="margin-top: 12px;"></div>
@@ -848,42 +838,36 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Beyaz Liste (Whitelist)</h3>
-            <span class="badge badge-green">Öncelikli</span>
+            <h3 class="card-title" data-i18n="ui.settings.whitelist_title">Whitelist</h3>
           </div>
           <div class="row">
             <div class="field" style="flex: 1 1 140px;">
-              <label for="whitelistName">Şirket Adı</label>
-              <input id="whitelistName" type="text" placeholder="Örn: Hedef Ürün A.Ş." />
+              <input id="whitelistName" type="text" data-i18n-placeholder="ui.settings.company_name_placeholder" placeholder="Company name..." />
             </div>
             <div class="field" style="flex: 1 1 140px;">
-              <label for="whitelistNotes">Not (Opsiyonel)</label>
-              <input id="whitelistNotes" type="text" placeholder="Beyaz liste nedeni..." />
+              <input id="whitelistNotes" type="text" placeholder="Notes..." />
             </div>
           </div>
           <div class="row" style="margin-top: 10px;">
-            <button class="success sm" onclick="addWhitelist()">Beyaz Listeye Ekle</button>
+            <button class="success sm" onclick="addWhitelist()" data-i18n="ui.settings.add_whitelist_btn">Add to Whitelist</button>
           </div>
           <div id="whitelistItems" style="margin-top: 12px;"></div>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title">Kara Liste (Blacklist)</h3>
-            <span class="badge badge-red">Engelli</span>
+            <h3 class="card-title" data-i18n="ui.settings.blacklist_title">Blacklist</h3>
           </div>
           <div class="row">
             <div class="field" style="flex: 1 1 140px;">
-              <label for="blacklistName">Şirket Adı</label>
-              <input id="blacklistName" type="text" placeholder="Örn: İstenmeyen Ajans A.Ş." />
+              <input id="blacklistName" type="text" data-i18n-placeholder="ui.settings.company_name_placeholder" placeholder="Company name..." />
             </div>
             <div class="field" style="flex: 1 1 140px;">
-              <label for="blacklistNotes">Not (Opsiyonel)</label>
-              <input id="blacklistNotes" type="text" placeholder="Kara liste nedeni..." />
+              <input id="blacklistNotes" type="text" placeholder="Notes..." />
             </div>
           </div>
           <div class="row" style="margin-top: 10px;">
-            <button class="danger sm" onclick="addBlacklist()">Kara Listeye Ekle</button>
+            <button class="danger sm" onclick="addBlacklist()" data-i18n="ui.settings.add_blacklist_btn">Add to Blacklist</button>
           </div>
           <div id="blacklistItems" style="margin-top: 12px;"></div>
         </div>
@@ -891,52 +875,46 @@
 
       <div class="card">
         <div class="card-header">
-          <div>
-            <h3 class="card-title">LLM &amp; API Ayarları</h3>
-            <p class="muted" style="margin: 2px 0 0;">Önce API anahtarınızı ve sağlayıcınızı bağlayın, ardından isterseniz modeli özelleştirin.</p>
-          </div>
-          <span id="llmApiKeyBadge" class="badge">Kontrol ediliyor...</span>
+          <h3 class="card-title" data-i18n="ui.settings.llm_title">LLM &amp; API Settings</h3>
+          <span id="llmApiKeyBadge" class="badge">...</span>
         </div>
 
         <div class="grid-2">
           <div class="field">
-            <label for="llmApiKeyInput">API Anahtarı (Mevcut anahtarı korumak için boş bırakın)</label>
+            <label for="llmApiKeyInput" data-i18n="ui.settings.api_key_label">API Key</label>
             <input id="llmApiKeyInput" type="password" autocomplete="new-password" placeholder="••••••••••••" />
           </div>
           <div class="field">
-            <label for="llmProviderSelect">Sağlayıcı</label>
+            <label for="llmProviderSelect" data-i18n="ui.settings.provider_label">Provider</label>
             <select id="llmProviderSelect" onchange="onLLMProviderChange()">
-              <option value="gemini">Gemini (Google AI Studio)</option>
-              <option value="openai">OpenAI</option>
-              <option value="ollama">Ollama (Yerel)</option>
-              <option value="anthropic">Anthropic Claude</option>
-              <option value="other">Diğer (OpenAI Uyumlu / Özel API)</option>
+              <option value="gemini" data-i18n="ui.settings.provider_gemini">Gemini (Google AI Studio)</option>
+              <option value="openai" data-i18n="ui.settings.provider_openai">OpenAI</option>
+              <option value="ollama" data-i18n="ui.settings.provider_ollama">Ollama (Local)</option>
+              <option value="anthropic" data-i18n="ui.settings.provider_anthropic">Anthropic Claude</option>
+              <option value="other" data-i18n="ui.settings.provider_other">Other (OpenAI-Compatible / Custom API)</option>
             </select>
           </div>
         </div>
         <div class="row" style="margin-top: 10px; align-items: flex-end;">
           <div class="field" style="flex: 2 1 240px;">
-            <label for="llmBaseUrlInput">Base URL (Opsiyonel — Ollama veya özel uç noktalar için)</label>
-            <input id="llmBaseUrlInput" type="text" placeholder="Örn: http://localhost:11434" />
+            <label for="llmBaseUrlInput" data-i18n="ui.settings.base_url_label">Base URL (Optional)</label>
+            <input id="llmBaseUrlInput" type="text" placeholder="http://localhost:11434" />
           </div>
           <div>
-            <button id="scanModelsBtn" class="secondary" onclick="scanLLMModels(false)">Modelleri Tara</button>
+            <button id="scanModelsBtn" class="secondary" onclick="scanLLMModels(false)" data-i18n="ui.settings.scan_models_btn">Scan Models</button>
           </div>
         </div>
 
         <div style="border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px;">
-          <p class="muted" style="margin: 0 0 10px; font-size: 12px;">
-            Model Seçimi (İsteğe bağlı — standart kullanıcılar varsayılan ayarlarla devam edebilir)
-          </p>
           <div class="grid-2">
             <div class="field">
-              <label for="llmModelInput">Model (Aramak için yazın veya listeden seçin)</label>
+              <label for="llmModelInput" data-i18n="ui.settings.model_label">Model</label>
               <div style="position: relative; display: flex; align-items: center;">
                 <input
                   id="llmModelInput"
                   type="text"
                   list="llmModelList"
-                  placeholder="Örn: gemini-3.5-flash, gpt-4o-mini, llama3.1"
+                  placeholder="gemini-3.5-flash, gpt-4o-mini..."
                   style="padding-right: 36px;"
                 />
                 <button
@@ -944,59 +922,57 @@
                   type="button"
                   class="ghost sm"
                   onclick="scanLLMModels(false)"
-                  title="Modelleri Yenile"
-                  aria-label="Modelleri Yenile"
+                  data-i18n-title="ui.settings.scan_models_btn"
+                  title="Scan Models"
+                  aria-label="Scan Models"
                   style="position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 4px 8px; border: none; background: transparent; color: var(--text-muted);"
                 >↻</button>
               </div>
             </div>
             <div class="field">
-              <label for="llmFallbackInput">Yedek Model (Opsiyonel)</label>
-              <input id="llmFallbackInput" type="text" list="llmModelList" placeholder="Örn: gemini-flash-lite-latest" />
+              <label for="llmFallbackInput" data-i18n="ui.settings.fallback_label">Fallback Model (Optional)</label>
+              <input id="llmFallbackInput" type="text" list="llmModelList" placeholder="gemini-flash-lite-latest" />
             </div>
           </div>
           <datalist id="llmModelList"></datalist>
         </div>
 
         <div class="row" style="margin-top: 12px;">
-          <button id="saveLlmBtn" onclick="saveLLMSettings()">API Ayarlarını Kaydet</button>
-          <button id="saveAndTestLlmBtn" class="secondary" onclick="saveAndTestLLM()">Kaydet ve LLM'i Test Et</button>
+          <button id="saveLlmBtn" onclick="saveLLMSettings()" data-i18n="ui.settings.save_llm_btn">Save API Settings</button>
+          <button id="saveAndTestLlmBtn" class="secondary" onclick="saveAndTestLLM()" data-i18n="ui.settings.save_test_llm_btn">Save &amp; Test LLM</button>
           <span id="scanModelsStatus" class="muted" style="font-size: 12px;"></span>
         </div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <div>
-            <h3 class="card-title">Sistem Sağlık Kontrolü</h3>
-            <p class="muted" style="margin: 2px 0 0;">Veritabanı, LinkedIn tarayıcı oturumu ve LLM API bağlantılarını sırayla doğrulayın.</p>
-          </div>
-          <button id="healthCheckBtn" onclick="runSystemHealthCheck()">Bağlantıları Test Et</button>
+          <h3 class="card-title" data-i18n="ui.settings.health_title">System Health Check</h3>
+          <button id="healthCheckBtn" onclick="runSystemHealthCheck()" data-i18n="ui.settings.health_run_all_btn">Test Connections</button>
         </div>
         <div id="healthCheckProgress" class="muted hidden" style="margin-bottom: 10px; font-weight: 600;"></div>
         <div id="healthCheckGrid" class="grid-3">
           <div id="healthCard-db" class="kv-box">
             <div class="row" style="justify-content: space-between;">
-              <div class="kv-label">Veritabanı</div>
-              <button class="ghost sm" onclick="retestHealthCard('db')">Tekrar Test Et</button>
+              <div class="kv-label" data-i18n="ui.settings.health_db">Database</div>
+              <button class="ghost sm" onclick="retestHealthCard('db')" data-i18n="ui.settings.health_retest_btn">Retest</button>
             </div>
-            <div class="kv-value" style="margin-top: 4px;"><span class="badge">Test Edilmedi</span></div>
+            <div class="kv-value" style="margin-top: 4px;"><span class="badge" data-i18n="ui.settings.health_idle">Not Tested</span></div>
             <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
           </div>
           <div id="healthCard-linkedin" class="kv-box">
             <div class="row" style="justify-content: space-between;">
-              <div class="kv-label">LinkedIn Oturumu</div>
-              <button class="ghost sm" onclick="retestHealthCard('linkedin')">Tekrar Test Et</button>
+              <div class="kv-label" data-i18n="ui.settings.health_linkedin">LinkedIn Session</div>
+              <button class="ghost sm" onclick="retestHealthCard('linkedin')" data-i18n="ui.settings.health_retest_btn">Retest</button>
             </div>
-            <div class="kv-value" style="margin-top: 4px;"><span class="badge">Test Edilmedi</span></div>
+            <div class="kv-value" style="margin-top: 4px;"><span class="badge" data-i18n="ui.settings.health_idle">Not Tested</span></div>
             <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
           </div>
           <div id="healthCard-llm" class="kv-box">
             <div class="row" style="justify-content: space-between;">
-              <div class="kv-label">LLM Bağlantısı</div>
-              <button class="ghost sm" onclick="retestHealthCard('llm')">Tekrar Test Et</button>
+              <div class="kv-label" data-i18n="ui.settings.health_llm">LLM API</div>
+              <button class="ghost sm" onclick="retestHealthCard('llm')" data-i18n="ui.settings.health_retest_btn">Retest</button>
             </div>
-            <div class="kv-value" style="margin-top: 4px;"><span class="badge">Test Edilmedi</span></div>
+            <div class="kv-value" style="margin-top: 4px;"><span class="badge" data-i18n="ui.settings.health_idle">Not Tested</span></div>
             <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
           </div>
         </div>
@@ -1004,8 +980,8 @@
 
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Çalışma Zamanı Ayarları &amp; Zamanlayıcı Durumu</h3>
-          <button class="secondary sm" onclick="loadSettingsAndBlacklist()">Yenile</button>
+          <h3 class="card-title" data-i18n="ui.settings.runtime_title">Runtime Settings &amp; Scheduler</h3>
+          <button class="secondary sm" onclick="loadSettingsAndBlacklist()">↻</button>
         </div>
         <div id="settingsGrid" class="grid-3"></div>
         <pre id="settingsBox" class="hidden" style="margin-top: 12px;"></pre>
@@ -1017,32 +993,122 @@
 
   <script>
     let token = localStorage.getItem("jobflow_token") || "";
+    let currentLang = localStorage.getItem("jobflow_lang") || "en";
+    let i18nMessages = {};
     let seenNotifIds = new Set();
     let allJobs = [];
     let activeJobFilter = "ALL";
     let cvVersionsByJob = {};
-    let currentParsedResume = null;
+    let currentCVStatus = null;
+    let currentCompanies = [];
+    let currentRuntimeSettings = null;
+    let currentNotifications = [];
+    let currentQAMemory = [];
+    let currentScanRuns = [];
     let healthInfo = { auth_mode: "none", deployment_mode: "local", dry_run: true };
+    let savedLlmProvider = "gemini";
+    let savedLlmHasKey = false;
+    let savedLlmKeyMasked = "";
 
-    const STATUS_LABELS = {
-      DISCOVERED: { text: "Keşfedildi", cls: "badge-blue" },
-      FILTERED_OUT: { text: "Filtrelendi", cls: "badge" },
-      EVALUATED: { text: "Değerlendirildi", cls: "badge-blue" },
-      REJECTED_BY_AI: { text: "Düşük Uyum", cls: "badge-red" },
-      NEEDS_HUMAN_INPUT: { text: "Ek Bilgi Gerekli", cls: "badge-amber" },
-      AWAITING_APPROVAL: { text: "Onay Bekliyor", cls: "badge-amber" },
-      APPLYING: { text: "Başvuruluyor", cls: "badge-blue" },
-      APPLIED: { text: "Başvuruldu", cls: "badge-green" },
-      ALREADY_APPLIED: { text: "Zaten Başvurulmuş", cls: "badge-blue" },
-      SKIPPED_BY_USER: { text: "Atlandı", cls: "badge" },
-      FAILED: { text: "Hata", cls: "badge-red" }
-    };
+    function t(key, vars = {}, fallback = "") {
+      let val = i18nMessages;
+      for (const part of String(key).split(".")) {
+        if (val && typeof val === "object" && part in val) {
+          val = val[part];
+        } else {
+          val = null;
+          break;
+        }
+      }
+      let out = typeof val === "string" ? val : (fallback || key);
+      if (vars && typeof vars === "object") {
+        for (const [k, v] of Object.entries(vars)) {
+          out = out.replaceAll(`{${k}}`, String(v ?? ""));
+        }
+      }
+      return out;
+    }
 
-    const APPLICATION_SOURCE_LABELS = {
-      already_applied_external: { text: "Zaten Başvurulmuş", cls: "badge-blue" },
-      applied_by_app: { text: "Programla Başvuruldu", cls: "badge-green" },
-      not_applied: { text: "Başvurulmadı", cls: "badge" }
-    };
+    async function loadSupportedLocales() {
+      try {
+        const res = await fetch("/api/i18n/locales");
+        if (!res.ok) return;
+        const data = await res.json();
+        const supported = Array.isArray(data.supported) ? data.supported : [];
+        if (supported.length) {
+          const sel = document.getElementById("langSelect");
+          sel.innerHTML = supported.map(l => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.name)}</option>`).join("");
+        }
+        if (!localStorage.getItem("jobflow_lang") && data.default) {
+          currentLang = data.default;
+        }
+        document.getElementById("langSelect").value = currentLang;
+      } catch (_) {}
+    }
+
+    async function loadLocale(lang) {
+      try {
+        const res = await fetch(`/api/i18n/${encodeURIComponent(lang)}`);
+        if (!res.ok) return;
+        const data = await res.json();
+        currentLang = data.lang || lang;
+        i18nMessages = data.messages || {};
+        localStorage.setItem("jobflow_lang", currentLang);
+        const sel = document.getElementById("langSelect");
+        if (sel) sel.value = currentLang;
+        applyTranslations();
+      } catch (_) {}
+    }
+
+    function applyTranslations() {
+      document.documentElement.lang = currentLang;
+      document.title = t("ui.title", {}, "JobFlow AI — Job Application Panel");
+
+      document.querySelectorAll("[data-i18n]").forEach(el => {
+        const key = el.getAttribute("data-i18n");
+        const txt = t(key, {}, "");
+        if (txt) el.textContent = txt;
+      });
+      document.querySelectorAll("[data-i18n-placeholder]").forEach(el => {
+        const key = el.getAttribute("data-i18n-placeholder");
+        const txt = t(key, {}, "");
+        if (txt) el.placeholder = txt;
+      });
+      document.querySelectorAll("[data-i18n-title]").forEach(el => {
+        const key = el.getAttribute("data-i18n-title");
+        const txt = t(key, {}, "");
+        if (txt) el.title = txt;
+      });
+
+      const theme = document.documentElement.getAttribute("data-theme") || "dark";
+      const themeBtn = document.getElementById("themeToggleBtn");
+      if (themeBtn) {
+        themeBtn.textContent = theme === "dark" ? t("ui.header.theme_dark", {}, "🌙 Dark") : t("ui.header.theme_light", {}, "☀️ Light");
+      }
+
+      const modeBadge = document.getElementById("modeBadge");
+      if (modeBadge) {
+        modeBadge.textContent = healthInfo.dry_run
+          ? t("ui.header.dry_run_badge", {}, "DRY RUN")
+          : t("ui.header.live_badge", {}, "LIVE");
+      }
+
+      renderJobFilters();
+      renderJobs();
+      if (currentCVStatus) renderCVBadge(currentCVStatus);
+      renderCVVersions();
+      renderNotifications();
+      renderQAMemory();
+      renderScanRuns();
+      renderSettingsGrid();
+      renderCompaniesLists();
+      updateLLMApiKeyBadge(document.getElementById("llmProviderSelect")?.value || savedLlmProvider);
+      updateNotifPermBadge();
+    }
+
+    async function changeLanguage(lang) {
+      await loadLocale(lang);
+    }
 
     function escapeHtml(val) {
       return String(val ?? "")
@@ -1066,7 +1132,7 @@
       if (!iso) return "-";
       const d = new Date(iso);
       if (Number.isNaN(d.getTime())) return escapeHtml(iso);
-      return d.toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" });
+      return d.toLocaleString(currentLang === "tr" ? "tr-TR" : "en-US", { dateStyle: "short", timeStyle: "short" });
     }
 
     function showToast(msg, type = "info") {
@@ -1085,7 +1151,7 @@
         el.innerHTML = "";
         return;
       }
-      el.innerHTML = `<span>${escapeHtml(msg)}</span><button class="ghost sm" onclick="showError('')">Kapat</button>`;
+      el.innerHTML = `<span>${escapeHtml(msg)}</span><button class="ghost sm" onclick="showError('')">✕</button>`;
       el.classList.remove("hidden");
     }
 
@@ -1094,23 +1160,23 @@
     }
 
     function showTab(name) {
-      ["jobs", "cv", "notifications", "settings"].forEach(t => {
-        document.getElementById("tab-" + t).classList.toggle("hidden", t !== name);
-        const navBtn = document.getElementById("nav-" + t);
-        if (navBtn) navBtn.classList.toggle("active", t === name);
+      ["jobs", "cv", "notifications", "settings"].forEach(tName => {
+        document.getElementById("tab-" + tName).classList.toggle("hidden", tName !== name);
+        const navBtn = document.getElementById("nav-" + tName);
+        if (navBtn) navBtn.classList.toggle("active", tName === name);
       });
       const goCvBtn = document.getElementById("onboardingGoCvBtn");
       if (goCvBtn) goCvBtn.classList.toggle("hidden", name === "cv");
     }
 
     async function api(url, opts = {}) {
-      opts.headers = Object.assign({}, authHeaders(), opts.headers || {});
+      opts.headers = Object.assign({ "X-Lang": currentLang }, authHeaders(), opts.headers || {});
       const res = await fetch(url, opts);
       if (res.status === 401) {
         document.getElementById("authCard").classList.remove("hidden");
       }
       if (!res.ok) {
-        let msg = `İstek başarısız (${res.status})`;
+        let msg = `${t("ui.toast.error_generic", {}, "Operation failed.")} (${res.status})`;
         try {
           const err = await res.clone().json();
           if (err && err.detail) {
@@ -1119,7 +1185,7 @@
         } catch (_) {
           try {
             const txt = (await res.clone().text()).trim();
-            if (txt) msg = `İstek başarısız (${res.status}): ${txt.slice(0, 200)}`;
+            if (txt) msg = `HTTP ${res.status}: ${txt.slice(0, 200)}`;
           } catch (_) {}
         }
         showError(msg);
@@ -1135,7 +1201,9 @@
         if (!res.ok) return;
         healthInfo = await res.json();
         const badge = document.getElementById("modeBadge");
-        badge.textContent = healthInfo.dry_run ? "Dry-Run (Güvenli Mod)" : "Canlı Başvuru Modu";
+        badge.textContent = healthInfo.dry_run
+          ? t("ui.header.dry_run_badge", {}, "DRY RUN")
+          : t("ui.header.live_badge", {}, "LIVE");
         badge.className = `badge ${healthInfo.dry_run ? "badge-blue" : "badge-amber"}`;
         if (healthInfo.auth_mode !== "none") {
           document.getElementById("logoutBtn").classList.toggle("hidden", !token);
@@ -1161,7 +1229,7 @@
         localStorage.setItem("jobflow_token", token);
         document.getElementById("authCard").classList.add("hidden");
         document.getElementById("logoutBtn").classList.remove("hidden");
-        showToast("Giriş başarılı.", "success");
+        showToast(t("ui.toast.saved", {}, "Saved."), "success");
         refreshAll();
       }
     }
@@ -1182,7 +1250,7 @@
         localStorage.setItem("jobflow_token", token);
         document.getElementById("authCard").classList.add("hidden");
         document.getElementById("logoutBtn").classList.remove("hidden");
-        showToast("Kayıt oluşturuldu ve giriş yapıldı.", "success");
+        showToast(t("ui.toast.saved", {}, "Saved."), "success");
         refreshAll();
       }
     }
@@ -1192,24 +1260,41 @@
       localStorage.removeItem("jobflow_token");
       document.getElementById("logoutBtn").classList.add("hidden");
       document.getElementById("authCard").classList.remove("hidden");
-      showToast("Oturum kapatıldı.");
     }
 
     function scoreBadgeHtml(score) {
       if (score === null || score === undefined) return "";
       const n = Number(score);
       const cls = n >= 75 ? "badge-green" : n >= 50 ? "badge-amber" : "badge-red";
-      return `<span class="badge ${cls}">Skor: ${n}</span>`;
+      return `<span class="badge ${cls}">${n}</span>`;
     }
 
     function statusBadgeHtml(statusVal) {
-      const info = STATUS_LABELS[statusVal] || { text: statusVal, cls: "badge" };
-      return `<span class="badge ${info.cls}">${escapeHtml(info.text)}</span>`;
+      const clsMap = {
+        DISCOVERED: "badge-blue",
+        EVALUATED: "badge-blue",
+        EVALUATED_REJECTED: "badge-red",
+        REJECTED_BY_AI: "badge-red",
+        NEEDS_HUMAN_INPUT: "badge-amber",
+        AWAITING_APPROVAL: "badge-amber",
+        APPLYING: "badge-blue",
+        APPLIED: "badge-green",
+        ALREADY_APPLIED: "badge-blue",
+        FAILED: "badge-red"
+      };
+      const label = t(`ui.jobs.status.${statusVal}`, {}, statusVal);
+      return `<span class="badge ${clsMap[statusVal] || "badge"}">${escapeHtml(label)}</span>`;
     }
 
     function applicationSourceBadgeHtml(src) {
-      const info = APPLICATION_SOURCE_LABELS[src || "not_applied"] || APPLICATION_SOURCE_LABELS.not_applied;
-      return `<span class="badge ${info.cls}">${escapeHtml(info.text)}</span>`;
+      const key = src || "not_applied";
+      const clsMap = {
+        already_applied_external: "badge-blue",
+        applied_by_app: "badge-green",
+        not_applied: "badge"
+      };
+      const label = t(`ui.jobs.source.${key}`, {}, key);
+      return `<span class="badge ${clsMap[key] || "badge"}">${escapeHtml(label)}</span>`;
     }
 
     function renderJobFilters() {
@@ -1222,16 +1307,16 @@
         SKIPPED_BY_USER: allJobs.filter(j => j.status === "SKIPPED_BY_USER").length
       };
       const defs = [
-        ["ALL", "Tümü"],
-        ["AWAITING_APPROVAL", "Onay Bekleyenler"],
-        ["NEEDS_HUMAN_INPUT", "Ek Bilgi Gerekli"],
-        ["APPLIED", "Başvurulanlar"],
-        ["ALREADY_APPLIED", "Zaten Başvurulmuş"],
-        ["SKIPPED_BY_USER", "Atlananlar"]
+        ["ALL", t("ui.jobs.filter_all", {}, "All")],
+        ["AWAITING_APPROVAL", t("ui.jobs.filter_awaiting", {}, "Awaiting Approval")],
+        ["NEEDS_HUMAN_INPUT", t("ui.jobs.filter_human_input", {}, "Needs Input")],
+        ["APPLIED", t("ui.jobs.filter_applied", {}, "Applied")],
+        ["ALREADY_APPLIED", t("ui.jobs.filter_already_applied", {}, "Already Applied")],
+        ["SKIPPED_BY_USER", t("ui.jobs.filter_skipped", {}, "Skipped")]
       ];
       document.getElementById("jobFilters").innerHTML = defs.map(([key, label]) => `
         <button class="filter-pill ${activeJobFilter === key ? "active" : ""}" onclick="setJobFilter('${key}')">
-          ${label} (${counts[key] ?? 0})
+          ${escapeHtml(label)} (${counts[key] ?? 0})
         </button>
       `).join("");
     }
@@ -1246,7 +1331,7 @@
       const snap = job.form_snapshot || {};
       const fields = snap.unanswered_fields || [];
       if (job.status !== "NEEDS_HUMAN_INPUT" && !snap.needs_human_input) return "";
-      const items = fields.length ? fields : [{ id: "custom_note", label: "Ek Başvuru Notu / Yanıt" }];
+      const items = fields.length ? fields : [{ id: "custom_note", label: "Note" }];
       const inputsHtml = items.map((f, idx) => {
         const fid = typeof f === "string" ? f : (f.field_id || f.id || f.name || `field_${idx}`);
         const label = typeof f === "string" ? f : (f.label || f.question || fid);
@@ -1259,17 +1344,16 @@
               data-field-id="${escapeHtml(fid)}"
               data-field-label="${escapeHtml(label)}"
               type="text"
-              placeholder="Yanıtınızı girin..."
+              placeholder="${escapeHtml(t("ui.jobs.answer_placeholder", {}, "Enter your answer..."))}"
             />
           </div>
         `;
       }).join("");
       return `
         <div class="human-input-box">
-          <strong style="font-size: 13px; color: #fde68a;">Başvuru Formu Ek Bilgi Gerektiriyor</strong>
           ${inputsHtml}
           <div class="row" style="margin-top: 10px;">
-            <button class="sm" onclick="submitJobAnswers(${job.id})">Yanıtları Kaydet ve Onaya Gönder</button>
+            <button class="sm" onclick="submitJobAnswers(${job.id})">${escapeHtml(t("ui.jobs.submit_answer_btn", {}, "Save Answer"))}</button>
           </div>
         </div>
       `;
@@ -1279,7 +1363,7 @@
       const box = document.getElementById("jobsList");
       const list = activeJobFilter === "ALL" ? allJobs : allJobs.filter(j => j.status === activeJobFilter);
       if (!list.length) {
-        box.innerHTML = `<div class="card"><p class="muted" style="margin:0;">Bu filtrede henüz ilan yok. Yukarıdan yeni tarama başlatabilirsiniz.</p></div>`;
+        box.innerHTML = `<div class="card"><p class="muted" style="margin:0;">${escapeHtml(t("ui.jobs.empty", {}, "No jobs found for this filter."))}</p></div>`;
         return;
       }
       box.innerHTML = list.map(j => {
@@ -1303,12 +1387,12 @@
                 </div>
               </div>
               <div class="row">
-                <a class="btn secondary sm" href="${safeUrl(j.url)}" target="_blank" rel="noopener noreferrer">İlana Git</a>
-                <button class="secondary sm" onclick="tailorCV(${j.id})">CV'yi İlana Uyarla</button>
-                ${tailoredVer ? `<button class="secondary sm" onclick="downloadCVVersion(${tailoredVer.id}, '${escapeHtml(tailoredVer.name || ("cv_" + j.id))}')">Uyarlanmış PDF İndir</button>` : ""}
-                ${j.status === "AWAITING_APPROVAL" ? `<button class="success sm" onclick="approveJob(${j.id})">Onayla ve Başvur</button>` : ""}
-                ${j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED" ? `<button class="danger sm" onclick="skipJob(${j.id})">Atla</button>` : ""}
-                <button class="ghost sm" onclick="toggleTransitions(${j.id})">Geçmiş</button>
+                <a class="btn secondary sm" href="${safeUrl(j.url)}" target="_blank" rel="noopener noreferrer">↗</a>
+                <button class="secondary sm" onclick="tailorCV(${j.id})">${escapeHtml(t("ui.jobs.tailor_btn", {}, "Tailor CV"))}</button>
+                ${tailoredVer ? `<button class="secondary sm" onclick="downloadCVVersion(${tailoredVer.id})">${escapeHtml(t("ui.jobs.download_pdf_btn", {}, "Download Tailored PDF"))}</button>` : ""}
+                ${j.status === "AWAITING_APPROVAL" ? `<button class="success sm" onclick="approveJob(${j.id})">${escapeHtml(t("ui.jobs.approve_btn", {}, "Approve & Apply"))}</button>` : ""}
+                ${j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED" ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>` : ""}
+                <button class="ghost sm" onclick="toggleTransitions(${j.id})">${escapeHtml(t("ui.jobs.history_btn", {}, "History"))}</button>
               </div>
             </div>
             ${j.reasoning ? `<div class="job-reasoning">${escapeHtml(j.reasoning)}</div>` : ""}
@@ -1346,17 +1430,14 @@
           labels[fid] = label;
         }
       });
-      if (!Object.keys(answers).length) {
-        showToast("Lütfen en az bir alanı doldurun.", "error");
-        return;
-      }
+      if (!Object.keys(answers).length) return;
       const res = await api(`/api/jobs/${jobId}/answer`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers, labels })
       });
       if (res.ok) {
-        showToast("Yanıtlar kaydedildi ve ilan onay kuyruğuna alındı.", "success");
+        showToast(t("ui.toast.answer_saved", {}, "Answer saved to Q&A memory."), "success");
         await Promise.all([loadJobs(), loadQAMemory()]);
       }
     }
@@ -1368,7 +1449,7 @@
         box.classList.add("hidden");
         return;
       }
-      box.innerHTML = `<span class="muted">Durum geçmişi yükleniyor...</span>`;
+      box.innerHTML = `<span class="muted">...</span>`;
       box.classList.remove("hidden");
       const res = await api(`/api/jobs/${jobId}/transitions`);
       if (!res.ok) {
@@ -1377,25 +1458,21 @@
       }
       const data = await res.json();
       const rows = data.transitions || [];
-      if (!rows.length) {
-        box.innerHTML = `<span class="muted">Henüz durum geçişi kaydı yok.</span>`;
-        return;
-      }
-      box.innerHTML = rows.map(t => `
+      box.innerHTML = rows.map(tRow => `
         <div class="audit-item">
           <div class="row" style="justify-content: space-between;">
-            <span><strong>${escapeHtml(t.from_status || "BAŞLANGIÇ")}</strong> → <strong>${escapeHtml(t.to_status)}</strong></span>
-            <span class="muted" style="font-size: 11px;">${formatDate(t.created_at)} • ${escapeHtml(t.actor || "sistem")}</span>
+            <span><strong>${escapeHtml(tRow.from_status || "-")}</strong> → <strong>${escapeHtml(tRow.to_status)}</strong></span>
+            <span class="muted" style="font-size: 11px;">${formatDate(tRow.created_at)} • ${escapeHtml(tRow.actor || "")}</span>
           </div>
-          ${t.reason ? `<div class="muted" style="font-size: 12px;">${escapeHtml(t.reason)}</div>` : ""}
+          ${tRow.reason ? `<div class="muted" style="font-size: 12px;">${escapeHtml(tRow.reason)}</div>` : ""}
         </div>
-      `).join("");
+      `).join("") || `<span class="muted">-</span>`;
     }
 
     async function approveJob(id) {
       const res = await api(`/api/jobs/${id}/approve`, { method: "POST" });
       if (res.ok) {
-        showToast("Başvuru onaylandı.", "success");
+        showToast(t("ui.toast.job_approved", {}, "Application processed."), "success");
         loadJobs();
       }
     }
@@ -1403,16 +1480,15 @@
     async function skipJob(id) {
       const res = await api(`/api/jobs/${id}/skip`, { method: "POST" });
       if (res.ok) {
-        showToast("İlan atlandı.");
+        showToast(t("ui.toast.job_skipped", {}, "Job skipped."));
         loadJobs();
       }
     }
 
     async function tailorCV(id) {
-      showToast("CV ilana uyarlanıyor...");
       const res = await api(`/api/cv/tailor/${id}`, { method: "POST" });
       if (res.ok) {
-        showToast("İlana özel PDF CV oluşturuldu.", "success");
+        showToast(t("ui.toast.cv_tailored", {}, "Tailored CV generated."), "success");
         await loadCVVersions();
         renderJobs();
       }
@@ -1420,24 +1496,21 @@
 
     async function uploadCV() {
       const file = document.getElementById("cvFile").files[0];
-      if (!file) {
-        showToast("Lütfen bir CV dosyası seçin.", "error");
-        return;
-      }
+      if (!file) return;
       const btn = document.getElementById("uploadCvBtn");
       btn.disabled = true;
-      btn.innerHTML = `<span class="spinner"></span> Dönüştürülüyor...`;
+      btn.innerHTML = `<span class="spinner"></span> ...`;
       try {
         const fd = new FormData();
         fd.append("file", file);
         const res = await api("/api/cv/upload", { method: "POST", body: fd });
         if (res.ok) {
-          showToast("CV başarıyla ayrıştırıldı. Bilgileri kontrol edip onaylayın.", "success");
+          showToast(t("ui.toast.cv_uploaded", {}, "CV uploaded and parsed."), "success");
           await loadCVStatus();
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = "Yükle ve Dönüştür";
+        btn.textContent = t("ui.cv.upload_btn", {}, "Upload & Parse");
       }
     }
 
@@ -1453,8 +1526,6 @@
         try { parsed = JSON.parse(parsed); } catch (_) { parsed = {}; }
       }
       parsed = parsed && typeof parsed === "object" ? parsed : {};
-      currentParsedResume = parsed;
-
       document.getElementById("cvFullName").value = parsed.full_name || data.full_name || "";
       document.getElementById("cvEmail").value = parsed.email || data.email || "";
       document.getElementById("cvPhone").value = parsed.phone || data.phone || "";
@@ -1480,6 +1551,20 @@
       s3.className = "step";
     }
 
+    function renderCVBadge(data) {
+      const badge = document.getElementById("cvConfirmedBadge");
+      if (!data.has_profile) {
+        badge.textContent = t("ui.cv.unconfirmed_badge", {}, "Pending Confirmation");
+        badge.className = "badge";
+      } else if (data.is_confirmed) {
+        badge.textContent = t("ui.cv.confirmed_badge", {}, "Confirmed");
+        badge.className = "badge badge-green";
+      } else {
+        badge.textContent = t("ui.cv.unconfirmed_badge", {}, "Pending Confirmation");
+        badge.className = "badge badge-amber";
+      }
+    }
+
     async function confirmCV() {
       let overrides = {};
       const rawText = document.getElementById("cvRawJson").value.trim();
@@ -1487,7 +1572,7 @@
         try {
           overrides = JSON.parse(rawText);
         } catch (_) {
-          showToast("Ham JSON formatı geçersiz.", "error");
+          showToast(t("ui.toast.error_generic", {}, "Operation failed."), "error");
           return;
         }
       }
@@ -1513,7 +1598,7 @@
         body: JSON.stringify({ overrides })
       });
       if (res.ok) {
-        showToast("CV profili onaylandı ve ana PDF oluşturuldu.", "success");
+        showToast(t("ui.toast.cv_confirmed", {}, "Profile confirmed."), "success");
         await Promise.all([loadCVStatus(), loadCVVersions()]);
       }
     }
@@ -1522,20 +1607,46 @@
       const res = await api("/api/cv/status");
       if (!res.ok) return;
       const data = await res.json();
+      currentCVStatus = data;
       document.getElementById("cvStatusBox").textContent = JSON.stringify(data, null, 2);
-      const badge = document.getElementById("cvConfirmedBadge");
-      if (!data.has_profile) {
-        badge.textContent = "CV Yüklenmedi";
-        badge.className = "badge";
-      } else if (data.is_confirmed) {
-        badge.textContent = "Onaylandı";
-        badge.className = "badge badge-green";
-      } else {
-        badge.textContent = "Onay Bekliyor";
-        badge.className = "badge badge-amber";
-      }
+      renderCVBadge(data);
       populateCVEditor(data);
       updateOnboardingBanner(data);
+    }
+
+    function renderCVVersions() {
+      const versions = Object.values(window.cvVersionsMap || {}).sort((a, b) => b.id - a.id);
+      const box = document.getElementById("cvVersionsList");
+      if (!box) return;
+      if (!versions.length) {
+        box.innerHTML = `<p class="muted" style="margin:0;">${escapeHtml(t("ui.cv.empty_versions", {}, "No CV versions saved yet."))}</p>`;
+        return;
+      }
+      box.innerHTML = versions.map(v => `
+        <div class="list-row" id="cvRow-${v.id}">
+          <div style="flex: 1 1 220px; min-width: 0;">
+            <div class="row" style="gap: 6px; align-items: center;">
+              <span id="cvTitleWrap-${v.id}" class="row" style="gap: 6px; align-items: center;">
+                <strong id="cvNameText-${v.id}">${escapeHtml(v.name)}</strong>
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick="startRenameCV(${v.id})"
+                  title="${escapeHtml(t("ui.cv.rename_title", {}, "Rename"))}"
+                  aria-label="${escapeHtml(t("ui.cv.rename_title", {}, "Rename"))}"
+                  style="padding: 2px 6px; border: none; font-size: 13px;"
+                >✏️</button>
+              </span>
+              <span class="badge ${v.is_tailored ? "badge-blue" : "badge-green"}">
+                ${v.is_tailored ? `${escapeHtml(t("ui.cv.tailored_badge", {}, "Tailored"))}${v.job_id ? ` (#${v.job_id})` : ""}` : escapeHtml(t("ui.cv.base_badge", {}, "Base CV"))}
+              </span>
+              ${v.page_count ? `<span class="badge">${Number(v.page_count)} ${escapeHtml(t("ui.cv.pages_suffix", {}, "pages"))}</span>` : ""}
+            </div>
+            <div class="muted" style="font-size: 12px; margin-top: 2px;">${formatDate(v.created_at)}</div>
+          </div>
+          <button class="secondary sm" onclick="downloadCVVersion(${v.id})">${escapeHtml(t("ui.cv.download_btn", {}, "Download"))}</button>
+        </div>
+      `).join("");
     }
 
     async function loadCVVersions() {
@@ -1551,36 +1662,7 @@
           cvVersionsByJob[v.job_id] = v;
         }
       });
-      const box = document.getElementById("cvVersionsList");
-      if (!versions.length) {
-        box.innerHTML = `<p class="muted" style="margin:0;">Henüz oluşturulmuş PDF CV sürümü yok.</p>`;
-        return;
-      }
-      box.innerHTML = versions.map(v => `
-        <div class="list-row" id="cvRow-${v.id}">
-          <div style="flex: 1 1 220px; min-width: 0;">
-            <div class="row" style="gap: 6px; align-items: center;">
-              <span id="cvTitleWrap-${v.id}" class="row" style="gap: 6px; align-items: center;">
-                <strong id="cvNameText-${v.id}">${escapeHtml(v.name)}</strong>
-                <button
-                  type="button"
-                  class="ghost sm"
-                  onclick="startRenameCV(${v.id})"
-                  title="Yeniden Adlandır"
-                  aria-label="Yeniden Adlandır"
-                  style="padding: 2px 6px; border: none; font-size: 13px;"
-                >✏️</button>
-              </span>
-              <span class="badge ${v.is_tailored ? "badge-blue" : "badge-green"}">
-                ${v.is_tailored ? `Uyarlanmış${v.job_id ? ` (#${v.job_id})` : ""}` : "Baz CV"}
-              </span>
-              ${v.page_count ? `<span class="badge">${Number(v.page_count)} sayfa</span>` : ""}
-            </div>
-            <div class="muted" style="font-size: 12px; margin-top: 2px;">${formatDate(v.created_at)}</div>
-          </div>
-          <button class="secondary sm" onclick="downloadCVVersion(${v.id})">İndir</button>
-        </div>
-      `).join("");
+      renderCVVersions();
     }
 
     function startRenameCV(versionId) {
@@ -1601,16 +1683,14 @@
           type="button"
           class="success sm"
           onmousedown="event.preventDefault(); commitRenameCV(${versionId})"
-          title="Kaydet"
-          aria-label="Kaydet"
+          title="${escapeHtml(t("ui.cv.save_btn", {}, "Save"))}"
           style="padding: 4px 8px;"
         >✓</button>
         <button
           type="button"
           class="ghost sm"
           onmousedown="event.preventDefault(); cancelRenameCV(${versionId})"
-          title="İptal"
-          aria-label="İptal"
+          title="${escapeHtml(t("ui.cv.cancel_btn", {}, "Cancel"))}"
           style="padding: 4px 8px;"
         >✕</button>
       `;
@@ -1642,8 +1722,8 @@
           type="button"
           class="ghost sm"
           onclick="startRenameCV(${versionId})"
-          title="Yeniden Adlandır"
-          aria-label="Yeniden Adlandır"
+          title="${escapeHtml(t("ui.cv.rename_title", {}, "Rename"))}"
+          aria-label="${escapeHtml(t("ui.cv.rename_title", {}, "Rename"))}"
           style="padding: 2px 6px; border: none; font-size: 13px;"
         >✏️</button>
       `;
@@ -1666,7 +1746,7 @@
         body: JSON.stringify({ name: newName })
       });
       if (res.ok) {
-        showToast("CV adı güncellendi.", "success");
+        showToast(t("ui.toast.cv_renamed", {}, "CV version renamed."), "success");
         await loadCVVersions();
       } else {
         cancelRenameCV(versionId);
@@ -1689,14 +1769,33 @@
       URL.revokeObjectURL(url);
     }
 
+    function renderNotifications() {
+      const box = document.getElementById("notificationsList");
+      if (!box) return;
+      const items = currentNotifications;
+      const unread = items.filter(n => !n.is_read);
+      document.getElementById("notifCount").textContent = unread.length;
+      box.innerHTML = items.map(n => `
+        <div class="list-row">
+          <div style="flex: 1 1 240px;">
+            <strong>${escapeHtml(n.title)}</strong>
+            <div style="font-size: 13px; color: var(--text-soft);">${escapeHtml(n.message)}</div>
+            <div class="muted" style="font-size: 11px;">${formatDate(n.created_at)}</div>
+          </div>
+          ${!n.is_read
+            ? `<button class="secondary sm" onclick="markRead(${n.id})">${escapeHtml(t("ui.notifications.mark_read_btn", {}, "Mark as Read"))}</button>`
+            : `<span class="badge badge-green">${escapeHtml(t("ui.notifications.read_badge", {}, "Read"))}</span>`}
+        </div>
+      `).join("") || `<p class="muted" style="margin:0;">${escapeHtml(t("ui.notifications.empty", {}, "No notifications yet."))}</p>`;
+    }
+
     async function loadNotifications() {
       updateNotifPermBadge();
       const res = await api("/api/notifications");
       if (!res.ok) return;
       const data = await res.json();
-      const items = data.notifications || [];
-      const unread = items.filter(n => !n.is_read);
-      document.getElementById("notifCount").textContent = unread.length;
+      currentNotifications = data.notifications || [];
+      const unread = currentNotifications.filter(n => !n.is_read);
       unread.forEach(n => {
         if (!seenNotifIds.has(n.id)) {
           seenNotifIds.add(n.id);
@@ -1705,93 +1804,83 @@
           }
         }
       });
-      document.getElementById("notificationsList").innerHTML = items.map(n => `
-        <div class="list-row">
-          <div style="flex: 1 1 240px;">
-            <strong>${escapeHtml(n.title)}</strong>
-            <div style="font-size: 13px; color: #cbd5e1;">${escapeHtml(n.message)}</div>
-            <div class="muted" style="font-size: 11px;">${formatDate(n.created_at)}</div>
-          </div>
-          ${!n.is_read ? `<button class="secondary sm" onclick="markRead(${n.id})">Okundu İşaretle</button>` : `<span class="badge badge-green">Okundu</span>`}
-        </div>
-      `).join("") || `<p class="muted" style="margin:0;">Henüz bildirim yok.</p>`;
+      renderNotifications();
     }
 
     async function markRead(id) {
       const res = await api(`/api/notifications/${id}/read`, { method: "POST" });
-      if (res.ok) loadNotifications();
+      if (res.ok) {
+        showToast(t("ui.toast.notification_read", {}, "Notification marked as read."));
+        loadNotifications();
+      }
     }
 
     function updateNotifPermBadge() {
       const el = document.getElementById("notifPermBadge");
       if (!el) return;
       if (!window.Notification) {
-        el.textContent = "Tarayıcı Desteklemiyor";
+        el.textContent = "-";
         el.className = "badge";
         return;
       }
       if (Notification.permission === "granted") {
-        el.textContent = "Masaüstü Bildirimi: Açık";
+        el.textContent = t("ui.notifications.browser_enabled", {}, "Browser Notifications Active");
         el.className = "badge badge-green";
       } else if (Notification.permission === "denied") {
-        el.textContent = "Masaüstü Bildirimi: Engelli";
+        el.textContent = t("ui.notifications.browser_denied", {}, "Browser Notifications Blocked");
         el.className = "badge badge-red";
       } else {
-        el.textContent = "Masaüstü Bildirimi: İzin Bekliyor";
+        el.textContent = t("ui.notifications.enable_browser_btn", {}, "Enable Browser Notifications");
         el.className = "badge badge-amber";
       }
     }
 
     async function enableBrowserNotifs() {
-      if (!window.Notification) {
-        showToast("Tarayıcınız masaüstü bildirimlerini desteklemiyor.", "error");
-        return;
-      }
+      if (!window.Notification) return;
       await Notification.requestPermission();
       updateNotifPermBadge();
+    }
+
+    function renderQAMemory() {
+      const box = document.getElementById("qaMemoryList");
+      if (!box) return;
+      if (!currentQAMemory.length) {
+        box.innerHTML = `<p class="muted" style="margin:0;">${escapeHtml(t("ui.notifications.qa_empty", {}, "No saved Q&A pairs yet."))}</p>`;
+        return;
+      }
+      box.innerHTML = currentQAMemory.map(q => `
+        <div class="list-row">
+          <div style="flex: 1 1 240px;">
+            <strong>${escapeHtml(q.question_label)}</strong>
+            <span class="badge" style="margin-left: 6px;">${escapeHtml(t("ui.notifications.qa_usage_prefix", {}, "Used"))}: ${q.usage_count}</span>
+            <div style="font-size: 13px; color: var(--text-soft); margin-top: 2px;">${escapeHtml(q.answer)}</div>
+          </div>
+          <button class="danger sm" onclick="deleteQAMemory(${q.id})">${escapeHtml(t("ui.notifications.qa_delete_btn", {}, "Delete"))}</button>
+        </div>
+      `).join("");
     }
 
     async function loadQAMemory() {
       const res = await api("/api/qa-memory");
       if (!res.ok) return;
       const data = await res.json();
-      const items = data.items || [];
-      const box = document.getElementById("qaMemoryList");
-      if (!items.length) {
-        box.innerHTML = `<p class="muted" style="margin:0;">Henüz öğrenilmiş soru-cevap kaydı yok.</p>`;
-        return;
-      }
-      box.innerHTML = items.map(q => `
-        <div class="list-row">
-          <div style="flex: 1 1 240px;">
-            <strong>${escapeHtml(q.question_label)}</strong>
-            <span class="badge" style="margin-left: 6px;">${q.usage_count} kez kullanıldı</span>
-            <div style="font-size: 13px; color: #cbd5e1; margin-top: 2px;">${escapeHtml(q.answer)}</div>
-          </div>
-          <button class="danger sm" onclick="deleteQAMemory(${q.id})">Sil</button>
-        </div>
-      `).join("");
+      currentQAMemory = data.items || [];
+      renderQAMemory();
     }
 
     async function deleteQAMemory(id) {
       const res = await api(`/api/qa-memory/${id}`, { method: "DELETE" });
-      if (res.ok) {
-        showToast("Soru-cevap kaydı silindi.");
-        loadQAMemory();
-      }
+      if (res.ok) loadQAMemory();
     }
 
-    async function loadScanRuns() {
-      const res = await api("/api/scan/runs");
-      if (!res.ok) return;
-      const data = await res.json();
-      const runs = data.runs || [];
+    function renderScanRuns() {
       const box = document.getElementById("scanRunsList");
-      if (!runs.length) {
-        box.innerHTML = `<p class="muted" style="margin:0;">Henüz tarama geçmişi yok.</p>`;
+      if (!box) return;
+      if (!currentScanRuns.length) {
+        box.innerHTML = `<p class="muted" style="margin:0;">${escapeHtml(t("ui.notifications.runs_empty", {}, "No scan runs recorded yet."))}</p>`;
         return;
       }
-      box.innerHTML = runs.map(r => `
+      box.innerHTML = currentScanRuns.map(r => `
         <div class="list-row">
           <div>
             <strong>#${r.id} • ${escapeHtml(r.source)}</strong>
@@ -1799,12 +1888,20 @@
               ${escapeHtml(r.status)}
             </span>
             <div class="muted" style="font-size: 12px;">
-              Bulunan: ${r.jobs_found} • Yeni: ${r.jobs_new} • ${formatDate(r.started_at)}
+              ${escapeHtml(t("ui.notifications.runs_col_found", {}, "Found"))}: ${r.jobs_found} • ${escapeHtml(t("ui.notifications.runs_col_new", {}, "New"))}: ${r.jobs_new} • ${formatDate(r.started_at)}
             </div>
-            ${r.error_message ? `<div style="font-size:12px;color:#fca5a5;">${escapeHtml(r.error_message)}</div>` : ""}
+            ${r.error_message ? `<div style="font-size:12px;color:var(--badge-red-text);">${escapeHtml(r.error_message)}</div>` : ""}
           </div>
         </div>
       `).join("");
+    }
+
+    async function loadScanRuns() {
+      const res = await api("/api/scan/runs");
+      if (!res.ok) return;
+      const data = await res.json();
+      currentScanRuns = data.runs || [];
+      renderScanRuns();
     }
 
     function renderCompanyProfileSummary(profileJson) {
@@ -1815,28 +1912,25 @@
         const val = Array.isArray(v) ? v.join(", ") : (typeof v === "object" ? JSON.stringify(v) : String(v));
         return `${escapeHtml(k)}: ${escapeHtml(val)}`;
       }).join(" • ");
-      return `<div class="muted" style="font-size: 11px; margin-top: 4px;">AI Profil: ${summary}</div>`;
+      return `<div class="muted" style="font-size: 11px; margin-top: 4px;">${summary}</div>`;
     }
-
-    let savedLlmProvider = "gemini";
-    let savedLlmHasKey = false;
-    let savedLlmKeyMasked = "";
 
     function updateLLMApiKeyBadge(provider) {
       const badge = document.getElementById("llmApiKeyBadge");
+      if (!badge) return;
       if (provider === savedLlmProvider) {
         if (savedLlmHasKey) {
-          badge.textContent = `Anahtar Kayıtlı (${savedLlmKeyMasked || "***"})`;
+          badge.textContent = `${t("ui.settings.key_saved_badge", {}, "Key Saved")} (${savedLlmKeyMasked || "***"})`;
           badge.className = "badge badge-green";
         } else {
-          badge.textContent = "Anahtar Ayarlanmamış";
+          badge.textContent = t("ui.settings.key_missing_badge", {}, "No Key Configured");
           badge.className = "badge badge-amber";
         }
       } else if (provider === "ollama") {
-        badge.textContent = "Yerel (Anahtar opsiyonel)";
+        badge.textContent = t("ui.settings.key_optional_badge", {}, "Local (Key optional)");
         badge.className = "badge badge-blue";
       } else {
-        badge.textContent = "Yeni sağlayıcı için anahtar girin";
+        badge.textContent = t("ui.settings.key_new_provider_badge", {}, "Enter key for new provider");
         badge.className = "badge badge-amber";
       }
     }
@@ -1876,9 +1970,8 @@
       const listEl = document.getElementById("llmModelList");
       if (!silent) {
         btn.disabled = true;
-        btn.innerHTML = `<span class="spinner"></span> Taranıyor...`;
+        btn.innerHTML = `<span class="spinner"></span> ...`;
       }
-      statusEl.textContent = "Modeller taranıyor...";
       try {
         const payload = {
           provider: document.getElementById("llmProviderSelect").value,
@@ -1891,23 +1984,22 @@
           body: JSON.stringify(payload)
         });
         if (!res.ok) {
-          statusEl.textContent = `Tarama hatası (${res.status})`;
+          statusEl.textContent = `HTTP ${res.status}`;
           return;
         }
         const data = await res.json();
         const models = Array.isArray(data.models) ? data.models : [];
         listEl.innerHTML = models.map(m => `<option value="${escapeHtml(m)}"></option>`).join("");
         if (data.ok && models.length) {
-          statusEl.textContent = `${models.length} model bulundu`;
-          if (!silent) showToast(`${models.length} model listelendi.`, "success");
+          statusEl.textContent = t("ui.settings.models_found_status", { count: models.length }, `${models.length} models found`);
         } else {
-          statusEl.textContent = data.detail || "Model bulunamadı.";
-          if (!silent) showToast(data.detail || "Model listesi alınamadı.", "error");
+          statusEl.textContent = data.detail || "";
+          if (!silent && data.detail) showToast(data.detail, "error");
         }
       } finally {
         if (!silent) {
           btn.disabled = false;
-          btn.textContent = "Modelleri Tara";
+          btn.textContent = t("ui.settings.scan_models_btn", {}, "Scan Models");
         }
       }
     }
@@ -1915,7 +2007,7 @@
     async function saveLLMSettings() {
       const btn = document.getElementById("saveLlmBtn");
       btn.disabled = true;
-      btn.innerHTML = `<span class="spinner"></span> Kaydediliyor...`;
+      btn.innerHTML = `<span class="spinner"></span> ...`;
       try {
         const payload = {
           provider: document.getElementById("llmProviderSelect").value,
@@ -1930,28 +2022,85 @@
           body: JSON.stringify(payload)
         });
         if (!res.ok) return false;
-        showToast("LLM & API ayarları kaydedildi.", "success");
+        showToast(t("ui.toast.llm_saved", {}, "LLM settings saved."), "success");
         await Promise.all([loadLLMSettings(), loadSettingsAndBlacklist()]);
         return true;
       } finally {
         btn.disabled = false;
-        btn.textContent = "API Ayarlarını Kaydet";
+        btn.textContent = t("ui.settings.save_llm_btn", {}, "Save API Settings");
       }
     }
 
     async function saveAndTestLLM() {
       const btn = document.getElementById("saveAndTestLlmBtn");
       btn.disabled = true;
-      btn.innerHTML = `<span class="spinner"></span> Kaydediliyor &amp; Test Ediliyor...`;
+      btn.innerHTML = `<span class="spinner"></span> ...`;
       try {
         const ok = await saveLLMSettings();
-        if (ok) {
-          await retestHealthCard("llm");
-        }
+        if (ok) await retestHealthCard("llm");
       } finally {
         btn.disabled = false;
-        btn.textContent = "Kaydet ve LLM'i Test Et";
+        btn.textContent = t("ui.settings.save_test_llm_btn", {}, "Save & Test LLM");
       }
+    }
+
+    function renderSettingsGrid() {
+      const s = currentRuntimeSettings;
+      if (!s) return;
+      const items = [
+        ["Deployment", s.deployment_mode],
+        ["Auth", s.auth_mode],
+        ["Dry-Run", String(Boolean(s.dry_run))],
+        ["Scheduler", s.scheduler_enabled ? `${s.scan_interval_minutes}m` : "off"],
+        ["Active Hours", `${s.active_hours_start}:00 – ${s.active_hours_end}:00`],
+        ["Daily Limit", s.daily_apply_limit],
+        ["Summary Lang", (s.preferred_summary_lang || "en").toUpperCase()],
+        ["LLM", `${s.llm_provider} (${s.llm_model})`],
+        ["Storage", s.storage_backend]
+      ];
+      document.getElementById("settingsGrid").innerHTML = items.map(([k, v]) => `
+        <div class="kv-box">
+          <div class="kv-label">${escapeHtml(k)}</div>
+          <div class="kv-value">${escapeHtml(v)}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderCompaniesLists() {
+      const whitelisted = currentCompanies.filter(c => c.is_whitelisted);
+      const blacklisted = currentCompanies.filter(c => c.is_blacklisted);
+
+      document.getElementById("whitelistItems").innerHTML = whitelisted.length
+        ? whitelisted.map(c => `
+            <div class="list-row">
+              <div style="flex: 1 1 180px; min-width: 0;">
+                <strong>${escapeHtml(c.name)}</strong>
+                ${c.notes ? `<div class="muted" style="font-size: 12px;">${escapeHtml(c.notes)}</div>` : ""}
+                ${renderCompanyProfileSummary(c.company_profile_json)}
+              </div>
+              <div class="row">
+                <button class="ghost sm" onclick="patchCompany(${c.id}, {is_blacklisted: true, is_whitelisted: false})">${escapeHtml(t("ui.settings.toggle_blacklist_btn", {}, "Move to Blacklist"))}</button>
+                <button class="danger sm" onclick="patchCompany(${c.id}, {is_whitelisted: false})">✕</button>
+              </div>
+            </div>
+          `).join("")
+        : `<p class="muted" style="margin:0;">-</p>`;
+
+      document.getElementById("blacklistItems").innerHTML = blacklisted.length
+        ? blacklisted.map(c => `
+            <div class="list-row">
+              <div style="flex: 1 1 180px; min-width: 0;">
+                <strong>${escapeHtml(c.name)}</strong>
+                ${c.notes ? `<div class="muted" style="font-size: 12px;">${escapeHtml(c.notes)}</div>` : ""}
+                ${renderCompanyProfileSummary(c.company_profile_json)}
+              </div>
+              <div class="row">
+                <button class="ghost sm" onclick="patchCompany(${c.id}, {is_whitelisted: true, is_blacklisted: false})">${escapeHtml(t("ui.settings.toggle_whitelist_btn", {}, "Move to Whitelist"))}</button>
+                <button class="secondary sm" onclick="patchCompany(${c.id}, {is_blacklisted: false})">✕</button>
+              </div>
+            </div>
+          `).join("")
+        : `<p class="muted" style="margin:0;">-</p>`;
     }
 
     async function loadSettingsAndBlacklist() {
@@ -1962,25 +2111,9 @@
         loadLLMSettings()
       ]);
       if (sRes.ok) {
-        const s = await sRes.json();
-        document.getElementById("settingsBox").textContent = JSON.stringify(s, null, 2);
-        const items = [
-          ["Çalışma Modu", s.deployment_mode],
-          ["Kimlik Doğrulama", s.auth_mode],
-          ["Dry-Run (Güvenli Mod)", s.dry_run ? "Açık" : "Kapalı"],
-          ["Zamanlayıcı", s.scheduler_enabled ? `Aktif (Her ${s.scan_interval_minutes} dk)` : "Kapalı"],
-          ["Aktif Saatler", `${s.active_hours_start}:00 – ${s.active_hours_end}:00`],
-          ["Günlük Başvuru Limiti", s.daily_apply_limit],
-          ["Özet Dili", (s.preferred_summary_lang || "tr").toUpperCase()],
-          ["LLM Sağlayıcı", `${s.llm_provider} (${s.llm_model})`],
-          ["Depolama", s.storage_backend]
-        ];
-        document.getElementById("settingsGrid").innerHTML = items.map(([k, v]) => `
-          <div class="kv-box">
-            <div class="kv-label">${escapeHtml(k)}</div>
-            <div class="kv-value">${escapeHtml(v)}</div>
-          </div>
-        `).join("");
+        currentRuntimeSettings = await sRes.json();
+        document.getElementById("settingsBox").textContent = JSON.stringify(currentRuntimeSettings, null, 2);
+        renderSettingsGrid();
       }
       if (pRes.ok) {
         const p = await pRes.json();
@@ -1991,48 +2124,14 @@
       }
       if (cRes.ok) {
         const cData = await cRes.json();
-        const companies = cData.companies || [];
-        const whitelisted = companies.filter(c => c.is_whitelisted);
-        const blacklisted = companies.filter(c => c.is_blacklisted);
-
-        document.getElementById("whitelistItems").innerHTML = whitelisted.length
-          ? whitelisted.map(c => `
-              <div class="list-row">
-                <div style="flex: 1 1 180px; min-width: 0;">
-                  <strong>${escapeHtml(c.name)}</strong>
-                  ${c.notes ? `<div class="muted" style="font-size: 12px;">${escapeHtml(c.notes)}</div>` : ""}
-                  ${renderCompanyProfileSummary(c.company_profile_json)}
-                </div>
-                <div class="row">
-                  <button class="ghost sm" onclick="patchCompany(${c.id}, {is_blacklisted: true, is_whitelisted: false})">Kara Listeye Al</button>
-                  <button class="danger sm" onclick="patchCompany(${c.id}, {is_whitelisted: false})">Kaldır</button>
-                </div>
-              </div>
-            `).join("")
-          : `<p class="muted" style="margin:0;">Beyaz listede şirket bulunmuyor.</p>`;
-
-        document.getElementById("blacklistItems").innerHTML = blacklisted.length
-          ? blacklisted.map(c => `
-              <div class="list-row">
-                <div style="flex: 1 1 180px; min-width: 0;">
-                  <strong>${escapeHtml(c.name)}</strong>
-                  ${c.notes ? `<div class="muted" style="font-size: 12px;">${escapeHtml(c.notes)}</div>` : ""}
-                  ${renderCompanyProfileSummary(c.company_profile_json)}
-                </div>
-                <div class="row">
-                  <button class="ghost sm" onclick="patchCompany(${c.id}, {is_whitelisted: true, is_blacklisted: false})">Beyaz Listeye Al</button>
-                  <button class="secondary sm" onclick="patchCompany(${c.id}, {is_blacklisted: false})">Kaldır</button>
-                </div>
-              </div>
-            `).join("")
-          : `<p class="muted" style="margin:0;">Kara listede şirket bulunmuyor.</p>`;
+        currentCompanies = cData.companies || [];
+        renderCompaniesLists();
       }
     }
 
     async function saveCompanyPolicy() {
       const btn = document.getElementById("savePolicyBtn");
       btn.disabled = true;
-      btn.textContent = "Kaydediliyor...";
       try {
         const res = await api("/api/companies/policy", {
           method: "PUT",
@@ -2044,12 +2143,9 @@
             auto_add: document.getElementById("policyAutoAdd").checked
           })
         });
-        if (res.ok) {
-          showToast("Şirket filtreleme kuralları kaydedildi.", "success");
-        }
+        if (res.ok) showToast(t("ui.toast.policy_saved", {}, "Company rules saved."), "success");
       } finally {
         btn.disabled = false;
-        btn.textContent = "Kuralları Kaydet";
       }
     }
 
@@ -2057,10 +2153,7 @@
       const nameEl = document.getElementById("whitelistName");
       const notesEl = document.getElementById("whitelistNotes");
       const name = nameEl.value.trim();
-      if (!name) {
-        showToast("Lütfen şirket adı girin.", "error");
-        return;
-      }
+      if (!name) return;
       const res = await api("/api/companies/whitelist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2069,7 +2162,7 @@
       if (res.ok) {
         nameEl.value = "";
         notesEl.value = "";
-        showToast(`${name} beyaz listeye eklendi.`, "success");
+        showToast(t("ui.toast.company_updated", {}, "Company list updated."), "success");
         loadSettingsAndBlacklist();
       }
     }
@@ -2078,10 +2171,7 @@
       const nameEl = document.getElementById("blacklistName");
       const notesEl = document.getElementById("blacklistNotes");
       const name = nameEl.value.trim();
-      if (!name) {
-        showToast("Lütfen şirket adı girin.", "error");
-        return;
-      }
+      if (!name) return;
       const res = await api("/api/companies/blacklist", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2090,7 +2180,7 @@
       if (res.ok) {
         nameEl.value = "";
         notesEl.value = "";
-        showToast(`${name} kara listeye eklendi.`, "success");
+        showToast(t("ui.toast.company_updated", {}, "Company list updated."), "success");
         loadSettingsAndBlacklist();
       }
     }
@@ -2102,7 +2192,7 @@
         body: JSON.stringify(payload)
       });
       if (res.ok) {
-        showToast("Şirket durumu güncellendi.", "success");
+        showToast(t("ui.toast.company_updated", {}, "Company list updated."), "success");
         loadSettingsAndBlacklist();
       }
     }
@@ -2110,14 +2200,10 @@
     async function testQualifyCompany() {
       const companyName = document.getElementById("qualifyCompanyName").value.trim();
       const contextText = document.getElementById("qualifyContextText").value.trim();
-      if (!companyName) {
-        showToast("Lütfen test edilecek firma adını girin.", "error");
-        return;
-      }
+      if (!companyName) return;
       const btn = document.getElementById("qualifyBtn");
       const box = document.getElementById("qualifyResultBox");
       btn.disabled = true;
-      btn.textContent = "Analiz Ediliyor...";
       try {
         const res = await api("/api/companies/qualify", {
           method: "POST",
@@ -2126,40 +2212,29 @@
         });
         if (!res.ok) return;
         const data = await res.json();
-        const decisionMap = {
-          whitelist: { text: "Beyaz Liste", cls: "badge-green" },
-          blacklist: { text: "Kara Liste", cls: "badge-red" },
-          neutral: { text: "Nötr", cls: "badge-amber" }
-        };
-        const info = decisionMap[data.decision] || { text: data.decision, cls: "badge" };
+        const clsMap = { whitelist: "badge-green", blacklist: "badge-red", neutral: "badge-amber" };
         box.innerHTML = `
-          <div class="row" style="justify-content: space-between;">
-            <div class="row">
-              <strong>${escapeHtml(companyName)}</strong>
-              <span class="badge ${info.cls}">${escapeHtml(info.text)}</span>
-              <span class="badge">Güven: %${Number(data.confidence ?? 0)}</span>
-            </div>
+          <div class="row">
+            <strong>${escapeHtml(companyName)}</strong>
+            <span class="badge ${clsMap[data.decision] || "badge"}">${escapeHtml(data.decision)}</span>
+            <span class="badge">${Number(data.confidence ?? 0)}%</span>
           </div>
-          ${data.reasoning ? `<div style="margin-top: 6px; color: #cbd5e1;">${escapeHtml(data.reasoning)}</div>` : ""}
+          ${data.reasoning ? `<div style="margin-top: 6px; color: var(--text-soft);">${escapeHtml(data.reasoning)}</div>` : ""}
           ${renderCompanyProfileSummary(data.extracted_profile)}
         `;
         box.classList.remove("hidden");
         loadSettingsAndBlacklist();
       } finally {
         btn.disabled = false;
-        btn.textContent = "AI ile Test Et";
       }
     }
 
     async function triggerScan() {
       const keywords = document.getElementById("scanKeywords").value.trim();
-      if (!keywords) {
-        showToast("Lütfen arama için anahtar kelime girin.", "error");
-        return;
-      }
+      if (!keywords) return;
       const btn = document.getElementById("scanTriggerBtn");
       btn.disabled = true;
-      btn.textContent = "Taranıyor...";
+      btn.innerHTML = `<span class="spinner"></span> ${escapeHtml(t("ui.scan.running", {}, "Scanning..."))}`;
       try {
         const res = await api("/api/scan/trigger", {
           method: "POST",
@@ -2174,26 +2249,23 @@
           })
         });
         if (res.ok) {
-          showToast("İlan taraması tamamlandı.", "success");
+          showToast(t("ui.toast.scan_done", {}, "Scan completed."), "success");
           await Promise.all([loadJobs(), loadNotifications(), loadScanRuns()]);
         }
       } finally {
         btn.disabled = false;
-        btn.textContent = "Taramayı Başlat";
+        btn.textContent = t("ui.scan.run_btn", {}, "Run Scan");
       }
     }
 
     async function applySingleJobUrl() {
       const url = document.getElementById("singleJobUrlInput").value.trim();
       const dryRun = document.getElementById("singleJobDryRun").checked;
-      if (!url) {
-        showToast("Lütfen bir LinkedIn ilan bağlantısı girin.", "error");
-        return;
-      }
+      if (!url) return;
       const btn = document.getElementById("applyUrlBtn");
       const box = document.getElementById("singleJobUrlResult");
       btn.disabled = true;
-      btn.innerHTML = `<span class="spinner"></span> Kontrol Ediliyor...`;
+      btn.innerHTML = `<span class="spinner"></span> ...`;
       try {
         const res = await api("/api/jobs/apply-url", {
           method: "POST",
@@ -2203,28 +2275,25 @@
         if (!res.ok) return;
         const data = await res.json();
         box.innerHTML = `
-          <div class="row" style="justify-content: space-between;">
-            <div class="row" style="gap: 8px;">
-              ${statusBadgeHtml(data.status)}
-              ${applicationSourceBadgeHtml(data.application_source)}
-              ${data.fields_count ? `<span class="badge">${Number(data.fields_count)} form alanı</span>` : ""}
-            </div>
+          <div class="row" style="gap: 8px;">
+            ${statusBadgeHtml(data.status)}
+            ${applicationSourceBadgeHtml(data.application_source)}
+            ${data.fields_count ? `<span class="badge">${Number(data.fields_count)}</span>` : ""}
           </div>
           ${data.detail ? `<div style="margin-top: 6px; color: var(--text-soft);">${escapeHtml(data.detail)}</div>` : ""}
         `;
         box.classList.remove("hidden");
-        showToast("Tekil ilan kontrolü tamamlandı.", "success");
         await loadJobs();
       } finally {
         btn.disabled = false;
-        btn.textContent = "İlanı Test Et / Başvur";
+        btn.textContent = t("ui.scan.single_url_btn", {}, "Inspect / Apply URL");
       }
     }
 
     function renderHealthCardLoading(kind) {
       const card = document.getElementById(`healthCard-${kind}`);
       if (!card) return;
-      card.querySelector(".kv-value").innerHTML = `<span class="badge badge-blue"><span class="spinner"></span> Kontrol ediliyor...</span>`;
+      card.querySelector(".kv-value").innerHTML = `<span class="badge badge-blue"><span class="spinner"></span> ...</span>`;
       card.querySelector(".health-detail").textContent = "";
     }
 
@@ -2233,19 +2302,22 @@
       if (!card) return;
       const valEl = card.querySelector(".kv-value");
       const detEl = card.querySelector(".health-detail");
+      const okTxt = t("ui.settings.health_ok", {}, "Healthy");
+      const errTxt = t("ui.settings.health_error", {}, "Error");
+      const loginTxt = t("ui.settings.health_login", {}, "Login Required");
       if (kind === "db") {
-        valEl.innerHTML = `<span class="badge ${data.ok ? "badge-green" : "badge-red"}">${data.ok ? "Sağlıklı" : "Hata"}</span>`;
+        valEl.innerHTML = `<span class="badge ${data.ok ? "badge-green" : "badge-red"}">${escapeHtml(data.ok ? okTxt : errTxt)}</span>`;
         detEl.textContent = data.detail || "";
       } else if (kind === "linkedin") {
         valEl.innerHTML = (data.ok && data.authenticated)
-          ? `<span class="badge badge-green">Sağlıklı (Oturum Açık)</span>`
+          ? `<span class="badge badge-green">${escapeHtml(okTxt)}</span>`
           : (data.requires_login || data.requires_captcha)
-            ? `<span class="badge badge-amber">${data.requires_captcha ? "CAPTCHA Gerekli" : "Giriş Gerekli"}</span>`
-            : `<span class="badge badge-red">Hata</span>`;
+            ? `<span class="badge badge-amber">${escapeHtml(loginTxt)}</span>`
+            : `<span class="badge badge-red">${escapeHtml(errTxt)}</span>`;
         detEl.textContent = data.detail || "";
       } else if (kind === "llm") {
         valEl.innerHTML = `
-          <span class="badge ${data.ok ? "badge-green" : "badge-red"}">${data.ok ? "Sağlıklı" : "Hata"}</span>
+          <span class="badge ${data.ok ? "badge-green" : "badge-red"}">${escapeHtml(data.ok ? okTxt : errTxt)}</span>
           ${data.provider ? `<span class="badge" style="margin-left: 4px;">${escapeHtml(data.provider)}${data.model ? ` / ${escapeHtml(data.model)}` : ""}</span>` : ""}
         `;
         detEl.textContent = data.detail || "";
@@ -2272,27 +2344,29 @@
       const btn = document.getElementById("healthCheckBtn");
       const prog = document.getElementById("healthCheckProgress");
       btn.disabled = true;
-      btn.innerHTML = `<span class="spinner"></span> Test Ediliyor...`;
+      btn.innerHTML = `<span class="spinner"></span> ...`;
       prog.classList.remove("hidden");
       try {
-        prog.textContent = "1/3 Veritabanı kontrol ediliyor...";
+        prog.textContent = t("ui.settings.health_progress_db", {}, "1/3 Checking database...");
         const db = await checkSingleHealth("db");
 
-        prog.textContent = "2/3 LinkedIn oturumu kontrol ediliyor...";
+        prog.textContent = t("ui.settings.health_progress_linkedin", {}, "2/3 Checking LinkedIn session...");
         const li = await checkSingleHealth("linkedin");
 
-        prog.textContent = "3/3 LLM bağlantısı kontrol ediliyor...";
+        prog.textContent = t("ui.settings.health_progress_llm", {}, "3/3 Checking LLM connection...");
         const llm = await checkSingleHealth("llm");
 
-        prog.textContent = "Tüm kontroller tamamlandı.";
-        showToast("Sistem sağlık kontrolü tamamlandı.", db.ok && li.ok && llm.ok ? "success" : "info");
+        prog.textContent = t("ui.settings.health_progress_done", {}, "All checks completed.");
+        showToast(t("ui.settings.health_progress_done", {}, "All checks completed."), db.ok && li.ok && llm.ok ? "success" : "info");
       } finally {
         btn.disabled = false;
-        btn.textContent = "Bağlantıları Test Et";
+        btn.textContent = t("ui.settings.health_run_all_btn", {}, "Test Connections");
       }
     }
 
     async function refreshAll() {
+      await loadSupportedLocales();
+      await loadLocale(currentLang);
       await loadHealth();
       await Promise.all([
         loadCVVersions(),
@@ -2306,12 +2380,12 @@
     }
 
     function applyTheme(theme) {
-      const t = theme === "light" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", t);
-      localStorage.setItem("jobflow_theme", t);
+      const tVal = theme === "light" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", tVal);
+      localStorage.setItem("jobflow_theme", tVal);
       const btn = document.getElementById("themeToggleBtn");
       if (btn) {
-        btn.textContent = t === "dark" ? "🌙 Karanlık" : "☀️ Aydınlık";
+        btn.textContent = tVal === "dark" ? t("ui.header.theme_dark", {}, "🌙 Dark") : t("ui.header.theme_light", {}, "☀️ Light");
       }
     }
 

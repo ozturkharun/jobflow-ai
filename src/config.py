@@ -40,7 +40,8 @@ class AppSettings(BaseModel):
     active_hours_start: str = "08:00"
     active_hours_end: str = "22:00"
     daily_apply_limit: int = Field(default=15, ge=1)
-    preferred_summary_lang: str = "tr"
+    default_ui_lang: str = "en"
+    preferred_summary_lang: str = "en"
     scheduler_enabled: bool = False
     scan_interval_minutes: int = Field(default=120, ge=1)
 
@@ -68,7 +69,8 @@ def get_settings() -> AppSettings:
         active_hours_start=os.getenv("ACTIVE_HOURS_START") or "08:00",
         active_hours_end=os.getenv("ACTIVE_HOURS_END") or "22:00",
         daily_apply_limit=_parse_int(os.getenv("DAILY_APPLY_LIMIT"), 15),
-        preferred_summary_lang=os.getenv("PREFERRED_SUMMARY_LANG") or "tr",
+        default_ui_lang=(os.getenv("DEFAULT_UI_LANG") or "en").strip().lower(),
+        preferred_summary_lang=(os.getenv("PREFERRED_SUMMARY_LANG") or "en").strip().lower(),
         scheduler_enabled=_parse_bool(os.getenv("SCHEDULER_ENABLED"), False),
         scan_interval_minutes=_parse_int(os.getenv("SCAN_INTERVAL_MINUTES"), 120),
         dry_run=_parse_bool(os.getenv("DRY_RUN"), True),
