@@ -111,6 +111,7 @@ class TestMultiAPIAndPreferences:
                             "model": "gemini-3.8-flash",
                             "fallback_model": "gemini-flash-lite-latest",
                             "thinking_level": "medium",
+                            "fallback_thinking_level": "low",
                             "web_search": True,
                         },
                         "job_matcher": {
@@ -146,6 +147,7 @@ class TestMultiAPIAndPreferences:
         assert qual_llm.model == "gemini-3.8-flash"
         assert qual_llm.api_key == "AIzaFirstSecretKey9999"
         assert qual_llm.thinking_level == "medium"
+        assert qual_llm.fallback_thinking_level == "low"
         assert qual_llm.web_search is True
 
         match_llm = get_llm_provider(task="match")
@@ -216,3 +218,36 @@ class TestMultiAPIAndPreferences:
         assert res.json()["ok"] is True
         assert captured["provider"] == "openai"
         assert captured["api_key"] == "sk-OpenAI2"
+
+    async def test_gemini_provider_uses_fallback_thinking_level_on_503(self) -> None:
+        payloads: list[tuple[str, dict[str, object]]] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            url_str = str(request.url)
+            body = json.loads(request.content.decode("utf-8"))
+            payloads.append((url_str, body))
+            if "gemini-3.5-flash:generateContent" in url_str:
+                return httpx.Response(503, json={"error": {"message": "high demand"}})
+            return httpx.Response(
+                200,
+                json={"candidates": [{"content": {"parts": [{"text": "fallback ok"}]}}]},
+            )
+
+        provider = GeminiProvider(
+            api_key="test-key",
+            model="gemini-3.5-flash",
+            fallback_model="gemini-flash-lite-latest",
+            thinking_level="high",
+            fallback_thinking_level="low",
+            retry_delay_seconds=0.0,
+            transport=httpx.MockTransport(handler),
+        )
+        reply = await provider.generate_text("hello")
+        assert reply == "fallback ok"
+        assert len(payloads) == 3
+
+        primary_cfg = payloads[0][1]["generationConfig"]
+        fallback_cfg = payloads[2][1]["generationConfig"]
+        assert isinstance(primary_cfg, dict) and isinstance(fallback_cfg, dict)
+        assert primary_cfg["thinkingConfig"] == {"thinkingBudget": 8192}
+        assert fallback_cfg["thinkingConfig"] == {"thinkingBudget": 1024}

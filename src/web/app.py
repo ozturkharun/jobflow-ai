@@ -245,6 +245,7 @@ class AIFeatureIn(BaseModel):
     model: str = ""
     fallback_model: str = ""
     thinking_level: Literal["default", "off", "low", "medium", "high"] = "default"
+    fallback_thinking_level: Literal["default", "off", "low", "medium", "high"] = "default"
     web_search: bool = False
     settings: dict[str, Any] = Field(default_factory=dict)
 
@@ -317,6 +318,11 @@ def _effective_ai_settings_payload() -> dict[str, Any]:
                 "model": f.model or default_model,
                 "fallback_model": f.fallback_model,
                 "thinking_level": f.thinking_level if f.thinking_level in THINKING_LEVELS else "default",
+                "fallback_thinking_level": (
+                    f.fallback_thinking_level
+                    if getattr(f, "fallback_thinking_level", "default") in THINKING_LEVELS
+                    else "default"
+                ),
                 "web_search": bool(f.web_search),
                 "settings": dict(f.settings or {}),
             }
@@ -326,6 +332,7 @@ def _effective_ai_settings_payload() -> dict[str, Any]:
                 "model": default_model,
                 "fallback_model": default_fallback,
                 "thinking_level": "default",
+                "fallback_thinking_level": "default",
                 "web_search": DEFAULT_FEATURE_WEB_SEARCH.get(feat_key, False),
                 "settings": {},
             }
@@ -640,6 +647,7 @@ def create_app() -> FastAPI:
                 model=v.model,
                 fallback_model=v.fallback_model,
                 thinking_level=v.thinking_level,
+                fallback_thinking_level=v.fallback_thinking_level,
                 web_search=v.web_search,
                 settings=v.settings,
             )

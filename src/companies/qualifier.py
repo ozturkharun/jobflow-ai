@@ -69,7 +69,8 @@ class CompanyQualifier:
 
         prompt = (
             f"Write the 'reasoning' field in language '{self.summary_lang}' "
-            "(e.g., Turkish if 'tr', English if 'en').\n\n"
+            "(e.g., Turkish if 'tr', English if 'en'). Keep 'reasoning' very short "
+            "and concise (1 short sentence, max 120 characters).\n\n"
             f"Company Name: {company_name.strip()}\n\n"
             f"Whitelist Criteria Prompt:\n{whitelist_prompt or '(none)'}\n\n"
             f"Blacklist Criteria Prompt:\n{blacklist_prompt or '(none)'}\n\n"

@@ -201,12 +201,12 @@
       "models_found_status": "{count} model bulundu",
       "company_title": "Şirket Kuralları & AI Filtreleme",
       "filter_mode_label": "Filtreleme Modu",
-      "mode_blacklist_only": "Kara Liste Dışı Tümü",
-      "mode_whitelist_only": "Yalnızca Beyaz Liste",
-      "mode_auto_qualify": "AI Otomatik Nitelendirme",
+      "mode_blacklist_only": "Kara Liste Dışı",
+      "mode_whitelist_only": "Sadece Beyaz Liste",
+      "mode_auto_qualify": "AI Kriterleriyle Otomatik Filtrele",
       "whitelist_prompt_label": "Beyaz Liste AI Kriteri",
       "blacklist_prompt_label": "Kara Liste AI Kriteri",
-      "auto_add_label": "AI tarafından nitelendirilen şirketleri otomatik ekle",
+      "auto_add_label": "AI kararlarını listelere otomatik kaydet",
       "save_policy_btn": "Kuralları Kaydet",
       "whitelist_title": "Beyaz Liste",
       "blacklist_title": "Kara Liste",
@@ -242,7 +242,10 @@
       "feature_cv_tailor_desc": "Özgeçmiş şablonunuzu tasarımı ve sayfa sayısını koruyarak her ilana özel uyarlar.",
       "feature_form_filler_title": "5. Kolay Başvuru Form Doldurma",
       "feature_form_filler_desc": "Profil verilerini ve Soru-Cevap hafızasını başvuru formlarına eşler, açık uçlu soruları yanıtlar.",
-      "api_select_label": "API Bağlantısı",
+      "api_select_label": "API Seçimi",
+      "add_fallback_btn": "+ Yedek Model Ekle",
+      "remove_fallback_btn": "Yedek Modeli Kaldır",
+      "fallback_thinking_label": "Yedek Model Düşünme Seviyesi",
       "thinking_label": "Düşünme Seviyesi (Thinking)",
       "thinking_default": "Varsayılan",
       "thinking_off": "Kapalı",
@@ -258,6 +261,9 @@
       "strict_factual_label": "Katı Gerçekçilik (Uydurma beceri/deneyim yok)",
       "use_qa_memory_label": "Öğrenilmiş Soru-Cevap Hafızasını Kullan",
       "cv_parser_note": "Yüklenen özgeçmişleri CanonicalResume yapısına dönüştürmek için seçili API ve modeli kullanır."
+    },
+    "companies": {
+      "info_btn_title": "Eklenme nedeni"
     },
     "toast": {
       "saved": "Kaydedildi.",

@@ -49,6 +49,7 @@ def get_llm_provider(
     api_key: str | None = None,
     base_url: str | None = None,
     thinking_level: str | None = None,
+    fallback_thinking_level: str | None = None,
     web_search: bool | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> LLMProvider:
@@ -138,6 +139,11 @@ def get_llm_provider(
         or (feature_cfg.thinking_level if feature_cfg else None)
         or "default"
     )
+    resolved_fallback_thinking = (
+        fallback_thinking_level
+        or (feature_cfg.fallback_thinking_level if feature_cfg else None)
+        or "default"
+    )
     resolved_web_search = (
         web_search
         if web_search is not None
@@ -155,6 +161,7 @@ def get_llm_provider(
             fallback_model=resolved_fallback_model,
             base_url=resolved_base_url,
             thinking_level=resolved_thinking,
+            fallback_thinking_level=resolved_fallback_thinking,
             web_search=resolved_web_search,
             transport=transport,
         )

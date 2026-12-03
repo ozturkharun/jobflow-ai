@@ -815,19 +815,22 @@
 
       <!-- CATEGORY 1: AI -->
       <div id="pref-ai">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <h3 class="card-title" data-i18n="ui.prefs.api_pool_title">API Connections</h3>
-              <p class="muted" style="margin: 2px 0 0;" data-i18n="ui.prefs.api_pool_desc">Configure up to 10 API keys across providers and assign them to individual AI features below.</p>
+        <details class="ai-accordion" id="apiPoolAccordion">
+          <summary>
+            <span data-i18n="ui.prefs.api_pool_title">API Connections</span>
+            <span id="apiPoolCountBadge" class="badge badge-blue">1 API</span>
+          </summary>
+          <div class="ai-accordion-body">
+            <div class="row" style="justify-content: space-between; margin-bottom: 12px;">
+              <p class="muted" style="margin: 0;" data-i18n="ui.prefs.api_pool_desc">Configure up to 10 API keys across providers and assign them to individual AI features below.</p>
+              <div class="row">
+                <button id="addApiBtn" class="secondary sm" onclick="addAPIRow()" data-i18n="ui.prefs.add_api_btn">+ Add API</button>
+                <button id="saveApisBtn" class="sm" onclick="saveAPIConnections()" data-i18n="ui.prefs.save_apis_btn">Save APIs</button>
+              </div>
             </div>
-            <div class="row">
-              <button id="addApiBtn" class="secondary sm" onclick="addAPIRow()" data-i18n="ui.prefs.add_api_btn">+ Add API</button>
-              <button id="saveApisBtn" class="sm" onclick="saveAPIConnections()" data-i18n="ui.prefs.save_apis_btn">Save APIs</button>
-            </div>
+            <div id="apiPoolContainer"></div>
           </div>
-          <div id="apiPoolContainer"></div>
-        </div>
+        </details>
 
         <div id="aiFeaturesContainer"></div>
       </div>
@@ -1093,13 +1096,21 @@
     }
 
     function showTab(name) {
-      ["jobs", "cv", "notifications", "settings"].forEach(tName => {
-        document.getElementById("tab-" + tName).classList.toggle("hidden", tName !== name);
+      const valid = ["jobs", "cv", "notifications", "settings"];
+      const target = valid.includes(name) ? name : "jobs";
+      valid.forEach(tName => {
+        document.getElementById("tab-" + tName).classList.toggle("hidden", tName !== target);
         const navBtn = document.getElementById("nav-" + tName);
-        if (navBtn) navBtn.classList.toggle("active", tName === name);
+        if (navBtn) navBtn.classList.toggle("active", tName === target);
       });
       const goCvBtn = document.getElementById("onboardingGoCvBtn");
-      if (goCvBtn) goCvBtn.classList.toggle("hidden", name === "cv");
+      if (goCvBtn) goCvBtn.classList.toggle("hidden", target === "cv");
+      localStorage.setItem("jobflow_tab", target);
+      if (target === "settings") {
+        window.location.hash = `#settings/${activePrefCategory}`;
+      } else {
+        window.location.hash = `#${target}`;
+      }
     }
 
     async function api(url, opts = {}) {
@@ -1853,7 +1864,8 @@
       { id: "pref-system", labelKey: "ui.prefs.cat_system", fallback: "System" },
       { id: "pref-tests", labelKey: "ui.prefs.cat_tests", fallback: "Tests" }
     ];
-    let activePrefCategory = "pref-ai";
+    let activePrefCategory = localStorage.getItem("jobflow_pref_cat") || "pref-ai";
+    let featureFallbackOpen = {};
     let aiSettingsState = {
       apis: [],
       max_apis: 10,
@@ -1878,12 +1890,31 @@
     }
 
     function showPrefCategory(catId) {
-      activePrefCategory = catId;
+      const valid = PREF_CATEGORIES.map(c => c.id);
+      activePrefCategory = valid.includes(catId) ? catId : "pref-ai";
+      localStorage.setItem("jobflow_pref_cat", activePrefCategory);
+      if (localStorage.getItem("jobflow_tab") === "settings") {
+        window.location.hash = `#settings/${activePrefCategory}`;
+      }
       PREF_CATEGORIES.forEach(cat => {
         const el = document.getElementById(cat.id);
-        if (el) el.classList.toggle("hidden", cat.id !== catId);
+        if (el) el.classList.toggle("hidden", cat.id !== activePrefCategory);
       });
       renderPrefCategories();
+    }
+
+    function restoreSavedNavigation() {
+      let tab = localStorage.getItem("jobflow_tab") || "jobs";
+      let prefCat = localStorage.getItem("jobflow_pref_cat") || "pref-ai";
+      const h = (window.location.hash || "").replace(/^#/, "");
+      if (h.startsWith("settings/")) {
+        tab = "settings";
+        prefCat = h.split("/")[1] || prefCat;
+      } else if (["jobs", "cv", "notifications", "settings"].includes(h)) {
+        tab = h;
+      }
+      showPrefCategory(prefCat);
+      showTab(tab);
     }
 
     function providerDisplayLabel(provider) {
@@ -1908,6 +1939,8 @@
       const container = document.getElementById("apiPoolContainer");
       if (!container) return;
       const apis = aiSettingsState.apis || [];
+      const countBadge = document.getElementById("apiPoolCountBadge");
+      if (countBadge) countBadge.textContent = `${apis.length} API`;
       const maxApis = aiSettingsState.max_apis || 10;
       const addBtn = document.getElementById("addApiBtn");
       if (addBtn) {
@@ -2033,6 +2066,7 @@
           model: (fc.model || "").trim(),
           fallback_model: (fc.fallback_model || "").trim(),
           thinking_level: fc.thinking_level || "default",
+          fallback_thinking_level: fc.fallback_thinking_level || "default",
           web_search: Boolean(fc.web_search),
           settings: fc.settings || {}
         };
@@ -2075,48 +2109,50 @@
               <div class="field">
                 <label for="policyFilterMode">${escapeHtml(t("ui.settings.filter_mode_label", {}, "Filter Mode"))}</label>
                 <select id="policyFilterMode">
-                  <option value="blacklist_only" ${currentCompanyPolicy.filter_mode === "blacklist_only" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_blacklist_only", {}, "All Except Blacklist"))}</option>
+                  <option value="blacklist_only" ${currentCompanyPolicy.filter_mode === "blacklist_only" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_blacklist_only", {}, "Exclude Blacklist"))}</option>
                   <option value="whitelist_only" ${currentCompanyPolicy.filter_mode === "whitelist_only" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_whitelist_only", {}, "Whitelist Only"))}</option>
-                  <option value="auto_qualify" ${currentCompanyPolicy.filter_mode === "auto_qualify" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_auto_qualify", {}, "AI Auto-Qualify"))}</option>
+                  <option value="auto_qualify" ${currentCompanyPolicy.filter_mode === "auto_qualify" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_auto_qualify", {}, "Auto-Filter with AI Criteria"))}</option>
                 </select>
               </div>
               <div class="field" style="justify-content: flex-end;">
                 <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
                   <input id="policyAutoAdd" type="checkbox" ${currentCompanyPolicy.auto_add ? "checked" : ""} />
-                  <span>${escapeHtml(t("ui.settings.auto_add_label", {}, "Automatically add AI-qualified companies"))}</span>
+                  <span>${escapeHtml(t("ui.settings.auto_add_label", {}, "Save AI decisions to lists automatically"))}</span>
                 </label>
-              </div>
-            </div>
-            <div class="grid-2" style="margin-top: 10px;">
-              <div class="field">
-                <label for="policyWhitelistPrompt">${escapeHtml(t("ui.settings.whitelist_prompt_label", {}, "Whitelist AI Criteria"))}</label>
-                <textarea id="policyWhitelistPrompt" rows="2">${escapeHtml(currentCompanyPolicy.whitelist_prompt || "")}</textarea>
-              </div>
-              <div class="field">
-                <label for="policyBlacklistPrompt">${escapeHtml(t("ui.settings.blacklist_prompt_label", {}, "Blacklist AI Criteria"))}</label>
-                <textarea id="policyBlacklistPrompt" rows="2">${escapeHtml(currentCompanyPolicy.blacklist_prompt || "")}</textarea>
               </div>
             </div>
 
             <div class="grid-2" style="margin-top: 12px;">
               <div class="kv-box">
-                <strong style="font-size: 13px;">${escapeHtml(t("ui.settings.whitelist_title", {}, "Whitelist"))}</strong>
-                <div class="row" style="margin-top: 8px;">
-                  <input id="whitelistName" type="text" placeholder="${escapeHtml(t("ui.settings.company_name_placeholder", {}, "Company name..."))}" style="flex: 1 1 120px;" />
-                  <input id="whitelistNotes" type="text" placeholder="Notes..." style="flex: 1 1 100px;" />
-                  <button type="button" class="success sm" onclick="addWhitelist()">${escapeHtml(t("ui.settings.add_whitelist_btn", {}, "Add to Whitelist"))}</button>
+                <div class="field">
+                  <label for="policyWhitelistPrompt">${escapeHtml(t("ui.settings.whitelist_prompt_label", {}, "Whitelist AI Criteria"))}</label>
+                  <textarea id="policyWhitelistPrompt" rows="2">${escapeHtml(currentCompanyPolicy.whitelist_prompt || "")}</textarea>
                 </div>
-                <div id="whitelistItems" style="margin-top: 10px;"></div>
+                <div style="border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px;">
+                  <strong style="font-size: 13px;">${escapeHtml(t("ui.settings.whitelist_title", {}, "Whitelist"))}</strong>
+                  <div class="row" style="margin-top: 8px;">
+                    <input id="whitelistName" type="text" placeholder="${escapeHtml(t("ui.settings.company_name_placeholder", {}, "Company name..."))}" style="flex: 1 1 120px;" />
+                    <input id="whitelistNotes" type="text" placeholder="Notes..." style="flex: 1 1 100px;" />
+                    <button type="button" class="success sm" onclick="addWhitelist()">${escapeHtml(t("ui.settings.add_whitelist_btn", {}, "Add to Whitelist"))}</button>
+                  </div>
+                  <div id="whitelistItems" style="margin-top: 10px;"></div>
+                </div>
               </div>
 
               <div class="kv-box">
-                <strong style="font-size: 13px;">${escapeHtml(t("ui.settings.blacklist_title", {}, "Blacklist"))}</strong>
-                <div class="row" style="margin-top: 8px;">
-                  <input id="blacklistName" type="text" placeholder="${escapeHtml(t("ui.settings.company_name_placeholder", {}, "Company name..."))}" style="flex: 1 1 120px;" />
-                  <input id="blacklistNotes" type="text" placeholder="Notes..." style="flex: 1 1 100px;" />
-                  <button type="button" class="danger sm" onclick="addBlacklist()">${escapeHtml(t("ui.settings.add_blacklist_btn", {}, "Add to Blacklist"))}</button>
+                <div class="field">
+                  <label for="policyBlacklistPrompt">${escapeHtml(t("ui.settings.blacklist_prompt_label", {}, "Blacklist AI Criteria"))}</label>
+                  <textarea id="policyBlacklistPrompt" rows="2">${escapeHtml(currentCompanyPolicy.blacklist_prompt || "")}</textarea>
                 </div>
-                <div id="blacklistItems" style="margin-top: 10px;"></div>
+                <div style="border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px;">
+                  <strong style="font-size: 13px;">${escapeHtml(t("ui.settings.blacklist_title", {}, "Blacklist"))}</strong>
+                  <div class="row" style="margin-top: 8px;">
+                    <input id="blacklistName" type="text" placeholder="${escapeHtml(t("ui.settings.company_name_placeholder", {}, "Company name..."))}" style="flex: 1 1 120px;" />
+                    <input id="blacklistNotes" type="text" placeholder="Notes..." style="flex: 1 1 100px;" />
+                    <button type="button" class="danger sm" onclick="addBlacklist()">${escapeHtml(t("ui.settings.add_blacklist_btn", {}, "Add to Blacklist"))}</button>
+                  </div>
+                  <div id="blacklistItems" style="margin-top: 10px;"></div>
+                </div>
               </div>
             </div>
           </div>
@@ -2187,6 +2223,19 @@
       aiSettingsState.features[feat].settings[key] = val;
     }
 
+    function openFeatureFallback(feat) {
+      featureFallbackOpen[feat] = true;
+      renderAIFeatures();
+    }
+
+    function removeFeatureFallback(feat) {
+      featureFallbackOpen[feat] = false;
+      if (!aiSettingsState.features[feat]) aiSettingsState.features[feat] = { settings: {} };
+      aiSettingsState.features[feat].fallback_model = "";
+      aiSettingsState.features[feat].fallback_thinking_level = "default";
+      renderAIFeatures();
+    }
+
     function renderAIFeatures() {
       const container = document.getElementById("aiFeaturesContainer");
       if (!container) return;
@@ -2206,6 +2255,7 @@
           model: "",
           fallback_model: "",
           thinking_level: "default",
+          fallback_thinking_level: "default",
           web_search: feat === "company_qualifier",
           settings: {}
         };
@@ -2218,6 +2268,7 @@
 
         const modelsList = featureScannedModels[feat] || [];
         const isOpen = openSet.has(feat);
+        const hasFallback = Boolean((fc.fallback_model || "").trim()) || Boolean(featureFallbackOpen[feat]);
         const title = t(`ui.prefs.feature_${feat}_title`, {}, feat);
         const desc = t(`ui.prefs.feature_${feat}_desc`, {}, "");
         const summaryPill = `${formatApiDisplayName(selectedApi, Math.max(0, apis.indexOf(selectedApi)))}${fc.model ? ` • ${fc.model}` : ""}`;
@@ -2230,25 +2281,15 @@
             </summary>
             <div class="ai-accordion-body">
               ${desc ? `<p class="muted" style="margin: 0 0 12px;">${escapeHtml(desc)}</p>` : ""}
-              <div class="grid-2">
+              <div class="grid-3">
                 <div class="field">
-                  <label>${escapeHtml(t("ui.prefs.api_select_label", {}, "API Connection"))}</label>
+                  <label>${escapeHtml(t("ui.prefs.api_select_label", {}, "API Selection"))}</label>
                   <select onchange="updateFeatureField('${feat}', 'api_id', this.value)">
                     ${apis.map((a, idx) => `
                       <option value="${escapeHtml(a.id)}" ${a.id === selectedApi.id ? "selected" : ""}>
                         ${escapeHtml(formatApiDisplayName(a, idx))}
                       </option>
                     `).join("")}
-                  </select>
-                </div>
-                <div class="field">
-                  <label>${escapeHtml(t("ui.prefs.thinking_label", {}, "Thinking Level"))}</label>
-                  <select onchange="updateFeatureField('${feat}', 'thinking_level', this.value)">
-                    <option value="default" ${fc.thinking_level === "default" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_default", {}, "Default"))}</option>
-                    <option value="off" ${fc.thinking_level === "off" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_off", {}, "Off"))}</option>
-                    <option value="low" ${fc.thinking_level === "low" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_low", {}, "Low"))}</option>
-                    <option value="medium" ${fc.thinking_level === "medium" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_medium", {}, "Medium"))}</option>
-                    <option value="high" ${fc.thinking_level === "high" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_high", {}, "High"))}</option>
                   </select>
                 </div>
                 <div class="field">
@@ -2275,24 +2316,59 @@
                   </datalist>
                 </div>
                 <div class="field">
-                  <label>${escapeHtml(t("ui.settings.fallback_label", {}, "Fallback Model (Optional)"))}</label>
-                  <input
-                    type="text"
-                    list="aiModels-${escapeHtml(feat)}"
-                    value="${escapeHtml(fc.fallback_model || "")}"
-                    oninput="updateFeatureField('${feat}', 'fallback_model', this.value)"
-                    placeholder="gemini-flash-lite-latest"
-                  />
+                  <label>${escapeHtml(t("ui.prefs.thinking_label", {}, "Thinking Level"))}</label>
+                  <select onchange="updateFeatureField('${feat}', 'thinking_level', this.value)">
+                    <option value="default" ${fc.thinking_level === "default" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_default", {}, "Default"))}</option>
+                    <option value="off" ${fc.thinking_level === "off" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_off", {}, "Off"))}</option>
+                    <option value="low" ${fc.thinking_level === "low" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_low", {}, "Low"))}</option>
+                    <option value="medium" ${fc.thinking_level === "medium" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_medium", {}, "Medium"))}</option>
+                    <option value="high" ${fc.thinking_level === "high" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_high", {}, "High"))}</option>
+                  </select>
                 </div>
               </div>
-              ${wsType ? `
-                <div style="margin-top: 10px;">
+
+              <div class="row" style="margin-top: 10px; justify-content: space-between;">
+                ${wsType ? `
                   <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
                     <input type="checkbox" ${fc.web_search ? "checked" : ""} onchange="updateFeatureField('${feat}', 'web_search', this.checked)" />
                     <span>${escapeHtml(wsLabel)}</span>
                   </label>
+                ` : `<span></span>`}
+                ${!hasFallback ? `
+                  <button type="button" class="ghost sm add-fallback-btn" onclick="openFeatureFallback('${feat}')">${escapeHtml(t("ui.prefs.add_fallback_btn", {}, "+ Add Fallback Model"))}</button>
+                ` : ""}
+              </div>
+
+              ${hasFallback ? `
+                <div class="kv-box fallback-subrow" style="margin-top: 10px;">
+                  <div class="row" style="align-items: flex-end;">
+                    <div class="field" style="flex: 2 1 180px;">
+                      <label>${escapeHtml(t("ui.settings.fallback_label", {}, "Fallback Model (Optional)"))}</label>
+                      <input
+                        type="text"
+                        list="aiModels-${escapeHtml(feat)}"
+                        value="${escapeHtml(fc.fallback_model || "")}"
+                        oninput="updateFeatureField('${feat}', 'fallback_model', this.value)"
+                        placeholder="gemini-flash-lite-latest"
+                      />
+                    </div>
+                    <div class="field" style="flex: 1 1 140px;">
+                      <label>${escapeHtml(t("ui.prefs.fallback_thinking_label", {}, "Fallback Thinking Level"))}</label>
+                      <select onchange="updateFeatureField('${feat}', 'fallback_thinking_level', this.value)">
+                        <option value="default" ${(fc.fallback_thinking_level || "default") === "default" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_default", {}, "Default"))}</option>
+                        <option value="off" ${fc.fallback_thinking_level === "off" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_off", {}, "Off"))}</option>
+                        <option value="low" ${fc.fallback_thinking_level === "low" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_low", {}, "Low"))}</option>
+                        <option value="medium" ${fc.fallback_thinking_level === "medium" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_medium", {}, "Medium"))}</option>
+                        <option value="high" ${fc.fallback_thinking_level === "high" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_high", {}, "High"))}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <button type="button" class="ghost sm remove-fallback-btn" onclick="removeFeatureFallback('${feat}')" title="${escapeHtml(t("ui.prefs.remove_fallback_btn", {}, "Remove Fallback"))}">✕</button>
+                    </div>
+                  </div>
                 </div>
               ` : ""}
+
               ${renderFeatureSpecificHtml(feat, fc)}
               <div class="row" style="margin-top: 12px; justify-content: space-between;">
                 <span id="featScanStatus-${escapeHtml(feat)}" class="muted" style="font-size: 12px;"></span>
@@ -2380,6 +2456,45 @@
       `).join("");
     }
 
+    function toggleCompanyInfo(companyId) {
+      const el = document.getElementById(`companyInfo-${companyId}`);
+      if (el) el.classList.toggle("hidden");
+    }
+
+    function companyRowHtml(c, actionBtnHtml) {
+      const hasInfo = Boolean((c.notes && c.notes.trim()) || (c.company_profile_json && Object.keys(c.company_profile_json).length));
+      const infoText = c.notes && c.notes.trim() ? escapeHtml(c.notes.trim()) : "";
+      const profileHtml = renderCompanyProfileSummary(c.company_profile_json);
+      return `
+        <div class="list-row" style="flex-direction: column; align-items: stretch; gap: 6px;">
+          <div class="row" style="justify-content: space-between; align-items: center;">
+            <div class="row" style="gap: 6px; min-width: 0; flex: 1 1 140px;">
+              <strong>${escapeHtml(c.name)}</strong>
+              ${hasInfo ? `
+                <button
+                  type="button"
+                  class="ghost sm company-info-btn"
+                  onclick="toggleCompanyInfo(${c.id})"
+                  title="${escapeHtml(t("ui.companies.info_btn_title", {}, "Why added"))}"
+                  aria-label="${escapeHtml(t("ui.companies.info_btn_title", {}, "Why added"))}"
+                  style="padding: 2px 6px; border: none; font-size: 13px;"
+                >ⓘ</button>
+              ` : ""}
+            </div>
+            <div class="row" style="gap: 6px;">
+              ${actionBtnHtml}
+            </div>
+          </div>
+          ${hasInfo ? `
+            <div id="companyInfo-${c.id}" class="company-info-note muted hidden" style="font-size: 12px; border-top: 1px solid var(--border); padding-top: 6px;">
+              ${infoText ? `<div>${infoText}</div>` : ""}
+              ${profileHtml}
+            </div>
+          ` : ""}
+        </div>
+      `;
+    }
+
     function renderCompaniesLists() {
       const wlEl = document.getElementById("whitelistItems");
       const blEl = document.getElementById("blacklistItems");
@@ -2388,35 +2503,17 @@
       const blacklisted = currentCompanies.filter(c => c.is_blacklisted);
 
       wlEl.innerHTML = whitelisted.length
-        ? whitelisted.map(c => `
-            <div class="list-row">
-              <div style="flex: 1 1 180px; min-width: 0;">
-                <strong>${escapeHtml(c.name)}</strong>
-                ${c.notes ? `<div class="muted" style="font-size: 12px;">${escapeHtml(c.notes)}</div>` : ""}
-                ${renderCompanyProfileSummary(c.company_profile_json)}
-              </div>
-              <div class="row">
-                <button class="ghost sm" onclick="patchCompany(${c.id}, {is_blacklisted: true, is_whitelisted: false})">${escapeHtml(t("ui.settings.toggle_blacklist_btn", {}, "Move to Blacklist"))}</button>
-                <button class="danger sm" onclick="patchCompany(${c.id}, {is_whitelisted: false})">✕</button>
-              </div>
-            </div>
-          `).join("")
+        ? whitelisted.map(c => companyRowHtml(c, `
+            <button class="ghost sm" onclick="patchCompany(${c.id}, {is_blacklisted: true, is_whitelisted: false})">${escapeHtml(t("ui.settings.toggle_blacklist_btn", {}, "Move to Blacklist"))}</button>
+            <button class="danger sm" onclick="patchCompany(${c.id}, {is_whitelisted: false})">✕</button>
+          `)).join("")
         : `<p class="muted" style="margin:0;">-</p>`;
 
       blEl.innerHTML = blacklisted.length
-        ? blacklisted.map(c => `
-            <div class="list-row">
-              <div style="flex: 1 1 180px; min-width: 0;">
-                <strong>${escapeHtml(c.name)}</strong>
-                ${c.notes ? `<div class="muted" style="font-size: 12px;">${escapeHtml(c.notes)}</div>` : ""}
-                ${renderCompanyProfileSummary(c.company_profile_json)}
-              </div>
-              <div class="row">
-                <button class="ghost sm" onclick="patchCompany(${c.id}, {is_whitelisted: true, is_blacklisted: false})">${escapeHtml(t("ui.settings.toggle_whitelist_btn", {}, "Move to Whitelist"))}</button>
-                <button class="secondary sm" onclick="patchCompany(${c.id}, {is_blacklisted: false})">✕</button>
-              </div>
-            </div>
-          `).join("")
+        ? blacklisted.map(c => companyRowHtml(c, `
+            <button class="ghost sm" onclick="patchCompany(${c.id}, {is_whitelisted: true, is_blacklisted: false})">${escapeHtml(t("ui.settings.toggle_whitelist_btn", {}, "Move to Whitelist"))}</button>
+            <button class="secondary sm" onclick="patchCompany(${c.id}, {is_blacklisted: false})">✕</button>
+          `)).join("")
         : `<p class="muted" style="margin:0;">-</p>`;
     }
 
@@ -2721,6 +2818,7 @@
     }
 
     applyTheme(localStorage.getItem("jobflow_theme") || "dark");
+    restoreSavedNavigation();
     refreshAll();
     setInterval(loadNotifications, 15000);
   </script>

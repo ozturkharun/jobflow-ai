@@ -67,6 +67,7 @@ class AIFeatureConfig(BaseModel):
     model: str = ""
     fallback_model: str = ""
     thinking_level: str = "default"
+    fallback_thinking_level: str = "default"
     web_search: bool = False
     settings: dict[str, Any] = Field(default_factory=dict)
 
@@ -234,11 +235,18 @@ def save_ai_runtime_settings(
                 f"Unsupported thinking_level {thinking!r} for {feat_key!r}. "
                 f"Expected one of {THINKING_LEVELS}."
             )
+        fallback_thinking = (feat.fallback_thinking_level or "default").strip().lower()
+        if fallback_thinking not in THINKING_LEVELS:
+            raise ValueError(
+                f"Unsupported fallback_thinking_level {fallback_thinking!r} for {feat_key!r}. "
+                f"Expected one of {THINKING_LEVELS}."
+            )
         normalized_features[feat_key] = AIFeatureConfig(
             api_id=feat.api_id.strip(),
             model=feat.model.strip(),
             fallback_model=feat.fallback_model.strip(),
             thinking_level=thinking,
+            fallback_thinking_level=fallback_thinking,
             web_search=bool(feat.web_search),
             settings=dict(feat.settings or {}),
         )

@@ -201,12 +201,12 @@
       "models_found_status": "{count} models found",
       "company_title": "Company Rules & AI Filtering",
       "filter_mode_label": "Filter Mode",
-      "mode_blacklist_only": "All Except Blacklist",
+      "mode_blacklist_only": "Exclude Blacklist",
       "mode_whitelist_only": "Whitelist Only",
-      "mode_auto_qualify": "AI Auto-Qualify",
+      "mode_auto_qualify": "Auto-Filter with AI Criteria",
       "whitelist_prompt_label": "Whitelist AI Criteria",
       "blacklist_prompt_label": "Blacklist AI Criteria",
-      "auto_add_label": "Automatically add AI-qualified companies",
+      "auto_add_label": "Save AI decisions to lists automatically",
       "save_policy_btn": "Save Rules",
       "whitelist_title": "Whitelist",
       "blacklist_title": "Blacklist",
@@ -242,7 +242,10 @@
       "feature_cv_tailor_desc": "Tailors your resume template for each job while preserving layout and page count.",
       "feature_form_filler_title": "5. Easy Apply Form Filling",
       "feature_form_filler_desc": "Maps profile data and Q&A memory to application forms and answers open questions.",
-      "api_select_label": "API Connection",
+      "api_select_label": "API Selection",
+      "add_fallback_btn": "+ Add Fallback Model",
+      "remove_fallback_btn": "Remove Fallback",
+      "fallback_thinking_label": "Fallback Thinking Level",
       "thinking_label": "Thinking Level",
       "thinking_default": "Default",
       "thinking_off": "Off",
@@ -258,6 +261,9 @@
       "strict_factual_label": "Strict Factual Mode (No fabricated skills/experience)",
       "use_qa_memory_label": "Use Learned Q&A Memory",
       "cv_parser_note": "Uses the selected API and model to parse uploaded resumes into CanonicalResume."
+    },
+    "companies": {
+      "info_btn_title": "Why added"
     },
     "toast": {
       "saved": "Saved.",

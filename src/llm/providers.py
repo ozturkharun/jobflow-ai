@@ -58,6 +58,7 @@ class GeminiProvider(_BaseHTTPProvider):
         timeout: float | None = None,
         retry_delay_seconds: float = 1.0,
         thinking_level: str = "default",
+        fallback_thinking_level: str = "default",
         web_search: bool = False,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
@@ -68,6 +69,9 @@ class GeminiProvider(_BaseHTTPProvider):
         self.timeout_seconds = resolved_timeout
         self.retry_delay_seconds = retry_delay_seconds
         self.thinking_level = (thinking_level or "default").strip().lower()
+        self.fallback_thinking_level = (
+            (fallback_thinking_level or "default").strip().lower()
+        )
         self.web_search = bool(web_search)
         self.base_url = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
 
@@ -118,11 +122,22 @@ class GeminiProvider(_BaseHTTPProvider):
                     and self.fallback_model
                     and self.fallback_model != self.model
                 ):
+                    fallback_gen_cfg = dict(generation_config)
+                    if self.fallback_thinking_level in self.THINKING_BUDGETS:
+                        fallback_gen_cfg["thinkingConfig"] = {
+                            "thinkingBudget": self.THINKING_BUDGETS[
+                                self.fallback_thinking_level
+                            ]
+                        }
+                    else:
+                        fallback_gen_cfg.pop("thinkingConfig", None)
+                    fallback_payload = dict(payload)
+                    fallback_payload["generationConfig"] = fallback_gen_cfg
                     fallback_url = (
                         f"{self.base_url}/models/{self.fallback_model}:generateContent"
                     )
                     response = await client.post(
-                        fallback_url, json=payload, headers=headers
+                        fallback_url, json=fallback_payload, headers=headers
                     )
         except httpx.HTTPError as exc:
             raise LLMError(f"Gemini request failed: {exc}") from exc
