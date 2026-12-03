@@ -695,13 +695,13 @@
         <div class="card-header">
           <div>
             <h3 class="card-title">CV Yükleme ve Profil Onayı</h3>
-            <p class="muted" style="margin: 2px 0 0;">Desteklenen formatlar: .pdf, .docx, .txt, .md</p>
+            <p class="muted" style="margin: 2px 0 0;">Desteklenen formatlar: PDF, Word (.doc, .docx) veya TXT (.txt, .md)</p>
           </div>
           <span id="cvConfirmedBadge" class="badge badge-amber">Onay Bekliyor</span>
         </div>
         <div class="row">
           <div class="field" style="flex: 2 1 240px;">
-            <input id="cvFile" type="file" accept=".pdf,.docx,.txt,.md" />
+            <input id="cvFile" type="file" accept=".pdf,.doc,.docx,.txt,.md" />
           </div>
           <button id="uploadCvBtn" onclick="uploadCV()">Yükle ve Dönüştür</button>
           <button id="confirmCvBtn" class="success" onclick="confirmCV()">Profili Onayla</button>
@@ -746,7 +746,7 @@
 
       <div class="card">
         <div class="card-header">
-          <h3 class="card-title">Oluşturulan CV Sürümleri (PDF)</h3>
+          <h3 class="card-title">Kayıtlı CV Sürümleri</h3>
           <button class="secondary sm" onclick="loadCVVersions()">Yenile</button>
         </div>
         <div id="cvVersionsList"></div>
@@ -1544,7 +1544,9 @@
       const data = await res.json();
       const versions = data.versions || [];
       cvVersionsByJob = {};
+      window.cvVersionsMap = {};
       versions.forEach(v => {
+        window.cvVersionsMap[v.id] = v;
         if (v.job_id && !cvVersionsByJob[v.job_id]) {
           cvVersionsByJob[v.job_id] = v;
         }
@@ -1555,27 +1557,132 @@
         return;
       }
       box.innerHTML = versions.map(v => `
-        <div class="list-row">
-          <div>
-            <strong>${escapeHtml(v.name)}</strong>
-            <span class="badge ${v.is_tailored ? "badge-blue" : "badge-green"}" style="margin-left: 6px;">
-              ${v.is_tailored ? `İlana Özel (#${v.job_id})` : "Ana CV"}
-            </span>
-            <div class="muted" style="font-size: 12px;">${formatDate(v.created_at)}</div>
+        <div class="list-row" id="cvRow-${v.id}">
+          <div style="flex: 1 1 220px; min-width: 0;">
+            <div class="row" style="gap: 6px; align-items: center;">
+              <span id="cvTitleWrap-${v.id}" class="row" style="gap: 6px; align-items: center;">
+                <strong id="cvNameText-${v.id}">${escapeHtml(v.name)}</strong>
+                <button
+                  type="button"
+                  class="ghost sm"
+                  onclick="startRenameCV(${v.id})"
+                  title="Yeniden Adlandır"
+                  aria-label="Yeniden Adlandır"
+                  style="padding: 2px 6px; border: none; font-size: 13px;"
+                >✏️</button>
+              </span>
+              <span class="badge ${v.is_tailored ? "badge-blue" : "badge-green"}">
+                ${v.is_tailored ? `Uyarlanmış${v.job_id ? ` (#${v.job_id})` : ""}` : "Baz CV"}
+              </span>
+              ${v.page_count ? `<span class="badge">${Number(v.page_count)} sayfa</span>` : ""}
+            </div>
+            <div class="muted" style="font-size: 12px; margin-top: 2px;">${formatDate(v.created_at)}</div>
           </div>
-          <button class="secondary sm" onclick="downloadCVVersion(${v.id}, '${escapeHtml(v.name)}')">PDF İndir</button>
+          <button class="secondary sm" onclick="downloadCVVersion(${v.id})">İndir</button>
         </div>
       `).join("");
     }
 
+    function startRenameCV(versionId) {
+      const v = (window.cvVersionsMap || {})[versionId];
+      const currentName = v ? v.name : "";
+      const wrap = document.getElementById(`cvTitleWrap-${versionId}`);
+      if (!wrap) return;
+      wrap.innerHTML = `
+        <input
+          id="cvRenameInput-${versionId}"
+          type="text"
+          value="${escapeHtml(currentName)}"
+          style="padding: 4px 8px; font-size: 13px; width: 200px; max-width: 100%;"
+          onkeydown="handleRenameKey(event, ${versionId})"
+          onblur="commitRenameCV(${versionId})"
+        />
+        <button
+          type="button"
+          class="success sm"
+          onmousedown="event.preventDefault(); commitRenameCV(${versionId})"
+          title="Kaydet"
+          aria-label="Kaydet"
+          style="padding: 4px 8px;"
+        >✓</button>
+        <button
+          type="button"
+          class="ghost sm"
+          onmousedown="event.preventDefault(); cancelRenameCV(${versionId})"
+          title="İptal"
+          aria-label="İptal"
+          style="padding: 4px 8px;"
+        >✕</button>
+      `;
+      const inp = document.getElementById(`cvRenameInput-${versionId}`);
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    }
+
+    function handleRenameKey(event, versionId) {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        commitRenameCV(versionId);
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        cancelRenameCV(versionId);
+      }
+    }
+
+    function cancelRenameCV(versionId) {
+      const v = (window.cvVersionsMap || {})[versionId];
+      const originalName = v ? v.name : "";
+      const wrap = document.getElementById(`cvTitleWrap-${versionId}`);
+      if (!wrap) return;
+      wrap.innerHTML = `
+        <strong id="cvNameText-${versionId}">${escapeHtml(originalName)}</strong>
+        <button
+          type="button"
+          class="ghost sm"
+          onclick="startRenameCV(${versionId})"
+          title="Yeniden Adlandır"
+          aria-label="Yeniden Adlandır"
+          style="padding: 2px 6px; border: none; font-size: 13px;"
+        >✏️</button>
+      `;
+    }
+
+    async function commitRenameCV(versionId) {
+      const inp = document.getElementById(`cvRenameInput-${versionId}`);
+      if (!inp) return;
+      const v = (window.cvVersionsMap || {})[versionId];
+      const originalName = v ? v.name : "";
+      const newName = inp.value.trim();
+      if (!newName || newName === originalName) {
+        cancelRenameCV(versionId);
+        return;
+      }
+      inp.disabled = true;
+      const res = await api(`/api/cv/versions/${versionId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newName })
+      });
+      if (res.ok) {
+        showToast("CV adı güncellendi.", "success");
+        await loadCVVersions();
+      } else {
+        cancelRenameCV(versionId);
+      }
+    }
+
     async function downloadCVVersion(versionId, name) {
+      const v = (window.cvVersionsMap || {})[versionId];
+      const fileName = name || (v ? v.name : "resume");
       const res = await api(`/api/cv/download/${versionId}`);
       if (!res.ok) return;
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${name || "resume"}.pdf`;
+      a.download = `${fileName}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();

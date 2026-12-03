@@ -86,6 +86,8 @@ class ResumeVersion(TimestampMixin, Base):
     is_tailored: Mapped[bool] = mapped_column(Boolean, default=False)
     content_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     pdf_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    source_file_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     candidate_profile: Mapped[CandidateProfile | None] = relationship(
         back_populates="resume_versions"

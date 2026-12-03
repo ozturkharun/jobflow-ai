@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from io import BytesIO
 import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from pydantic import BaseModel, Field
 from reportlab.lib.pagesizes import A4
@@ -14,7 +16,14 @@ from sqlalchemy.orm import Session
 
 from src.db.models import CandidateProfile, Job, ResumeVersion
 from src.llm.base import LLMProvider
+from src.resume.naming import suggest_resume_name
+from src.resume.parser import convert_doc_to_docx
 from src.resume.schemas import CanonicalResume, ExperienceEntry
+from src.resume.template_tailor import (
+    convert_pdf_to_docx_bytes,
+    get_pdf_page_count,
+    tailor_docx_template_with_page_guard,
+)
 from src.storage.base import StorageBackend
 
 _TAILOR_SYSTEM_PROMPT = (
@@ -100,6 +109,30 @@ def render_resume_pdf(
     return buf.getvalue()
 
 
+def _load_source_bytes(
+    source_path: str | None, storage: StorageBackend
+) -> bytes | None:
+    """Read template bytes from StorageBackend or local filesystem if available."""
+    if not source_path:
+        return None
+    if hasattr(storage, "base_dir"):
+        try:
+            rel = Path(source_path).resolve().relative_to(storage.base_dir).as_posix()
+            if storage.exists(rel):
+                return storage.read_bytes(rel)
+        except ValueError:
+            pass
+    try:
+        if storage.exists(source_path):
+            return storage.read_bytes(source_path)
+    except (ValueError, FileNotFoundError):
+        pass
+    p = Path(source_path)
+    if p.is_file():
+        return p.read_bytes()
+    return None
+
+
 async def tailor_resume_for_job(
     session: Session,
     llm: LLMProvider,
@@ -109,7 +142,7 @@ async def tailor_resume_for_job(
     *,
     commit: bool = True,
 ) -> ResumeVersion:
-    """Tailor confirmed CanonicalResume for a specific job, save PDF, and create ResumeVersion."""
+    """Tailor confirmed CanonicalResume for a specific job, preserving template design when available."""
     profile = session.scalars(
         select(CandidateProfile)
         .where(CandidateProfile.user_id == user_id)
@@ -123,33 +156,117 @@ async def tailor_resume_for_job(
         raise ValueError(f"Job {job_id} not found for user_id={user_id!r}.")
 
     canonical = CanonicalResume.model_validate(profile.parsed_resume_json or {})
-    prompt = (
-        f"Candidate CanonicalResume:\n{canonical.model_dump_json()}\n\n"
-        f"Target Job:\nTitle: {job.title}\nCompany: {job.company_name}\n"
-        f"Description:\n{(job.description or '')[:5000]}"
+    existing_names = list(
+        session.scalars(
+            select(ResumeVersion.name).where(ResumeVersion.user_id == user_id)
+        ).all()
     )
-    tailored = await llm.generate_json(
-        prompt,
-        TailoredResumeContent,
-        system=_TAILOR_SYSTEM_PROMPT,
-        temperature=0.1,
+    version_name = suggest_resume_name(
+        canonical,
+        profile.raw_cv_path,
+        existing_names,
+        job_company=job.company_name,
     )
 
-    pdf_bytes = render_resume_pdf(canonical, tailored)
-    storage_key = f"resumes/{user_id}/job_{job_id}_tailored.pdf"
-    saved_path = storage.save_bytes(storage_key, pdf_bytes)
+    base_rv = session.scalars(
+        select(ResumeVersion)
+        .where(
+            ResumeVersion.user_id == user_id,
+            ResumeVersion.is_tailored.is_(False),
+        )
+        .order_by(ResumeVersion.id.desc())
+    ).first()
+    source_path = (
+        (base_rv.source_file_path or base_rv.pdf_path) if base_rv else None
+    ) or profile.raw_cv_path
+    target_pages = base_rv.page_count if base_rv else None
+
+    template_bytes = _load_source_bytes(source_path, storage)
+    docx_bytes: bytes | None = None
+    if template_bytes and source_path:
+        ext = Path(source_path).suffix.lower()
+        if ext == ".docx":
+            docx_bytes = template_bytes
+        elif ext == ".doc":
+            with TemporaryDirectory() as tmp_dir:
+                tmp_doc = Path(tmp_dir) / "source.doc"
+                tmp_doc.write_bytes(template_bytes)
+                try:
+                    converted_path = convert_doc_to_docx(tmp_doc, Path(tmp_dir))
+                    docx_bytes = converted_path.read_bytes()
+                except ValueError:
+                    docx_bytes = None
+        elif ext == ".pdf":
+            if target_pages is None:
+                try:
+                    target_pages = get_pdf_page_count(template_bytes)
+                except Exception:
+                    pass
+            docx_bytes = convert_pdf_to_docx_bytes(template_bytes)
 
     content_payload = canonical.model_dump()
-    content_payload["tailored"] = tailored.model_dump()
+    artifact_path: str
+    saved_source_path: str | None = source_path
+    actual_pages: int | None = None
+
+    if docx_bytes is not None:
+        (
+            tailored_docx,
+            pdf_bytes,
+            actual_pages,
+            slot_updates,
+        ) = await tailor_docx_template_with_page_guard(
+            docx_bytes,
+            job.title,
+            job.company_name,
+            job.description or "",
+            llm,
+            target_pages=target_pages,
+        )
+        saved_docx_path = storage.save_bytes(
+            f"resumes/{user_id}/job_{job_id}_tailored.docx", tailored_docx
+        )
+        saved_source_path = saved_docx_path
+        if pdf_bytes is not None:
+            artifact_path = storage.save_bytes(
+                f"resumes/{user_id}/job_{job_id}_tailored.pdf", pdf_bytes
+            )
+        else:
+            artifact_path = saved_docx_path
+            actual_pages = target_pages
+        content_payload["tailored_slots"] = slot_updates
+    else:
+        prompt = (
+            f"Candidate CanonicalResume:\n{canonical.model_dump_json()}\n\n"
+            f"Target Job:\nTitle: {job.title}\nCompany: {job.company_name}\n"
+            f"Description:\n{(job.description or '')[:5000]}"
+        )
+        tailored = await llm.generate_json(
+            prompt,
+            TailoredResumeContent,
+            system=_TAILOR_SYSTEM_PROMPT,
+            temperature=0.1,
+        )
+        pdf_bytes = render_resume_pdf(canonical, tailored)
+        artifact_path = storage.save_bytes(
+            f"resumes/{user_id}/job_{job_id}_tailored.pdf", pdf_bytes
+        )
+        try:
+            actual_pages = get_pdf_page_count(pdf_bytes)
+        except Exception:
+            actual_pages = None
+        content_payload["tailored"] = tailored.model_dump()
 
     resume_version = ResumeVersion(
         user_id=user_id,
         candidate_profile_id=profile.id,
         job_id=job.id,
-        name=f"tailored_job_{job.id}",
+        name=version_name,
         is_tailored=True,
         content_json=content_payload,
-        pdf_path=saved_path,
+        pdf_path=artifact_path,
+        source_file_path=saved_source_path,
+        page_count=actual_pages,
     )
     session.add(resume_version)
     session.flush()

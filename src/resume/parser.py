@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
 
 from docx import Document
@@ -10,7 +13,7 @@ from pypdf import PdfReader
 from src.llm.base import LLMProvider
 from src.resume.schemas import CanonicalResume
 
-SUPPORTED_RESUME_EXTENSIONS = {".pdf", ".docx", ".txt", ".md"}
+SUPPORTED_RESUME_EXTENSIONS = {".pdf", ".docx", ".doc", ".txt", ".md"}
 
 _PARSE_SYSTEM_PROMPT = (
     "You are a precise resume/CV parser. Extract structured information from the "
@@ -20,8 +23,67 @@ _PARSE_SYSTEM_PROMPT = (
 )
 
 
+def _find_soffice() -> str | None:
+    return shutil.which("soffice") or shutil.which("libreoffice")
+
+
+def convert_doc_to_docx(
+    path: str | Path, output_dir: str | Path | None = None
+) -> Path:
+    """Convert a legacy .doc file to .docx using headless LibreOffice."""
+    src_path = Path(path).resolve()
+    if not src_path.exists():
+        raise FileNotFoundError(f"Resume file not found: {src_path}")
+
+    soffice = _find_soffice()
+    if not soffice:
+        raise ValueError(
+            "LibreOffice (soffice) is not installed; .doc conversion requires LibreOffice. "
+            "(.doc dosyalarını dönüştürmek için sistemde LibreOffice kurulu olmalıdır.)"
+        )
+
+    target_dir = Path(output_dir).resolve() if output_dir else src_path.parent
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    proc = subprocess.run(
+        [
+            soffice,
+            "--headless",
+            "--convert-to",
+            "docx",
+            "--outdir",
+            str(target_dir),
+            str(src_path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    out_path = target_dir / f"{src_path.stem}.docx"
+    if proc.returncode != 0 or not out_path.exists():
+        detail = (proc.stderr or proc.stdout or "").strip()
+        raise ValueError(
+            f"Failed to convert .doc to .docx via LibreOffice: {detail or 'unknown error'}"
+        )
+    return out_path
+
+
+def _extract_docx_text(docx_path: Path) -> str:
+    doc = Document(str(docx_path))
+    parts: list[str] = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
+    for table in doc.tables:
+        for row in table.rows:
+            row_text = " | ".join(
+                cell.text.strip() for cell in row.cells if cell.text.strip()
+            )
+            if row_text:
+                parts.append(row_text)
+    return "\n".join(parts)
+
+
 def extract_resume_text(path: str | Path) -> str:
-    """Extract plain text from a .pdf, .docx, .txt, or .md resume file."""
+    """Extract plain text from a .pdf, .docx, .doc, .txt, or .md resume file."""
     file_path = Path(path)
     if not file_path.exists():
         raise FileNotFoundError(f"Resume file not found: {file_path}")
@@ -39,17 +101,12 @@ def extract_resume_text(path: str | Path) -> str:
         reader = PdfReader(str(file_path))
         pages = [(page.extract_text() or "").strip() for page in reader.pages]
         text = "\n\n".join(p for p in pages if p)
+    elif ext == ".doc":
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            converted = convert_doc_to_docx(file_path, output_dir=tmp_dir)
+            text = _extract_docx_text(converted)
     else:
-        doc = Document(str(file_path))
-        parts: list[str] = [p.text.strip() for p in doc.paragraphs if p.text.strip()]
-        for table in doc.tables:
-            for row in table.rows:
-                row_text = " | ".join(
-                    cell.text.strip() for cell in row.cells if cell.text.strip()
-                )
-                if row_text:
-                    parts.append(row_text)
-        text = "\n".join(parts)
+        text = _extract_docx_text(file_path)
 
     if not text.strip():
         raise ValueError(f"Extracted resume text is empty for: {file_path}")

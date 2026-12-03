@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.db.models import CandidateProfile, ResumeVersion
+from src.resume.naming import suggest_resume_name
 from src.resume.schemas import CanonicalResume
+from src.resume.template_tailor import get_pdf_page_count
 
 
 def upsert_candidate_profile(
@@ -62,8 +65,10 @@ def confirm_candidate_profile(
     *,
     user_id: str = "default_user",
     overrides: dict[str, Any] | None = None,
-    resume_name: str = "base",
+    resume_name: str | None = None,
     pdf_path: str | None = None,
+    source_file_path: str | None = None,
+    page_count: int | None = None,
     commit: bool = True,
 ) -> tuple[CandidateProfile, ResumeVersion]:
     """Confirm the candidate profile and create an initial base ResumeVersion."""
@@ -88,13 +93,33 @@ def confirm_candidate_profile(
     profile.parsed_resume_json = canonical.model_dump()
     profile.is_confirmed = True
 
+    existing_names = list(
+        session.scalars(
+            select(ResumeVersion.name).where(ResumeVersion.user_id == user_id)
+        ).all()
+    )
+    resolved_name = resume_name or suggest_resume_name(
+        canonical, profile.raw_cv_path, existing_names
+    )
+    resolved_source = source_file_path or profile.raw_cv_path
+    resolved_pages = page_count
+    if resolved_pages is None and resolved_source:
+        src_p = Path(resolved_source)
+        if src_p.is_file() and src_p.suffix.lower() == ".pdf":
+            try:
+                resolved_pages = get_pdf_page_count(src_p.read_bytes())
+            except Exception:
+                pass
+
     resume_version = ResumeVersion(
         user_id=user_id,
         candidate_profile_id=profile.id,
-        name=resume_name,
+        name=resolved_name,
         is_tailored=False,
         content_json=profile.parsed_resume_json,
         pdf_path=pdf_path or profile.raw_cv_path,
+        source_file_path=resolved_source,
+        page_count=resolved_pages,
     )
     session.add(resume_version)
     session.flush()

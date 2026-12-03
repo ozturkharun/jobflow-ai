@@ -25,6 +25,9 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+pdf-template = [
+    "pdf2docx>=0.5.8",
+]
 postgres = [
     "psycopg[binary]>=3.1",
 ]

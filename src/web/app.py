@@ -8,7 +8,9 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 import threading
+import time
 from typing import Any, Generator, Literal
+from urllib.parse import quote
 import uuid
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile, status
@@ -132,6 +134,10 @@ class LoginRequest(BaseModel):
 
 class ConfirmCVRequest(BaseModel):
     overrides: dict[str, Any] | None = None
+
+
+class RenameCVVersionRequest(BaseModel):
+    name: str = Field(..., min_length=1)
 
 
 class AnswerFieldsRequest(BaseModel):
@@ -554,9 +560,19 @@ def create_app() -> FastAPI:
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
         llm: LLMProvider = Depends(get_llm_dep),
+        storage: StorageBackend = Depends(get_storage_dep),
     ) -> dict[str, Any]:
-        suffix = Path(file.filename or "resume.txt").suffix or ".txt"
+        orig_name = Path(file.filename or "resume.txt").name
+        suffix = Path(orig_name).suffix.lower() or ".txt"
+        if suffix not in {".pdf", ".doc", ".docx", ".txt", ".md"}:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Desteklenmeyen CV formatı: {suffix}. Desteklenen: .pdf, .doc, .docx, .txt, .md",
+            )
         raw_bytes = await file.read()
+        saved_upload_path = storage.save_bytes(
+            f"uploads/{user_id}/{int(time.time())}_{orig_name}", raw_bytes
+        )
         with NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
             tmp.write(raw_bytes)
             tmp_path = Path(tmp.name)
@@ -575,7 +591,7 @@ def create_app() -> FastAPI:
         profile = upsert_candidate_profile(
             session,
             canonical,
-            raw_cv_path=file.filename or "uploaded_cv",
+            raw_cv_path=saved_upload_path,
             user_id=user_id,
             is_confirmed=False,
         )
@@ -649,10 +665,38 @@ def create_app() -> FastAPI:
                     "is_tailored": rv.is_tailored,
                     "job_id": rv.job_id,
                     "pdf_path": rv.pdf_path,
+                    "source_file_path": rv.source_file_path,
+                    "page_count": rv.page_count,
                     "created_at": rv.created_at.isoformat() if rv.created_at else None,
                 }
                 for rv in rows
             ]
+        }
+
+    @app.patch("/api/cv/versions/{version_id}")
+    async def rename_cv_version(
+        version_id: int,
+        payload: RenameCVVersionRequest,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        clean_name = payload.name.strip()
+        if not clean_name:
+            raise HTTPException(status_code=422, detail="CV adı boş olamaz.")
+        rv = session.get(ResumeVersion, version_id)
+        if rv is None or rv.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Resume version not found.")
+        rv.name = clean_name
+        session.commit()
+        return {
+            "id": rv.id,
+            "name": rv.name,
+            "is_tailored": rv.is_tailored,
+            "job_id": rv.job_id,
+            "pdf_path": rv.pdf_path,
+            "source_file_path": rv.source_file_path,
+            "page_count": rv.page_count,
+            "created_at": rv.created_at.isoformat() if rv.created_at else None,
         }
 
     @app.get("/api/cv/download/{version_id}")
@@ -665,42 +709,61 @@ def create_app() -> FastAPI:
         rv = session.get(ResumeVersion, version_id)
         if rv is None or rv.user_id != user_id:
             raise HTTPException(status_code=404, detail="Resume version not found.")
-        if not rv.pdf_path:
-            raise HTTPException(status_code=404, detail="No PDF file associated with this version.")
+        artifact_ref = rv.pdf_path or rv.source_file_path
+        if not artifact_ref:
+            raise HTTPException(status_code=404, detail="No file associated with this version.")
 
-        pdf_bytes: bytes | None = None
-        if rv.job_id is not None:
+        file_bytes: bytes | None = None
+        if rv.job_id is not None and str(artifact_ref).lower().endswith(".pdf"):
             candidate_key = f"resumes/{user_id}/job_{rv.job_id}_tailored.pdf"
             if storage.exists(candidate_key):
-                pdf_bytes = storage.read_bytes(candidate_key)
+                file_bytes = storage.read_bytes(candidate_key)
 
-        if pdf_bytes is None and hasattr(storage, "base_dir"):
+        if file_bytes is None and hasattr(storage, "base_dir"):
             try:
-                rel_key = Path(rv.pdf_path).resolve().relative_to(storage.base_dir).as_posix()
+                rel_key = Path(artifact_ref).resolve().relative_to(storage.base_dir).as_posix()
                 if storage.exists(rel_key):
-                    pdf_bytes = storage.read_bytes(rel_key)
+                    file_bytes = storage.read_bytes(rel_key)
             except ValueError:
                 pass
 
-        if pdf_bytes is None:
+        if file_bytes is None:
             try:
-                if storage.exists(rv.pdf_path):
-                    pdf_bytes = storage.read_bytes(rv.pdf_path)
+                if storage.exists(artifact_ref):
+                    file_bytes = storage.read_bytes(artifact_ref)
             except (ValueError, FileNotFoundError):
                 pass
 
-        if pdf_bytes is None:
-            direct_path = Path(rv.pdf_path)
+        if file_bytes is None:
+            direct_path = Path(artifact_ref)
             if direct_path.exists():
-                pdf_bytes = direct_path.read_bytes()
+                file_bytes = direct_path.read_bytes()
 
-        if pdf_bytes is None:
-            raise HTTPException(status_code=404, detail="PDF artifact not found in storage.")
+        if file_bytes is None:
+            raise HTTPException(status_code=404, detail="Artifact not found in storage.")
 
+        ext = Path(artifact_ref).suffix.lower()
+        if ext == ".docx":
+            media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            dl_ext = ".docx"
+        else:
+            media_type = "application/pdf"
+            dl_ext = ".pdf"
+
+        ascii_name = (
+            rv.name.replace("—", "-").encode("ascii", "ignore").decode("ascii").strip()
+            or "resume"
+        )
+        utf8_name = quote(f"{rv.name}{dl_ext}")
         return Response(
-            content=pdf_bytes,
-            media_type="application/pdf",
-            headers={"Content-Disposition": f'attachment; filename="{rv.name}.pdf"'},
+            content=file_bytes,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": (
+                    f'attachment; filename="{ascii_name}{dl_ext}"; '
+                    f"filename*=UTF-8''{utf8_name}"
+                )
+            },
         )
 
     @app.get("/api/jobs")
