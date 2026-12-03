@@ -295,6 +295,16 @@ class ScanOrchestrator:
                 actor="orchestrator",
             )
             spec = await self.engine.inspect_apply_flow(job.url)
+            if spec.already_applied:
+                job.application_source = "already_applied_external"
+                transition_job_status(
+                    self.session,
+                    job,
+                    JobStatus.ALREADY_APPLIED,
+                    reason=spec.notes or "Already applied on LinkedIn",
+                    actor="engine",
+                )
+                continue
             plan = await filler.fill_form(
                 spec,
                 canonical,
@@ -346,6 +356,7 @@ class ScanOrchestrator:
                 app_row.dry_run = apply_res.dry_run
                 app_row.submitted_at = apply_res.submitted_at
                 if apply_res.status in ("submitted", "dry_run"):
+                    job.application_source = "applied_by_app"
                     transition_job_status(
                         self.session,
                         job,

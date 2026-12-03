@@ -661,6 +661,30 @@
         </div>
       </div>
 
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h3 class="card-title">İlan Linki ile Tekil Başvuru / Test</h3>
+            <p class="muted" style="margin: 2px 0 0;">Tek bir LinkedIn ilan bağlantısını yapıştırarak başvuru durumunu veya kolay başvuru formunu test edin.</p>
+          </div>
+        </div>
+        <div class="row">
+          <div class="field" style="flex: 3 1 260px;">
+            <label for="singleJobUrlInput">LinkedIn İlan Bağlantısı</label>
+            <input id="singleJobUrlInput" type="url" placeholder="https://www.linkedin.com/jobs/view/..." />
+          </div>
+          <div style="align-self: flex-end;">
+            <button id="applyUrlBtn" class="secondary" onclick="applySingleJobUrl()">İlanı Test Et / Başvur</button>
+          </div>
+        </div>
+        <div class="row" style="margin-top: 8px;">
+          <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer;">
+            <input id="singleJobDryRun" type="checkbox" checked /> Yalnızca Test Et (Dry-Run — gerçek gönderim yapma)
+          </label>
+        </div>
+        <div id="singleJobUrlResult" class="audit-box hidden" style="margin-top: 10px;"></div>
+      </div>
+
       <div id="jobFilters" class="filter-bar"></div>
       <div id="jobsList"></div>
     </section>
@@ -1009,8 +1033,15 @@
       AWAITING_APPROVAL: { text: "Onay Bekliyor", cls: "badge-amber" },
       APPLYING: { text: "Başvuruluyor", cls: "badge-blue" },
       APPLIED: { text: "Başvuruldu", cls: "badge-green" },
+      ALREADY_APPLIED: { text: "Zaten Başvurulmuş", cls: "badge-blue" },
       SKIPPED_BY_USER: { text: "Atlandı", cls: "badge" },
       FAILED: { text: "Hata", cls: "badge-red" }
+    };
+
+    const APPLICATION_SOURCE_LABELS = {
+      already_applied_external: { text: "Zaten Başvurulmuş", cls: "badge-blue" },
+      applied_by_app: { text: "Programla Başvuruldu", cls: "badge-green" },
+      not_applied: { text: "Başvurulmadı", cls: "badge" }
     };
 
     function escapeHtml(val) {
@@ -1077,13 +1108,21 @@
       const res = await fetch(url, opts);
       if (res.status === 401) {
         document.getElementById("authCard").classList.remove("hidden");
-      } else if (!res.ok) {
+      }
+      if (!res.ok) {
+        let msg = `İstek başarısız (${res.status})`;
         try {
           const err = await res.clone().json();
-          showError(err.detail || `İstek başarısız (${res.status})`);
+          if (err && err.detail) {
+            msg = typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail);
+          }
         } catch (_) {
-          showError(`İstek başarısız (${res.status})`);
+          try {
+            const txt = (await res.clone().text()).trim();
+            if (txt) msg = `İstek başarısız (${res.status}): ${txt.slice(0, 200)}`;
+          } catch (_) {}
         }
+        showError(msg);
       } else if (opts.method && opts.method !== "GET") {
         showError("");
       }
@@ -1168,12 +1207,18 @@
       return `<span class="badge ${info.cls}">${escapeHtml(info.text)}</span>`;
     }
 
+    function applicationSourceBadgeHtml(src) {
+      const info = APPLICATION_SOURCE_LABELS[src || "not_applied"] || APPLICATION_SOURCE_LABELS.not_applied;
+      return `<span class="badge ${info.cls}">${escapeHtml(info.text)}</span>`;
+    }
+
     function renderJobFilters() {
       const counts = {
         ALL: allJobs.length,
         AWAITING_APPROVAL: allJobs.filter(j => j.status === "AWAITING_APPROVAL").length,
         NEEDS_HUMAN_INPUT: allJobs.filter(j => j.status === "NEEDS_HUMAN_INPUT").length,
         APPLIED: allJobs.filter(j => j.status === "APPLIED").length,
+        ALREADY_APPLIED: allJobs.filter(j => j.status === "ALREADY_APPLIED").length,
         SKIPPED_BY_USER: allJobs.filter(j => j.status === "SKIPPED_BY_USER").length
       };
       const defs = [
@@ -1181,6 +1226,7 @@
         ["AWAITING_APPROVAL", "Onay Bekleyenler"],
         ["NEEDS_HUMAN_INPUT", "Ek Bilgi Gerekli"],
         ["APPLIED", "Başvurulanlar"],
+        ["ALREADY_APPLIED", "Zaten Başvurulmuş"],
         ["SKIPPED_BY_USER", "Atlananlar"]
       ];
       document.getElementById("jobFilters").innerHTML = defs.map(([key, label]) => `
@@ -1247,6 +1293,7 @@
                 <div class="row" style="gap: 8px;">
                   <strong style="font-size: 16px;">${escapeHtml(j.title)}</strong>
                   ${statusBadgeHtml(j.status)}
+                  ${applicationSourceBadgeHtml(j.application_source)}
                   ${scoreBadgeHtml(j.score)}
                 </div>
                 <div class="job-meta">
@@ -2026,6 +2073,44 @@
       } finally {
         btn.disabled = false;
         btn.textContent = "Taramayı Başlat";
+      }
+    }
+
+    async function applySingleJobUrl() {
+      const url = document.getElementById("singleJobUrlInput").value.trim();
+      const dryRun = document.getElementById("singleJobDryRun").checked;
+      if (!url) {
+        showToast("Lütfen bir LinkedIn ilan bağlantısı girin.", "error");
+        return;
+      }
+      const btn = document.getElementById("applyUrlBtn");
+      const box = document.getElementById("singleJobUrlResult");
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> Kontrol Ediliyor...`;
+      try {
+        const res = await api("/api/jobs/apply-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, dry_run: dryRun })
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        box.innerHTML = `
+          <div class="row" style="justify-content: space-between;">
+            <div class="row" style="gap: 8px;">
+              ${statusBadgeHtml(data.status)}
+              ${applicationSourceBadgeHtml(data.application_source)}
+              ${data.fields_count ? `<span class="badge">${Number(data.fields_count)} form alanı</span>` : ""}
+            </div>
+          </div>
+          ${data.detail ? `<div style="margin-top: 6px; color: var(--text-soft);">${escapeHtml(data.detail)}</div>` : ""}
+        `;
+        box.classList.remove("hidden");
+        showToast("Tekil ilan kontrolü tamamlandı.", "success");
+        await loadJobs();
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "İlanı Test Et / Başvur";
       }
     }
 

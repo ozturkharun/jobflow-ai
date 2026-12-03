@@ -502,6 +502,23 @@ class LinkedInPlaywrightEngine:
         except Exception:
             return ""
 
+    async def _is_already_applied(self, page: Page) -> bool:
+        """Detect if the currently open LinkedIn job page is already applied."""
+        applied_loc = page.locator(
+            'button:text-is("Başvuruldu"), '
+            'button:text-is("Applied"), '
+            'a:has-text("Başvuru durumunu görüntüle"), '
+            'a:has-text("View application"), '
+            'button:has-text("Başvuru durumunu görüntüle"), '
+            'button:has-text("View application"), '
+            '.artdeco-inline-feedback--success:has-text("Başvuruldu"), '
+            '.artdeco-inline-feedback--success:has-text("Applied")'
+        ).first
+        try:
+            return await applied_loc.count() > 0 and await applied_loc.is_visible()
+        except Exception:
+            return False
+
     async def inspect_apply_flow(self, job_url: str) -> ApplyFlowSpec:
         """Open the Easy Apply modal without submitting and extract form fields."""
         page = await self._get_page()
@@ -524,6 +541,15 @@ class LinkedInPlaywrightEngine:
                 external_job_id=job_id,
                 is_easy_apply=False,
                 notes="Authentication required to inspect Easy Apply flow.",
+            )
+
+        if await self._is_already_applied(page):
+            return ApplyFlowSpec(
+                job_url=job_url,
+                external_job_id=job_id,
+                is_easy_apply=False,
+                already_applied=True,
+                notes="Already applied on LinkedIn.",
             )
 
         easy_apply_btn = page.locator(

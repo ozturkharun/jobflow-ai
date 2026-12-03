@@ -23,6 +23,7 @@ class JobStatus(str, Enum):
     SKIPPED_BY_USER = "SKIPPED_BY_USER"
     APPLYING = "APPLYING"
     APPLIED = "APPLIED"
+    ALREADY_APPLIED = "ALREADY_APPLIED"
     FAILED = "FAILED"
 
 
@@ -34,6 +35,7 @@ ALLOWED_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
             JobStatus.NEEDS_EXTERNAL_APPLY,
             JobStatus.PREPARING_FORM,
             JobStatus.SKIPPED_BY_USER,
+            JobStatus.ALREADY_APPLIED,
             JobStatus.FAILED,
         }
     ),
@@ -59,6 +61,7 @@ ALLOWED_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
             JobStatus.AWAITING_APPROVAL,
             JobStatus.APPLYING,
             JobStatus.SKIPPED_BY_USER,
+            JobStatus.ALREADY_APPLIED,
             JobStatus.FAILED,
         }
     ),
@@ -74,6 +77,7 @@ ALLOWED_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
         {
             JobStatus.APPLYING,
             JobStatus.SKIPPED_BY_USER,
+            JobStatus.ALREADY_APPLIED,
             JobStatus.FAILED,
         }
     ),
@@ -86,6 +90,7 @@ ALLOWED_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
         }
     ),
     JobStatus.APPLIED: frozenset(),
+    JobStatus.ALREADY_APPLIED: frozenset(),
     JobStatus.FAILED: frozenset(
         {
             JobStatus.PREPARING_FORM,

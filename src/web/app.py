@@ -24,7 +24,7 @@ from src.auth.security import create_access_token, hash_password, verify_passwor
 from src.companies.qualifier import CompanyQualifier
 from src.config import get_settings
 from src.core.engine import JobSourceEngine
-from src.core.models import SearchCriteria
+from src.core.models import FormAnswers, SearchCriteria
 from src.db.base import Base, utcnow
 from src.db.models import (
     Application,
@@ -41,7 +41,7 @@ from src.db.models import (
     UserAccount,
 )
 from src.db.session import create_db_engine, get_session_factory
-from src.engines.linkedin_playwright import LinkedInPlaywrightEngine
+from src.engines.linkedin_playwright import LinkedInPlaywrightEngine, extract_job_id
 from src.llm.base import LLMError, LLMProvider
 from src.llm.discovery import list_available_models
 from src.llm.factory import get_llm_provider
@@ -219,6 +219,11 @@ class ScanTriggerRequest(BaseModel):
     remote_only: bool = False
     mode: str = "semi_auto"
     min_score: int = Field(default=60, ge=0, le=100)
+
+
+class ApplyUrlRequest(BaseModel):
+    url: str = Field(..., min_length=5)
+    dry_run: bool = True
 
 
 def create_app() -> FastAPI:
@@ -731,6 +736,7 @@ def create_app() -> FastAPI:
                     "url": job.url,
                     "apply_type": job.apply_type,
                     "status": job.status,
+                    "application_source": job.application_source,
                     "score": latest_eval.score if latest_eval else None,
                     "reasoning": latest_eval.reasoning if latest_eval else "",
                     "form_snapshot": latest_app.form_snapshot if latest_app else None,
@@ -754,27 +760,198 @@ def create_app() -> FastAPI:
             )
 
         settings = get_settings()
-        transition_job_status(
-            session, job, JobStatus.APPLYING, reason="Approved via Web Panel", actor=user_id
-        )
-        app_row = session.scalars(
-            select(Application)
-            .where(Application.job_id == job.id)
-            .order_by(Application.id.desc())
+        try:
+            transition_job_status(
+                session, job, JobStatus.APPLYING, reason="Approved via Web Panel", actor=user_id
+            )
+            app_row = session.scalars(
+                select(Application)
+                .where(Application.job_id == job.id)
+                .order_by(Application.id.desc())
+            ).first()
+            if app_row is not None:
+                app_row.status = "dry_run" if settings.dry_run else "submitted"
+                app_row.dry_run = settings.dry_run
+                app_row.submitted_at = utcnow()
+            job.application_source = "applied_by_app"
+            transition_job_status(
+                session,
+                job,
+                JobStatus.APPLIED,
+                reason="Dry-run approved" if settings.dry_run else "Submitted",
+                actor=user_id,
+                commit=True,
+            )
+            return {
+                "job_id": job.id,
+                "status": job.status,
+                "application_source": job.application_source,
+                "dry_run": settings.dry_run,
+            }
+        except HTTPException:
+            raise
+        except Exception as exc:
+            session.rollback()
+            raise HTTPException(
+                status_code=500, detail=f"İşlem hatası: {exc}"
+            ) from exc
+
+    @app.post("/api/jobs/apply-url")
+    async def apply_single_url(
+        payload: ApplyUrlRequest,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+        engine: JobSourceEngine = Depends(get_engine_dep),
+    ) -> dict[str, Any]:
+        job_id_ext = extract_job_id(payload.url) or f"url_{uuid.uuid4().hex[:8]}"
+        job = session.scalars(
+            select(Job).where(
+                Job.user_id == user_id,
+                Job.source == "linkedin",
+                Job.external_job_id == job_id_ext,
+            )
         ).first()
-        if app_row is not None:
-            app_row.status = "dry_run" if settings.dry_run else "submitted"
-            app_row.dry_run = settings.dry_run
-            app_row.submitted_at = utcnow()
-        transition_job_status(
-            session,
-            job,
-            JobStatus.APPLIED,
-            reason="Dry-run approved" if settings.dry_run else "Submitted",
-            actor=user_id,
-            commit=True,
-        )
-        return {"job_id": job.id, "status": job.status, "dry_run": settings.dry_run}
+        if job is None:
+            job = Job(
+                user_id=user_id,
+                source="linkedin",
+                external_job_id=job_id_ext,
+                title=f"LinkedIn Job {job_id_ext}",
+                url=payload.url,
+                apply_type="easy_apply",
+                status=JobStatus.DISCOVERED.value,
+            )
+            session.add(job)
+            session.flush()
+
+        try:
+            spec = await engine.inspect_apply_flow(payload.url)
+            if spec.already_applied:
+                job.application_source = "already_applied_external"
+                if job.status in (
+                    JobStatus.DISCOVERED.value,
+                    JobStatus.PREPARING_FORM.value,
+                    JobStatus.AWAITING_APPROVAL.value,
+                ):
+                    transition_job_status(
+                        session,
+                        job,
+                        JobStatus.ALREADY_APPLIED,
+                        reason=spec.notes or "Already applied on LinkedIn",
+                        actor=user_id,
+                    )
+                session.commit()
+                return {
+                    "job_id": job.id,
+                    "external_job_id": job_id_ext,
+                    "status": job.status,
+                    "application_source": job.application_source,
+                    "already_applied": True,
+                    "is_easy_apply": False,
+                    "fields_count": 0,
+                    "detail": spec.notes or "Bu ilana LinkedIn üzerinden daha önce başvurulmuş.",
+                }
+
+            if not spec.is_easy_apply:
+                session.commit()
+                return {
+                    "job_id": job.id,
+                    "external_job_id": job_id_ext,
+                    "status": job.status,
+                    "application_source": job.application_source,
+                    "already_applied": False,
+                    "is_easy_apply": False,
+                    "fields_count": 0,
+                    "detail": spec.notes or "Kolay Başvuru butonu bulunamadı.",
+                }
+
+            if job.status == JobStatus.DISCOVERED.value:
+                transition_job_status(
+                    session,
+                    job,
+                    JobStatus.PREPARING_FORM,
+                    reason="Single URL inspection",
+                    actor=user_id,
+                )
+
+            if payload.dry_run:
+                if job.status == JobStatus.PREPARING_FORM.value:
+                    transition_job_status(
+                        session,
+                        job,
+                        JobStatus.AWAITING_APPROVAL,
+                        reason="Dry-run URL inspection complete",
+                        actor=user_id,
+                    )
+                session.commit()
+                return {
+                    "job_id": job.id,
+                    "external_job_id": job_id_ext,
+                    "status": job.status,
+                    "application_source": job.application_source,
+                    "already_applied": False,
+                    "is_easy_apply": True,
+                    "fields_count": len(spec.fields),
+                    "detail": f"Test tamamlandı ({len(spec.fields)} alan, {spec.total_steps} adım).",
+                }
+
+            if job.status in (
+                JobStatus.PREPARING_FORM.value,
+                JobStatus.AWAITING_APPROVAL.value,
+            ):
+                transition_job_status(
+                    session,
+                    job,
+                    JobStatus.APPLYING,
+                    reason="Single URL submit dispatch",
+                    actor=user_id,
+                )
+            apply_res = await engine.submit_easy_apply(
+                payload.url, FormAnswers(job_url=payload.url, answers={}, dry_run=False)
+            )
+            if apply_res.status in ("submitted", "dry_run"):
+                job.application_source = "applied_by_app"
+                if job.status == JobStatus.APPLYING.value:
+                    transition_job_status(
+                        session,
+                        job,
+                        JobStatus.APPLIED,
+                        reason=apply_res.message,
+                        actor=user_id,
+                    )
+            else:
+                if job.status == JobStatus.APPLYING.value:
+                    transition_job_status(
+                        session,
+                        job,
+                        JobStatus.FAILED,
+                        reason=apply_res.message,
+                        actor=user_id,
+                    )
+            session.commit()
+            return {
+                "job_id": job.id,
+                "external_job_id": job_id_ext,
+                "status": job.status,
+                "application_source": job.application_source,
+                "already_applied": False,
+                "is_easy_apply": True,
+                "fields_count": len(spec.fields),
+                "detail": apply_res.message,
+            }
+        except HTTPException:
+            raise
+        except Exception as exc:
+            session.rollback()
+            raise HTTPException(
+                status_code=500, detail=f"İşlem hatası: {exc}"
+            ) from exc
+        finally:
+            if hasattr(engine, "close"):
+                try:
+                    await engine.close()
+                except Exception:
+                    pass
 
     @app.post("/api/jobs/{job_id}/skip")
     async def skip_job(
@@ -1223,6 +1400,13 @@ def create_app() -> FastAPI:
             )
             summary = await orch.run_scan(criteria)
             return summary.model_dump(mode="json")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            session.rollback()
+            raise HTTPException(
+                status_code=500, detail=f"İşlem hatası: {exc}"
+            ) from exc
         finally:
             if hasattr(engine, "close"):
                 try:

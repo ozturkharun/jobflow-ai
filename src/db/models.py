@@ -145,6 +145,9 @@ class Job(TimestampMixin, Base):
     description: Mapped[str] = mapped_column(Text, default="")
     metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     status: Mapped[str] = mapped_column(String(64), default="DISCOVERED", index=True)
+    application_source: Mapped[str] = mapped_column(
+        String(40), default="not_applied", server_default="not_applied"
+    )
 
     company: Mapped[Company | None] = relationship(back_populates="jobs")
     search_profile: Mapped[SearchProfile | None] = relationship(back_populates="jobs")

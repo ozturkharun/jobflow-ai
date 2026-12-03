@@ -75,6 +75,7 @@ class ApplyFlowSpec(BaseModel):
     job_url: str
     external_job_id: str = ""
     is_easy_apply: bool = True
+    already_applied: bool = False
     total_steps: int = Field(default=1, ge=1)
     fields: list[FormField] = Field(default_factory=list)
     requires_resume_upload: bool = False
