@@ -40,6 +40,12 @@ class GeminiProvider(_BaseHTTPProvider):
 
     DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
     TRANSIENT_STATUS_CODES = frozenset({429, 503})
+    THINKING_BUDGETS: dict[str, int] = {
+        "off": 0,
+        "low": 1024,
+        "medium": 4096,
+        "high": 8192,
+    }
 
     def __init__(
         self,
@@ -51,6 +57,8 @@ class GeminiProvider(_BaseHTTPProvider):
         timeout_seconds: float = 45.0,
         timeout: float | None = None,
         retry_delay_seconds: float = 1.0,
+        thinking_level: str = "default",
+        web_search: bool = False,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         resolved_timeout = timeout if timeout is not None else timeout_seconds
@@ -59,6 +67,8 @@ class GeminiProvider(_BaseHTTPProvider):
         self.fallback_model = (fallback_model or "").strip() or None
         self.timeout_seconds = resolved_timeout
         self.retry_delay_seconds = retry_delay_seconds
+        self.thinking_level = (thinking_level or "default").strip().lower()
+        self.web_search = bool(web_search)
         self.base_url = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
 
     async def _post_generate(
@@ -73,8 +83,12 @@ class GeminiProvider(_BaseHTTPProvider):
             raise LLMError("LLM_API_KEY is required for GeminiProvider.")
 
         generation_config: dict[str, Any] = {"temperature": temperature}
-        if json_mode:
+        if json_mode and not self.web_search:
             generation_config["responseMimeType"] = "application/json"
+        if self.thinking_level in self.THINKING_BUDGETS:
+            generation_config["thinkingConfig"] = {
+                "thinkingBudget": self.THINKING_BUDGETS[self.thinking_level]
+            }
 
         payload: dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -82,6 +96,8 @@ class GeminiProvider(_BaseHTTPProvider):
         }
         if system:
             payload["systemInstruction"] = {"parts": [{"text": system}]}
+        if self.web_search:
+            payload["tools"] = [{"google_search": {}}]
 
         headers = {
             "Content-Type": "application/json",
@@ -167,10 +183,14 @@ class OpenAICompatibleProvider(_BaseHTTPProvider):
         model: str = "gpt-4o-mini",
         base_url: str | None = None,
         timeout: float = 60.0,
+        thinking_level: str = "default",
+        web_search: bool = False,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         super().__init__(model=model, timeout=timeout, transport=transport)
         self.api_key = api_key
+        self.thinking_level = (thinking_level or "default").strip().lower()
+        self.web_search = bool(web_search)
         self.base_url = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
 
     async def _post_chat(
@@ -261,10 +281,14 @@ class AnthropicProvider(_BaseHTTPProvider):
         base_url: str | None = None,
         max_tokens: int = 4096,
         timeout: float = 60.0,
+        thinking_level: str = "default",
+        web_search: bool = False,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         super().__init__(model=model, timeout=timeout, transport=transport)
         self.api_key = api_key
+        self.thinking_level = (thinking_level or "default").strip().lower()
+        self.web_search = bool(web_search)
         self.base_url = (base_url or self.DEFAULT_BASE_URL).rstrip("/")
         self.max_tokens = max_tokens
 

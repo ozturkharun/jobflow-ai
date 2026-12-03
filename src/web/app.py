@@ -49,9 +49,16 @@ from src.llm.base import LLMError, LLMProvider
 from src.llm.discovery import list_available_models
 from src.llm.factory import get_llm_provider
 from src.llm.settings_store import (
+    AI_FEATURE_PIPELINE_ORDER,
+    AIFeatureConfig,
+    APIConnectionConfig,
+    DEFAULT_FEATURE_WEB_SEARCH,
     LLMRuntimeSettings,
+    MAX_API_CONNECTIONS,
+    THINKING_LEVELS,
     load_llm_runtime_settings,
     mask_api_key,
+    save_ai_runtime_settings,
     save_llm_runtime_settings,
 )
 from src.orchestrator import ScanOrchestrator
@@ -203,10 +210,137 @@ class LLMSettingsUpdateRequest(BaseModel):
     api_key: str = ""
 
 
+def _resolve_task_llm(request: Request, task: str) -> LLMProvider:
+    """Resolve task-specific LLMProvider while honoring test dependency_overrides."""
+    override_fn = request.app.dependency_overrides.get(get_llm_dep)
+    if override_fn is not None:
+        return override_fn()
+    try:
+        return get_llm_provider(task)
+    except (LLMError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=t("backend.cv.llm_unavailable", get_request_lang(request), error=str(exc)),
+        ) from exc
+
+
 class LLMModelsRequest(BaseModel):
     provider: str = ""
     api_key: str = ""
     base_url: str = ""
+    api_id: str = ""
+
+
+class APIConnectionIn(BaseModel):
+    id: str = ""
+    index: int = Field(default=1, ge=1, le=MAX_API_CONNECTIONS)
+    provider: Literal["gemini", "openai", "ollama", "anthropic", "other"] = "gemini"
+    label: str = ""
+    api_key: str = ""
+    base_url: str = ""
+
+
+class AIFeatureIn(BaseModel):
+    api_id: str = ""
+    model: str = ""
+    fallback_model: str = ""
+    thinking_level: Literal["default", "off", "low", "medium", "high"] = "default"
+    web_search: bool = False
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class AISettingsUpdateRequest(BaseModel):
+    apis: list[APIConnectionIn] = Field(..., min_length=1, max_length=MAX_API_CONNECTIONS)
+    features: dict[str, AIFeatureIn] = Field(default_factory=dict)
+
+
+def _effective_ai_settings_payload() -> dict[str, Any]:
+    """Build masked multi-API & per-feature AI settings payload."""
+    settings = get_settings()
+    runtime = load_llm_runtime_settings()
+    env_key = (os.getenv("LLM_API_KEY") or "").strip()
+    env_base = (os.getenv("LLM_BASE_URL") or "").strip()
+
+    if runtime and runtime.apis:
+        raw_apis = list(runtime.apis)
+    else:
+        raw_apis = [
+            APIConnectionConfig(
+                id="api-1",
+                index=1,
+                provider=(runtime.provider if runtime and runtime.provider else settings.llm_provider).strip().lower(),
+                label="",
+                api_key=(runtime.api_key if runtime and runtime.api_key else env_key),
+                base_url=(runtime.base_url if runtime and runtime.base_url else env_base),
+            )
+        ]
+
+    api_items: list[dict[str, Any]] = []
+    for idx, conn in enumerate(raw_apis, start=1):
+        eff_key = conn.api_key.strip()
+        if not eff_key and idx == 1 and env_key:
+            eff_key = env_key
+        norm_conn = APIConnectionConfig(
+            id=conn.id or f"api-{idx}",
+            index=idx,
+            provider=conn.provider,
+            label=conn.label,
+            api_key="",
+            base_url=conn.base_url,
+        )
+        api_items.append(
+            {
+                "id": norm_conn.id,
+                "index": idx,
+                "provider": norm_conn.provider,
+                "label": norm_conn.label,
+                "base_url": norm_conn.base_url,
+                "has_api_key": bool(eff_key),
+                "api_key_masked": mask_api_key(eff_key),
+                "display_name": norm_conn.format_display_name(),
+            }
+        )
+
+    default_api_id = api_items[0]["id"]
+    default_model = (runtime.model if runtime and runtime.model else settings.llm_model).strip()
+    default_fallback = (
+        runtime.fallback_model if runtime and runtime.fallback_model else settings.llm_fallback_model
+    ).strip()
+
+    runtime_features = runtime.features if runtime else {}
+    feature_items: dict[str, Any] = {}
+    for feat_key in AI_FEATURE_PIPELINE_ORDER:
+        if feat_key in runtime_features:
+            f = runtime_features[feat_key]
+            feature_items[feat_key] = {
+                "api_id": f.api_id or default_api_id,
+                "model": f.model or default_model,
+                "fallback_model": f.fallback_model,
+                "thinking_level": f.thinking_level if f.thinking_level in THINKING_LEVELS else "default",
+                "web_search": bool(f.web_search),
+                "settings": dict(f.settings or {}),
+            }
+        else:
+            feature_items[feat_key] = {
+                "api_id": default_api_id,
+                "model": default_model,
+                "fallback_model": default_fallback,
+                "thinking_level": "default",
+                "web_search": DEFAULT_FEATURE_WEB_SEARCH.get(feat_key, False),
+                "settings": {},
+            }
+
+    return {
+        "apis": api_items,
+        "max_apis": MAX_API_CONNECTIONS,
+        "feature_order": AI_FEATURE_PIPELINE_ORDER,
+        "features": feature_items,
+        "web_search_providers": {
+            "gemini": "google_search",
+            "openai": "web_search",
+            "anthropic": "web_search",
+        },
+    }
 
 
 def _effective_llm_summary() -> dict[str, Any]:
@@ -463,6 +597,60 @@ def create_app() -> FastAPI:
         )
         return _effective_llm_summary()
 
+    @app.get("/api/settings/ai")
+    async def get_ai_settings_endpoint(
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        return _effective_ai_settings_payload()
+
+    @app.put("/api/settings/ai")
+    async def update_ai_settings_endpoint(
+        payload: AISettingsUpdateRequest,
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        env_key = (os.getenv("LLM_API_KEY") or "").strip()
+        apis_to_save: list[APIConnectionConfig] = []
+        for idx, item in enumerate(payload.apis, start=1):
+            conn_id = item.id.strip() or f"api-{idx}"
+            apis_to_save.append(
+                APIConnectionConfig(
+                    id=conn_id,
+                    index=idx,
+                    provider=item.provider,
+                    label=item.label,
+                    api_key=item.api_key,
+                    base_url=item.base_url,
+                )
+            )
+        # Seed env key into api-1 if no stored key exists yet and incoming key is blank
+        existing_rt = load_llm_runtime_settings()
+        has_existing_api1 = bool(
+            existing_rt
+            and (
+                existing_rt.api_key.strip()
+                or any(a.id == apis_to_save[0].id and a.api_key.strip() for a in existing_rt.apis)
+            )
+        )
+        if not apis_to_save[0].api_key.strip() and not has_existing_api1 and env_key:
+            apis_to_save[0].api_key = env_key
+
+        features_to_save = {
+            k: AIFeatureConfig(
+                api_id=v.api_id,
+                model=v.model,
+                fallback_model=v.fallback_model,
+                thinking_level=v.thinking_level,
+                web_search=v.web_search,
+                settings=v.settings,
+            )
+            for k, v in payload.features.items()
+        }
+        try:
+            save_ai_runtime_settings(apis_to_save, features_to_save, preserve_existing_key=True)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return _effective_ai_settings_payload()
+
     @app.post("/api/settings/llm/models")
     async def list_llm_models_endpoint(
         request: Request,
@@ -473,46 +661,83 @@ def create_app() -> FastAPI:
         settings = get_settings()
         runtime = load_llm_runtime_settings()
 
+        req_api_id = (payload.api_id if payload else "").strip()
         req_provider = (payload.provider if payload else "").strip().lower()
         req_key = (payload.api_key if payload else "").strip()
         req_base_url = (payload.base_url if payload else "").strip()
 
-        saved_provider = (
-            (runtime.provider if runtime and runtime.provider else "")
-            or settings.llm_provider
-        ).strip().lower()
-        provider = (req_provider or saved_provider).strip().lower()
+        matched_api: APIConnectionConfig | None = None
+        if req_api_id and runtime and runtime.apis:
+            for item in runtime.apis:
+                if item.id == req_api_id:
+                    matched_api = item
+                    break
 
-        norm_saved = "other" if saved_provider == "custom" else saved_provider
-        norm_target = "other" if provider == "custom" else provider
-
-        if norm_target == norm_saved:
-            api_key = (
-                req_key
-                or (runtime.api_key if runtime and runtime.api_key else "")
-                or (os.getenv("LLM_API_KEY") or "")
-            ).strip()
-            base_url = (
-                req_base_url
-                or (runtime.base_url if runtime and runtime.base_url else "")
-                or (os.getenv("LLM_BASE_URL") or "")
-            ).strip()
+        if matched_api is not None:
+            saved_provider = matched_api.provider.strip().lower()
+            provider = (req_provider or saved_provider).strip().lower()
+            norm_saved = "other" if saved_provider == "custom" else saved_provider
+            norm_target = "other" if provider == "custom" else provider
+            if norm_target == norm_saved:
+                api_key = (
+                    req_key
+                    or matched_api.api_key.strip()
+                    or ((os.getenv("LLM_API_KEY") or "").strip() if matched_api.index == 1 else "")
+                )
+                base_url = req_base_url or matched_api.base_url.strip()
+            else:
+                api_key = req_key
+                base_url = req_base_url
+                if not api_key and norm_target != "ollama":
+                    return {
+                        "ok": False,
+                        "models": [],
+                        "count": 0,
+                        "source": "error",
+                        "detail": t(
+                            "backend.llm.cross_provider_key_error",
+                            lang,
+                            target_provider=provider,
+                            saved_provider=saved_provider,
+                        ),
+                    }
         else:
-            api_key = req_key
-            base_url = req_base_url
-            if not api_key and norm_target != "ollama":
-                return {
-                    "ok": False,
-                    "models": [],
-                    "count": 0,
-                    "source": "error",
-                    "detail": t(
-                        "backend.llm.cross_provider_key_error",
-                        lang,
-                        target_provider=provider,
-                        saved_provider=saved_provider,
-                    ),
-                }
+            saved_provider = (
+                (runtime.provider if runtime and runtime.provider else "")
+                or settings.llm_provider
+            ).strip().lower()
+            provider = (req_provider or saved_provider).strip().lower()
+
+            norm_saved = "other" if saved_provider == "custom" else saved_provider
+            norm_target = "other" if provider == "custom" else provider
+
+            if norm_target == norm_saved:
+                api_key = (
+                    req_key
+                    or (runtime.api_key if runtime and runtime.api_key else "")
+                    or (os.getenv("LLM_API_KEY") or "")
+                ).strip()
+                base_url = (
+                    req_base_url
+                    or (runtime.base_url if runtime and runtime.base_url else "")
+                    or (os.getenv("LLM_BASE_URL") or "")
+                ).strip()
+            else:
+                api_key = req_key
+                base_url = req_base_url
+                if not api_key and norm_target != "ollama":
+                    return {
+                        "ok": False,
+                        "models": [],
+                        "count": 0,
+                        "source": "error",
+                        "detail": t(
+                            "backend.llm.cross_provider_key_error",
+                            lang,
+                            target_provider=provider,
+                            saved_provider=saved_provider,
+                        ),
+                    }
 
         try:
             models, source = await list_available_models(
@@ -616,9 +841,9 @@ def create_app() -> FastAPI:
         file: UploadFile = File(...),
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
-        llm: LLMProvider = Depends(get_llm_dep),
         storage: StorageBackend = Depends(get_storage_dep),
     ) -> dict[str, Any]:
+        llm = _resolve_task_llm(request, "cv_parse")
         lang = get_request_lang(request)
         orig_name = Path(file.filename or "resume.txt").name
         suffix = Path(orig_name).suffix.lower() or ".txt"
@@ -684,11 +909,12 @@ def create_app() -> FastAPI:
     @app.post("/api/cv/tailor/{job_id}")
     async def cv_tailor(
         job_id: int,
+        request: Request,
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
-        llm: LLMProvider = Depends(get_llm_dep),
         storage: StorageBackend = Depends(get_storage_dep),
     ) -> dict[str, Any]:
+        llm = _resolve_task_llm(request, "cv_tailor")
         try:
             rv = await tailor_resume_for_job(session, llm, storage, user_id, job_id)
         except ValueError as exc:
@@ -1472,10 +1698,11 @@ def create_app() -> FastAPI:
     @app.post("/api/companies/qualify")
     async def qualify_company_endpoint(
         payload: CompanyQualifyRequest,
+        request: Request,
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
-        llm: LLMProvider = Depends(get_llm_dep),
     ) -> dict[str, Any]:
+        llm = _resolve_task_llm(request, "company_qualifier")
         policy = session.scalars(
             select(CompanyPolicy).where(CompanyPolicy.user_id == user_id)
         ).first()
@@ -1501,9 +1728,9 @@ def create_app() -> FastAPI:
         request: Request,
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
-        llm: LLMProvider = Depends(get_llm_dep),
         engine: JobSourceEngine = Depends(get_engine_dep),
     ) -> dict[str, Any]:
+        llm = _resolve_task_llm(request, "match")
         settings = get_settings()
         criteria = SearchCriteria(
             keywords=payload.keywords,

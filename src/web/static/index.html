@@ -535,6 +535,52 @@
     .muted { color: var(--text-muted); font-size: 13px; }
     .hidden { display: none !important; }
 
+    .pref-cat-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .api-row {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-3);
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+
+    details.ai-accordion {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 12px;
+      overflow: hidden;
+    }
+
+    details.ai-accordion > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 14px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 15px;
+      user-select: none;
+    }
+    details.ai-accordion > summary::-webkit-details-marker { display: none; }
+    details.ai-accordion[open] > summary {
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-3);
+    }
+
+    .ai-accordion-body {
+      padding: 16px;
+    }
+
     .spinner {
       width: 13px;
       height: 13px;
@@ -665,27 +711,6 @@
         </div>
       </div>
 
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title" data-i18n="ui.scan.single_url_title">Single Job URL Test / Apply</h3>
-        </div>
-        <div class="row">
-          <div class="field" style="flex: 3 1 260px;">
-            <input id="singleJobUrlInput" type="url" data-i18n-placeholder="ui.scan.single_url_placeholder" placeholder="https://www.linkedin.com/jobs/view/..." />
-          </div>
-          <div>
-            <button id="applyUrlBtn" class="secondary" onclick="applySingleJobUrl()" data-i18n="ui.scan.single_url_btn">Inspect / Apply URL</button>
-          </div>
-        </div>
-        <div class="row" style="margin-top: 8px;">
-          <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer;">
-            <input id="singleJobDryRun" type="checkbox" checked />
-            <span data-i18n="ui.scan.single_url_dry_run">Dry Run (Do not submit)</span>
-          </label>
-        </div>
-        <div id="singleJobUrlResult" class="audit-box hidden" style="margin-top: 10px;"></div>
-      </div>
-
       <div id="jobFilters" class="filter-bar"></div>
       <div id="jobsList"></div>
     </section>
@@ -784,207 +809,113 @@
       </div>
     </section>
 
-    <!-- TAB 4: COMPANY POLICIES & SETTINGS -->
+    <!-- TAB 4: PREFERENCES (AI, SYSTEM, TESTS) -->
     <section id="tab-settings" class="hidden">
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title" data-i18n="ui.settings.company_title">Company Rules &amp; AI Filtering</h3>
-          <button id="savePolicyBtn" onclick="saveCompanyPolicy()" data-i18n="ui.settings.save_policy_btn">Save Rules</button>
-        </div>
-        <div class="grid-2">
-          <div class="field">
-            <label for="policyFilterMode" data-i18n="ui.settings.filter_mode_label">Filter Mode</label>
-            <select id="policyFilterMode">
-              <option value="blacklist_only" data-i18n="ui.settings.mode_blacklist_only">All Except Blacklist</option>
-              <option value="whitelist_only" data-i18n="ui.settings.mode_whitelist_only">Whitelist Only</option>
-              <option value="auto_qualify" data-i18n="ui.settings.mode_auto_qualify">AI Auto-Qualify</option>
-            </select>
+      <div id="prefCategoryBar" class="pref-cat-bar"></div>
+
+      <!-- CATEGORY 1: AI -->
+      <div id="pref-ai">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3 class="card-title" data-i18n="ui.prefs.api_pool_title">API Connections</h3>
+              <p class="muted" style="margin: 2px 0 0;" data-i18n="ui.prefs.api_pool_desc">Configure up to 10 API keys across providers and assign them to individual AI features below.</p>
+            </div>
+            <div class="row">
+              <button id="addApiBtn" class="secondary sm" onclick="addAPIRow()" data-i18n="ui.prefs.add_api_btn">+ Add API</button>
+              <button id="saveApisBtn" class="sm" onclick="saveAPIConnections()" data-i18n="ui.prefs.save_apis_btn">Save APIs</button>
+            </div>
           </div>
-          <div class="field" style="justify-content: flex-end;">
-            <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
-              <input id="policyAutoAdd" type="checkbox" checked />
-              <span data-i18n="ui.settings.auto_add_label">Automatically add AI-qualified companies</span>
+          <div id="apiPoolContainer"></div>
+        </div>
+
+        <div id="aiFeaturesContainer"></div>
+      </div>
+
+      <!-- CATEGORY 2: SYSTEM -->
+      <div id="pref-system" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title" data-i18n="ui.settings.runtime_title">Runtime Settings &amp; Scheduler</h3>
+            <button class="secondary sm" onclick="loadSettingsAndBlacklist()">↻</button>
+          </div>
+          <div id="settingsGrid" class="grid-3"></div>
+          <pre id="settingsBox" class="hidden" style="margin-top: 12px;"></pre>
+        </div>
+      </div>
+
+      <!-- CATEGORY 3: TESTS -->
+      <div id="pref-tests" class="hidden">
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title" data-i18n="ui.settings.health_title">System Health Check</h3>
+            <button id="healthCheckBtn" onclick="runSystemHealthCheck()" data-i18n="ui.settings.health_run_all_btn">Test Connections</button>
+          </div>
+          <div id="healthCheckProgress" class="muted hidden" style="margin-bottom: 10px; font-weight: 600;"></div>
+          <div id="healthCheckGrid" class="grid-3">
+            <div id="healthCard-db" class="kv-box">
+              <div class="row" style="justify-content: space-between;">
+                <div class="kv-label" data-i18n="ui.settings.health_db">Database</div>
+                <button class="ghost sm" onclick="retestHealthCard('db')" data-i18n="ui.settings.health_retest_btn">Retest</button>
+              </div>
+              <div class="kv-value" style="margin-top: 4px;"><span class="badge" data-i18n="ui.settings.health_idle">Not Tested</span></div>
+              <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
+            </div>
+            <div id="healthCard-linkedin" class="kv-box">
+              <div class="row" style="justify-content: space-between;">
+                <div class="kv-label" data-i18n="ui.settings.health_linkedin">LinkedIn Session</div>
+                <button class="ghost sm" onclick="retestHealthCard('linkedin')" data-i18n="ui.settings.health_retest_btn">Retest</button>
+              </div>
+              <div class="kv-value" style="margin-top: 4px;"><span class="badge" data-i18n="ui.settings.health_idle">Not Tested</span></div>
+              <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
+            </div>
+            <div id="healthCard-llm" class="kv-box">
+              <div class="row" style="justify-content: space-between;">
+                <div class="kv-label" data-i18n="ui.settings.health_llm">LLM API</div>
+                <button class="ghost sm" onclick="retestHealthCard('llm')" data-i18n="ui.settings.health_retest_btn">Retest</button>
+              </div>
+              <div class="kv-value" style="margin-top: 4px;"><span class="badge" data-i18n="ui.settings.health_idle">Not Tested</span></div>
+              <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title" data-i18n="ui.scan.single_url_title">Single Job URL Test / Apply</h3>
+          </div>
+          <div class="row">
+            <div class="field" style="flex: 3 1 260px;">
+              <input id="singleJobUrlInput" type="url" data-i18n-placeholder="ui.scan.single_url_placeholder" placeholder="https://www.linkedin.com/jobs/view/..." />
+            </div>
+            <div>
+              <button id="applyUrlBtn" class="secondary" onclick="applySingleJobUrl()" data-i18n="ui.scan.single_url_btn">Inspect / Apply URL</button>
+            </div>
+          </div>
+          <div class="row" style="margin-top: 8px;">
+            <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer;">
+              <input id="singleJobDryRun" type="checkbox" checked />
+              <span data-i18n="ui.scan.single_url_dry_run">Dry Run (Do not submit)</span>
             </label>
           </div>
-        </div>
-        <div class="grid-2" style="margin-top: 12px;">
-          <div class="field">
-            <label for="policyWhitelistPrompt" data-i18n="ui.settings.whitelist_prompt_label">Whitelist AI Criteria</label>
-            <textarea id="policyWhitelistPrompt" rows="3"></textarea>
-          </div>
-          <div class="field">
-            <label for="policyBlacklistPrompt" data-i18n="ui.settings.blacklist_prompt_label">Blacklist AI Criteria</label>
-            <textarea id="policyBlacklistPrompt" rows="3"></textarea>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title" data-i18n="ui.settings.ai_test_title">Test AI Company Criteria</h3>
-          <button id="qualifyBtn" class="secondary" onclick="testQualifyCompany()" data-i18n="ui.settings.ai_test_btn">Test with AI</button>
-        </div>
-        <div class="grid-2">
-          <div class="field">
-            <input id="qualifyCompanyName" type="text" data-i18n-placeholder="ui.settings.company_name_placeholder" placeholder="Company name..." />
-          </div>
-          <div class="field">
-            <input id="qualifyContextText" type="text" data-i18n-placeholder="ui.settings.ai_test_context_placeholder" placeholder="Short company description or job snippet..." />
-          </div>
-        </div>
-        <div id="qualifyResultBox" class="audit-box hidden" style="margin-top: 12px;"></div>
-      </div>
-
-      <div class="grid-2">
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title" data-i18n="ui.settings.whitelist_title">Whitelist</h3>
-          </div>
-          <div class="row">
-            <div class="field" style="flex: 1 1 140px;">
-              <input id="whitelistName" type="text" data-i18n-placeholder="ui.settings.company_name_placeholder" placeholder="Company name..." />
-            </div>
-            <div class="field" style="flex: 1 1 140px;">
-              <input id="whitelistNotes" type="text" placeholder="Notes..." />
-            </div>
-          </div>
-          <div class="row" style="margin-top: 10px;">
-            <button class="success sm" onclick="addWhitelist()" data-i18n="ui.settings.add_whitelist_btn">Add to Whitelist</button>
-          </div>
-          <div id="whitelistItems" style="margin-top: 12px;"></div>
+          <div id="singleJobUrlResult" class="audit-box hidden" style="margin-top: 10px;"></div>
         </div>
 
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title" data-i18n="ui.settings.blacklist_title">Blacklist</h3>
+            <h3 class="card-title" data-i18n="ui.settings.ai_test_title">Test AI Company Criteria</h3>
+            <button id="qualifyBtn" class="secondary" onclick="testQualifyCompany()" data-i18n="ui.settings.ai_test_btn">Test with AI</button>
           </div>
-          <div class="row">
-            <div class="field" style="flex: 1 1 140px;">
-              <input id="blacklistName" type="text" data-i18n-placeholder="ui.settings.company_name_placeholder" placeholder="Company name..." />
-            </div>
-            <div class="field" style="flex: 1 1 140px;">
-              <input id="blacklistNotes" type="text" placeholder="Notes..." />
-            </div>
-          </div>
-          <div class="row" style="margin-top: 10px;">
-            <button class="danger sm" onclick="addBlacklist()" data-i18n="ui.settings.add_blacklist_btn">Add to Blacklist</button>
-          </div>
-          <div id="blacklistItems" style="margin-top: 12px;"></div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title" data-i18n="ui.settings.llm_title">LLM &amp; API Settings</h3>
-          <span id="llmApiKeyBadge" class="badge">...</span>
-        </div>
-
-        <div class="grid-2">
-          <div class="field">
-            <label for="llmApiKeyInput" data-i18n="ui.settings.api_key_label">API Key</label>
-            <input id="llmApiKeyInput" type="password" autocomplete="new-password" placeholder="••••••••••••" />
-          </div>
-          <div class="field">
-            <label for="llmProviderSelect" data-i18n="ui.settings.provider_label">Provider</label>
-            <select id="llmProviderSelect" onchange="onLLMProviderChange()">
-              <option value="gemini" data-i18n="ui.settings.provider_gemini">Gemini (Google AI Studio)</option>
-              <option value="openai" data-i18n="ui.settings.provider_openai">OpenAI</option>
-              <option value="ollama" data-i18n="ui.settings.provider_ollama">Ollama (Local)</option>
-              <option value="anthropic" data-i18n="ui.settings.provider_anthropic">Anthropic Claude</option>
-              <option value="other" data-i18n="ui.settings.provider_other">Other (OpenAI-Compatible / Custom API)</option>
-            </select>
-          </div>
-        </div>
-        <div class="row" style="margin-top: 10px; align-items: flex-end;">
-          <div class="field" style="flex: 2 1 240px;">
-            <label for="llmBaseUrlInput" data-i18n="ui.settings.base_url_label">Base URL (Optional)</label>
-            <input id="llmBaseUrlInput" type="text" placeholder="http://localhost:11434" />
-          </div>
-          <div>
-            <button id="scanModelsBtn" class="secondary" onclick="scanLLMModels(false)" data-i18n="ui.settings.scan_models_btn">Scan Models</button>
-          </div>
-        </div>
-
-        <div style="border-top: 1px solid var(--border); padding-top: 14px; margin-top: 14px;">
           <div class="grid-2">
             <div class="field">
-              <label for="llmModelInput" data-i18n="ui.settings.model_label">Model</label>
-              <div style="position: relative; display: flex; align-items: center;">
-                <input
-                  id="llmModelInput"
-                  type="text"
-                  list="llmModelList"
-                  placeholder="gemini-3.5-flash, gpt-4o-mini..."
-                  style="padding-right: 36px;"
-                />
-                <button
-                  id="inlineScanModelsBtn"
-                  type="button"
-                  class="ghost sm"
-                  onclick="scanLLMModels(false)"
-                  data-i18n-title="ui.settings.scan_models_btn"
-                  title="Scan Models"
-                  aria-label="Scan Models"
-                  style="position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 4px 8px; border: none; background: transparent; color: var(--text-muted);"
-                >↻</button>
-              </div>
+              <input id="qualifyCompanyName" type="text" data-i18n-placeholder="ui.settings.company_name_placeholder" placeholder="Company name..." />
             </div>
             <div class="field">
-              <label for="llmFallbackInput" data-i18n="ui.settings.fallback_label">Fallback Model (Optional)</label>
-              <input id="llmFallbackInput" type="text" list="llmModelList" placeholder="gemini-flash-lite-latest" />
+              <input id="qualifyContextText" type="text" data-i18n-placeholder="ui.settings.ai_test_context_placeholder" placeholder="Short company description or job snippet..." />
             </div>
           </div>
-          <datalist id="llmModelList"></datalist>
+          <div id="qualifyResultBox" class="audit-box hidden" style="margin-top: 12px;"></div>
         </div>
-
-        <div class="row" style="margin-top: 12px;">
-          <button id="saveLlmBtn" onclick="saveLLMSettings()" data-i18n="ui.settings.save_llm_btn">Save API Settings</button>
-          <button id="saveAndTestLlmBtn" class="secondary" onclick="saveAndTestLLM()" data-i18n="ui.settings.save_test_llm_btn">Save &amp; Test LLM</button>
-          <span id="scanModelsStatus" class="muted" style="font-size: 12px;"></span>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title" data-i18n="ui.settings.health_title">System Health Check</h3>
-          <button id="healthCheckBtn" onclick="runSystemHealthCheck()" data-i18n="ui.settings.health_run_all_btn">Test Connections</button>
-        </div>
-        <div id="healthCheckProgress" class="muted hidden" style="margin-bottom: 10px; font-weight: 600;"></div>
-        <div id="healthCheckGrid" class="grid-3">
-          <div id="healthCard-db" class="kv-box">
-            <div class="row" style="justify-content: space-between;">
-              <div class="kv-label" data-i18n="ui.settings.health_db">Database</div>
-              <button class="ghost sm" onclick="retestHealthCard('db')" data-i18n="ui.settings.health_retest_btn">Retest</button>
-            </div>
-            <div class="kv-value" style="margin-top: 4px;"><span class="badge" data-i18n="ui.settings.health_idle">Not Tested</span></div>
-            <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
-          </div>
-          <div id="healthCard-linkedin" class="kv-box">
-            <div class="row" style="justify-content: space-between;">
-              <div class="kv-label" data-i18n="ui.settings.health_linkedin">LinkedIn Session</div>
-              <button class="ghost sm" onclick="retestHealthCard('linkedin')" data-i18n="ui.settings.health_retest_btn">Retest</button>
-            </div>
-            <div class="kv-value" style="margin-top: 4px;"><span class="badge" data-i18n="ui.settings.health_idle">Not Tested</span></div>
-            <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
-          </div>
-          <div id="healthCard-llm" class="kv-box">
-            <div class="row" style="justify-content: space-between;">
-              <div class="kv-label" data-i18n="ui.settings.health_llm">LLM API</div>
-              <button class="ghost sm" onclick="retestHealthCard('llm')" data-i18n="ui.settings.health_retest_btn">Retest</button>
-            </div>
-            <div class="kv-value" style="margin-top: 4px;"><span class="badge" data-i18n="ui.settings.health_idle">Not Tested</span></div>
-            <div class="muted health-detail" style="font-size: 12px; margin-top: 6px;"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title" data-i18n="ui.settings.runtime_title">Runtime Settings &amp; Scheduler</h3>
-          <button class="secondary sm" onclick="loadSettingsAndBlacklist()">↻</button>
-        </div>
-        <div id="settingsGrid" class="grid-3"></div>
-        <pre id="settingsBox" class="hidden" style="margin-top: 12px;"></pre>
       </div>
     </section>
   </main>
@@ -1100,9 +1031,11 @@
       renderNotifications();
       renderQAMemory();
       renderScanRuns();
+      renderPrefCategories();
+      renderAPIPool();
+      renderAIFeatures();
       renderSettingsGrid();
       renderCompaniesLists();
-      updateLLMApiKeyBadge(document.getElementById("llmProviderSelect")?.value || savedLlmProvider);
       updateNotifPermBadge();
     }
 
@@ -1915,133 +1848,514 @@
       return `<div class="muted" style="font-size: 11px; margin-top: 4px;">${summary}</div>`;
     }
 
-    function updateLLMApiKeyBadge(provider) {
-      const badge = document.getElementById("llmApiKeyBadge");
-      if (!badge) return;
-      if (provider === savedLlmProvider) {
-        if (savedLlmHasKey) {
-          badge.textContent = `${t("ui.settings.key_saved_badge", {}, "Key Saved")} (${savedLlmKeyMasked || "***"})`;
-          badge.className = "badge badge-green";
-        } else {
-          badge.textContent = t("ui.settings.key_missing_badge", {}, "No Key Configured");
-          badge.className = "badge badge-amber";
-        }
-      } else if (provider === "ollama") {
-        badge.textContent = t("ui.settings.key_optional_badge", {}, "Local (Key optional)");
-        badge.className = "badge badge-blue";
-      } else {
-        badge.textContent = t("ui.settings.key_new_provider_badge", {}, "Enter key for new provider");
-        badge.className = "badge badge-amber";
+    const PREF_CATEGORIES = [
+      { id: "pref-ai", labelKey: "ui.prefs.cat_ai", fallback: "AI" },
+      { id: "pref-system", labelKey: "ui.prefs.cat_system", fallback: "System" },
+      { id: "pref-tests", labelKey: "ui.prefs.cat_tests", fallback: "Tests" }
+    ];
+    let activePrefCategory = "pref-ai";
+    let aiSettingsState = {
+      apis: [],
+      max_apis: 10,
+      feature_order: ["cv_parser", "company_qualifier", "job_matcher", "cv_tailor", "form_filler"],
+      features: {},
+      web_search_providers: { gemini: "google_search", openai: "web_search", anthropic: "web_search" }
+    };
+    let currentCompanyPolicy = { filter_mode: "blacklist_only", whitelist_prompt: "", blacklist_prompt: "", auto_add: true };
+    let featureScannedModels = {};
+
+    function renderPrefCategories() {
+      const bar = document.getElementById("prefCategoryBar");
+      if (!bar) return;
+      bar.innerHTML = PREF_CATEGORIES.map(cat => `
+        <button
+          id="btn-${cat.id}"
+          type="button"
+          class="secondary tab-btn ${activePrefCategory === cat.id ? "active" : ""}"
+          onclick="showPrefCategory('${cat.id}')"
+        >${escapeHtml(t(cat.labelKey, {}, cat.fallback))}</button>
+      `).join("");
+    }
+
+    function showPrefCategory(catId) {
+      activePrefCategory = catId;
+      PREF_CATEGORIES.forEach(cat => {
+        const el = document.getElementById(cat.id);
+        if (el) el.classList.toggle("hidden", cat.id !== catId);
+      });
+      renderPrefCategories();
+    }
+
+    function providerDisplayLabel(provider) {
+      const map = {
+        gemini: "Gemini",
+        openai: "OpenAI",
+        ollama: "Ollama",
+        anthropic: "Anthropic",
+        other: "Other"
+      };
+      return map[provider] || provider || "Gemini";
+    }
+
+    function formatApiDisplayName(apiObj, idx) {
+      const num = apiObj.index || (idx + 1);
+      const prov = providerDisplayLabel(apiObj.provider);
+      const lbl = (apiObj.label || "").trim();
+      return lbl ? `#${num} · ${prov} (${lbl})` : `#${num} · ${prov}`;
+    }
+
+    function renderAPIPool() {
+      const container = document.getElementById("apiPoolContainer");
+      if (!container) return;
+      const apis = aiSettingsState.apis || [];
+      const maxApis = aiSettingsState.max_apis || 10;
+      const addBtn = document.getElementById("addApiBtn");
+      if (addBtn) {
+        addBtn.disabled = apis.length >= maxApis;
+        addBtn.title = apis.length >= maxApis ? t("ui.prefs.api_max_reached", {}, "Maximum 10 API connections reached.") : "";
+      }
+
+      container.innerHTML = apis.map((apiObj, idx) => {
+        const needsUrl = apiObj.provider === "ollama" || apiObj.provider === "other";
+        const keyBadge = apiObj.has_api_key
+          ? `<span class="badge badge-green">${escapeHtml(t("ui.settings.key_saved_badge", {}, "Key Saved"))} (${escapeHtml(apiObj.api_key_masked || "***")})</span>`
+          : (apiObj.provider === "ollama"
+            ? `<span class="badge badge-blue">${escapeHtml(t("ui.settings.key_optional_badge", {}, "Local (Key optional)"))}</span>`
+            : `<span class="badge badge-amber">${escapeHtml(t("ui.settings.key_missing_badge", {}, "No Key Configured"))}</span>`);
+
+        return `
+          <div class="api-row" data-api-index="${idx}">
+            <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+              <div class="row" style="gap: 8px;">
+                <span class="badge badge-blue">#${idx + 1}</span>
+                ${keyBadge}
+              </div>
+              ${apis.length > 1 ? `<button type="button" class="danger sm" onclick="removeAPIRow(${idx})">${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}</button>` : ""}
+            </div>
+            <div class="grid-3">
+              <div class="field">
+                <label>${escapeHtml(t("ui.settings.provider_label", {}, "Provider"))}</label>
+                <select onchange="onPoolAPIChange(${idx}, 'provider', this.value)">
+                  <option value="gemini" ${apiObj.provider === "gemini" ? "selected" : ""}>${escapeHtml(t("ui.settings.provider_gemini", {}, "Gemini (Google AI Studio)"))}</option>
+                  <option value="openai" ${apiObj.provider === "openai" ? "selected" : ""}>${escapeHtml(t("ui.settings.provider_openai", {}, "OpenAI"))}</option>
+                  <option value="ollama" ${apiObj.provider === "ollama" ? "selected" : ""}>${escapeHtml(t("ui.settings.provider_ollama", {}, "Ollama (Local)"))}</option>
+                  <option value="anthropic" ${apiObj.provider === "anthropic" ? "selected" : ""}>${escapeHtml(t("ui.settings.provider_anthropic", {}, "Anthropic Claude"))}</option>
+                  <option value="other" ${apiObj.provider === "other" ? "selected" : ""}>${escapeHtml(t("ui.settings.provider_other", {}, "Other (OpenAI-Compatible / Custom API)"))}</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>${escapeHtml(t("ui.settings.api_key_label", {}, "API Key"))}</label>
+                <input
+                  type="password"
+                  autocomplete="new-password"
+                  value="${escapeHtml(apiObj._draft_api_key || "")}"
+                  oninput="onPoolAPIChange(${idx}, '_draft_api_key', this.value)"
+                  placeholder="••••••••••••"
+                />
+              </div>
+              <div class="field">
+                <label>${escapeHtml(t("ui.prefs.api_label_label", {}, "Label"))}</label>
+                <input
+                  type="text"
+                  value="${escapeHtml(apiObj.label || "")}"
+                  oninput="onPoolAPIChange(${idx}, 'label', this.value)"
+                  placeholder="${escapeHtml(t("ui.prefs.api_label_placeholder", {}, "Paid / Free"))}"
+                />
+              </div>
+            </div>
+            <div class="field ${needsUrl ? "" : "hidden"}" style="margin-top: 8px;">
+              <label>${escapeHtml(t("ui.settings.base_url_label", {}, "Base URL (Optional)"))}</label>
+              <input
+                type="text"
+                value="${escapeHtml(apiObj.base_url || "")}"
+                oninput="onPoolAPIChange(${idx}, 'base_url', this.value)"
+                placeholder="http://localhost:11434"
+              />
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function onPoolAPIChange(idx, field, value) {
+      if (!aiSettingsState.apis[idx]) return;
+      aiSettingsState.apis[idx][field] = value;
+      if (field === "provider") {
+        renderAPIPool();
+        renderAIFeatures();
+      } else if (field === "label") {
+        renderAIFeatures();
       }
     }
 
-    function onLLMProviderChange() {
-      const provider = document.getElementById("llmProviderSelect").value;
-      document.getElementById("llmModelList").innerHTML = "";
-      document.getElementById("scanModelsStatus").textContent = "";
-      updateLLMApiKeyBadge(provider);
-      const typedKey = document.getElementById("llmApiKeyInput").value.trim();
-      if ((provider === savedLlmProvider && savedLlmHasKey) || provider === "ollama" || typedKey !== "") {
-        scanLLMModels(true);
+    function addAPIRow() {
+      const apis = aiSettingsState.apis || [];
+      if (apis.length >= (aiSettingsState.max_apis || 10)) {
+        showToast(t("ui.prefs.api_max_reached", {}, "Maximum 10 API connections reached."), "error");
+        return;
       }
+      apis.push({
+        id: `api_${Date.now()}_${apis.length + 1}`,
+        index: apis.length + 1,
+        provider: "gemini",
+        label: "",
+        base_url: "",
+        has_api_key: false,
+        api_key_masked: "",
+        _draft_api_key: ""
+      });
+      renderAPIPool();
+      renderAIFeatures();
     }
 
-    async function loadLLMSettings() {
-      const res = await api("/api/settings/llm");
-      if (!res.ok) return;
-      const d = await res.json();
-      savedLlmProvider = d.provider || "gemini";
-      savedLlmHasKey = Boolean(d.has_api_key);
-      savedLlmKeyMasked = d.api_key_masked || "";
-      document.getElementById("llmProviderSelect").value = savedLlmProvider;
-      document.getElementById("llmModelInput").value = d.model || "";
-      document.getElementById("llmFallbackInput").value = d.fallback_model || "";
-      document.getElementById("llmBaseUrlInput").value = d.base_url || "";
-      document.getElementById("llmApiKeyInput").value = "";
-      updateLLMApiKeyBadge(savedLlmProvider);
-      if (savedLlmHasKey || savedLlmProvider === "ollama") {
-        scanLLMModels(true);
-      }
+    function removeAPIRow(idx) {
+      if (aiSettingsState.apis.length <= 1) return;
+      aiSettingsState.apis.splice(idx, 1);
+      aiSettingsState.apis.forEach((a, i) => { a.index = i + 1; });
+      renderAPIPool();
+      renderAIFeatures();
     }
 
-    async function scanLLMModels(silent = false) {
-      const btn = document.getElementById("scanModelsBtn");
-      const statusEl = document.getElementById("scanModelsStatus");
-      const listEl = document.getElementById("llmModelList");
-      if (!silent) {
-        btn.disabled = true;
-        btn.innerHTML = `<span class="spinner"></span> ...`;
-      }
-      try {
-        const payload = {
-          provider: document.getElementById("llmProviderSelect").value,
-          api_key: document.getElementById("llmApiKeyInput").value.trim(),
-          base_url: document.getElementById("llmBaseUrlInput").value.trim()
+    function buildAIPayloadFromState() {
+      const apisPayload = (aiSettingsState.apis || []).map((a, idx) => ({
+        id: a.id || `api_${idx + 1}`,
+        index: idx + 1,
+        provider: a.provider || "gemini",
+        label: (a.label || "").trim(),
+        base_url: (a.base_url || "").trim(),
+        api_key: (a._draft_api_key || "").trim()
+      }));
+      const featuresPayload = {};
+      (aiSettingsState.feature_order || []).forEach(feat => {
+        const fc = aiSettingsState.features[feat] || {};
+        featuresPayload[feat] = {
+          api_id: fc.api_id || (apisPayload[0]?.id || ""),
+          model: (fc.model || "").trim(),
+          fallback_model: (fc.fallback_model || "").trim(),
+          thinking_level: fc.thinking_level || "default",
+          web_search: Boolean(fc.web_search),
+          settings: fc.settings || {}
         };
-        const res = await api("/api/settings/llm/models", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
-        });
-        if (!res.ok) {
-          statusEl.textContent = `HTTP ${res.status}`;
-          return;
-        }
-        const data = await res.json();
-        const models = Array.isArray(data.models) ? data.models : [];
-        listEl.innerHTML = models.map(m => `<option value="${escapeHtml(m)}"></option>`).join("");
-        if (data.ok && models.length) {
-          statusEl.textContent = t("ui.settings.models_found_status", { count: models.length }, `${models.length} models found`);
-        } else {
-          statusEl.textContent = data.detail || "";
-          if (!silent && data.detail) showToast(data.detail, "error");
-        }
-      } finally {
-        if (!silent) {
-          btn.disabled = false;
-          btn.textContent = t("ui.settings.scan_models_btn", {}, "Scan Models");
-        }
-      }
+      });
+      return { apis: apisPayload, features: featuresPayload };
     }
 
-    async function saveLLMSettings() {
-      const btn = document.getElementById("saveLlmBtn");
+    async function saveAPIConnections() {
+      const btn = document.getElementById("saveApisBtn");
       btn.disabled = true;
       btn.innerHTML = `<span class="spinner"></span> ...`;
       try {
-        const payload = {
-          provider: document.getElementById("llmProviderSelect").value,
-          model: document.getElementById("llmModelInput").value.trim(),
-          fallback_model: document.getElementById("llmFallbackInput").value.trim(),
-          base_url: document.getElementById("llmBaseUrlInput").value.trim(),
-          api_key: document.getElementById("llmApiKeyInput").value.trim()
-        };
-        const res = await api("/api/settings/llm", {
+        const res = await api("/api/settings/ai", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload)
+          body: JSON.stringify(buildAIPayloadFromState())
         });
-        if (!res.ok) return false;
-        showToast(t("ui.toast.llm_saved", {}, "LLM settings saved."), "success");
-        await Promise.all([loadLLMSettings(), loadSettingsAndBlacklist()]);
-        return true;
+        if (!res.ok) return;
+        const data = await res.json();
+        aiSettingsState = data;
+        renderAPIPool();
+        renderAIFeatures();
+        showToast(t("ui.toast.apis_saved", {}, "API connections saved."), "success");
       } finally {
         btn.disabled = false;
-        btn.textContent = t("ui.settings.save_llm_btn", {}, "Save API Settings");
+        btn.textContent = t("ui.prefs.save_apis_btn", {}, "Save APIs");
       }
     }
 
-    async function saveAndTestLLM() {
-      const btn = document.getElementById("saveAndTestLlmBtn");
-      btn.disabled = true;
-      btn.innerHTML = `<span class="spinner"></span> ...`;
-      try {
-        const ok = await saveLLMSettings();
-        if (ok) await retestHealthCard("llm");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = t("ui.settings.save_test_llm_btn", {}, "Save & Test LLM");
+    function renderFeatureSpecificHtml(feat, fc) {
+      const s = fc.settings || {};
+      if (feat === "company_qualifier") {
+        return `
+          <div style="border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px;">
+            <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
+              <strong style="font-size: 13px;">${escapeHtml(t("ui.settings.company_title", {}, "Company Rules & AI Filtering"))}</strong>
+              <button id="savePolicyBtn" type="button" class="secondary sm" onclick="saveCompanyPolicy()">${escapeHtml(t("ui.settings.save_policy_btn", {}, "Save Rules"))}</button>
+            </div>
+            <div class="grid-2">
+              <div class="field">
+                <label for="policyFilterMode">${escapeHtml(t("ui.settings.filter_mode_label", {}, "Filter Mode"))}</label>
+                <select id="policyFilterMode">
+                  <option value="blacklist_only" ${currentCompanyPolicy.filter_mode === "blacklist_only" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_blacklist_only", {}, "All Except Blacklist"))}</option>
+                  <option value="whitelist_only" ${currentCompanyPolicy.filter_mode === "whitelist_only" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_whitelist_only", {}, "Whitelist Only"))}</option>
+                  <option value="auto_qualify" ${currentCompanyPolicy.filter_mode === "auto_qualify" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_auto_qualify", {}, "AI Auto-Qualify"))}</option>
+                </select>
+              </div>
+              <div class="field" style="justify-content: flex-end;">
+                <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
+                  <input id="policyAutoAdd" type="checkbox" ${currentCompanyPolicy.auto_add ? "checked" : ""} />
+                  <span>${escapeHtml(t("ui.settings.auto_add_label", {}, "Automatically add AI-qualified companies"))}</span>
+                </label>
+              </div>
+            </div>
+            <div class="grid-2" style="margin-top: 10px;">
+              <div class="field">
+                <label for="policyWhitelistPrompt">${escapeHtml(t("ui.settings.whitelist_prompt_label", {}, "Whitelist AI Criteria"))}</label>
+                <textarea id="policyWhitelistPrompt" rows="2">${escapeHtml(currentCompanyPolicy.whitelist_prompt || "")}</textarea>
+              </div>
+              <div class="field">
+                <label for="policyBlacklistPrompt">${escapeHtml(t("ui.settings.blacklist_prompt_label", {}, "Blacklist AI Criteria"))}</label>
+                <textarea id="policyBlacklistPrompt" rows="2">${escapeHtml(currentCompanyPolicy.blacklist_prompt || "")}</textarea>
+              </div>
+            </div>
+
+            <div class="grid-2" style="margin-top: 12px;">
+              <div class="kv-box">
+                <strong style="font-size: 13px;">${escapeHtml(t("ui.settings.whitelist_title", {}, "Whitelist"))}</strong>
+                <div class="row" style="margin-top: 8px;">
+                  <input id="whitelistName" type="text" placeholder="${escapeHtml(t("ui.settings.company_name_placeholder", {}, "Company name..."))}" style="flex: 1 1 120px;" />
+                  <input id="whitelistNotes" type="text" placeholder="Notes..." style="flex: 1 1 100px;" />
+                  <button type="button" class="success sm" onclick="addWhitelist()">${escapeHtml(t("ui.settings.add_whitelist_btn", {}, "Add to Whitelist"))}</button>
+                </div>
+                <div id="whitelistItems" style="margin-top: 10px;"></div>
+              </div>
+
+              <div class="kv-box">
+                <strong style="font-size: 13px;">${escapeHtml(t("ui.settings.blacklist_title", {}, "Blacklist"))}</strong>
+                <div class="row" style="margin-top: 8px;">
+                  <input id="blacklistName" type="text" placeholder="${escapeHtml(t("ui.settings.company_name_placeholder", {}, "Company name..."))}" style="flex: 1 1 120px;" />
+                  <input id="blacklistNotes" type="text" placeholder="Notes..." style="flex: 1 1 100px;" />
+                  <button type="button" class="danger sm" onclick="addBlacklist()">${escapeHtml(t("ui.settings.add_blacklist_btn", {}, "Add to Blacklist"))}</button>
+                </div>
+                <div id="blacklistItems" style="margin-top: 10px;"></div>
+              </div>
+            </div>
+          </div>
+        `;
       }
+      if (feat === "job_matcher") {
+        const minScore = s.min_score ?? 60;
+        const sumLang = s.summary_lang || currentLang || "en";
+        return `
+          <div class="grid-2" style="border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px;">
+            <div class="field">
+              <label>${escapeHtml(t("ui.prefs.min_score_label", {}, "Default Min Match Score"))}</label>
+              <input type="number" min="0" max="100" value="${Number(minScore)}" oninput="updateFeatureSetting('${feat}', 'min_score', Number(this.value))" />
+            </div>
+            <div class="field">
+              <label>${escapeHtml(t("ui.prefs.summary_lang_label", {}, "Summary Language"))}</label>
+              <select onchange="updateFeatureSetting('${feat}', 'summary_lang', this.value)">
+                <option value="en" ${sumLang === "en" ? "selected" : ""}>English (en)</option>
+                <option value="tr" ${sumLang === "tr" ? "selected" : ""}>Türkçe (tr)</option>
+              </select>
+            </div>
+          </div>
+        `;
+      }
+      if (feat === "cv_tailor") {
+        const rounds = s.max_adjust_rounds ?? 2;
+        const strict = s.strict_factual !== false;
+        return `
+          <div class="grid-2" style="border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px;">
+            <div class="field">
+              <label>${escapeHtml(t("ui.prefs.max_adjust_rounds_label", {}, "Max Page-Count Adjust Rounds"))}</label>
+              <input type="number" min="0" max="3" value="${Number(rounds)}" oninput="updateFeatureSetting('${feat}', 'max_adjust_rounds', Number(this.value))" />
+            </div>
+            <div class="field" style="justify-content: flex-end;">
+              <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
+                <input type="checkbox" ${strict ? "checked" : ""} onchange="updateFeatureSetting('${feat}', 'strict_factual', this.checked)" />
+                <span>${escapeHtml(t("ui.prefs.strict_factual_label", {}, "Strict Factual Mode"))}</span>
+              </label>
+            </div>
+          </div>
+        `;
+      }
+      if (feat === "form_filler") {
+        const useQa = s.use_qa_memory !== false;
+        return `
+          <div style="border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px;">
+            <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
+              <input type="checkbox" ${useQa ? "checked" : ""} onchange="updateFeatureSetting('${feat}', 'use_qa_memory', this.checked)" />
+              <span>${escapeHtml(t("ui.prefs.use_qa_memory_label", {}, "Use Learned Q&A Memory"))}</span>
+            </label>
+          </div>
+        `;
+      }
+      return `<p class="muted" style="margin: 10px 0 0; font-size: 12px;">${escapeHtml(t("ui.prefs.cv_parser_note", {}, "Uses the selected API and model to parse uploaded resumes into CanonicalResume."))}</p>`;
+    }
+
+    function updateFeatureField(feat, key, val) {
+      if (!aiSettingsState.features[feat]) aiSettingsState.features[feat] = { settings: {} };
+      aiSettingsState.features[feat][key] = val;
+      if (key === "api_id") {
+        renderAIFeatures();
+      }
+    }
+
+    function updateFeatureSetting(feat, key, val) {
+      if (!aiSettingsState.features[feat]) aiSettingsState.features[feat] = { settings: {} };
+      if (!aiSettingsState.features[feat].settings) aiSettingsState.features[feat].settings = {};
+      aiSettingsState.features[feat].settings[key] = val;
+    }
+
+    function renderAIFeatures() {
+      const container = document.getElementById("aiFeaturesContainer");
+      if (!container) return;
+
+      const openSet = new Set();
+      container.querySelectorAll("details.ai-accordion[open]").forEach(el => {
+        openSet.add(el.getAttribute("data-feature"));
+      });
+
+      const apis = aiSettingsState.apis || [];
+      const order = aiSettingsState.feature_order || ["cv_parser", "company_qualifier", "job_matcher", "cv_tailor", "form_filler"];
+      const wsProviders = aiSettingsState.web_search_providers || { gemini: "google_search", openai: "web_search", anthropic: "web_search" };
+
+      container.innerHTML = order.map(feat => {
+        const fc = aiSettingsState.features[feat] || {
+          api_id: apis[0]?.id || "",
+          model: "",
+          fallback_model: "",
+          thinking_level: "default",
+          web_search: feat === "company_qualifier",
+          settings: {}
+        };
+        const selectedApi = apis.find(a => a.id === fc.api_id) || apis[0] || { id: "", index: 1, provider: "gemini", label: "" };
+        const selectedProvider = selectedApi.provider || "gemini";
+        const wsType = wsProviders[selectedProvider] || null;
+        const wsLabel = wsType === "google_search"
+          ? t("ui.prefs.web_search_google", {}, "Google Search")
+          : t("ui.prefs.web_search_generic", {}, "Web Search");
+
+        const modelsList = featureScannedModels[feat] || [];
+        const isOpen = openSet.has(feat);
+        const title = t(`ui.prefs.feature_${feat}_title`, {}, feat);
+        const desc = t(`ui.prefs.feature_${feat}_desc`, {}, "");
+        const summaryPill = `${formatApiDisplayName(selectedApi, Math.max(0, apis.indexOf(selectedApi)))}${fc.model ? ` • ${fc.model}` : ""}`;
+
+        return `
+          <details class="ai-accordion" data-feature="${escapeHtml(feat)}" ${isOpen ? "open" : ""}>
+            <summary>
+              <span>${escapeHtml(title)}</span>
+              <span class="badge">${escapeHtml(summaryPill)}</span>
+            </summary>
+            <div class="ai-accordion-body">
+              ${desc ? `<p class="muted" style="margin: 0 0 12px;">${escapeHtml(desc)}</p>` : ""}
+              <div class="grid-2">
+                <div class="field">
+                  <label>${escapeHtml(t("ui.prefs.api_select_label", {}, "API Connection"))}</label>
+                  <select onchange="updateFeatureField('${feat}', 'api_id', this.value)">
+                    ${apis.map((a, idx) => `
+                      <option value="${escapeHtml(a.id)}" ${a.id === selectedApi.id ? "selected" : ""}>
+                        ${escapeHtml(formatApiDisplayName(a, idx))}
+                      </option>
+                    `).join("")}
+                  </select>
+                </div>
+                <div class="field">
+                  <label>${escapeHtml(t("ui.prefs.thinking_label", {}, "Thinking Level"))}</label>
+                  <select onchange="updateFeatureField('${feat}', 'thinking_level', this.value)">
+                    <option value="default" ${fc.thinking_level === "default" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_default", {}, "Default"))}</option>
+                    <option value="off" ${fc.thinking_level === "off" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_off", {}, "Off"))}</option>
+                    <option value="low" ${fc.thinking_level === "low" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_low", {}, "Low"))}</option>
+                    <option value="medium" ${fc.thinking_level === "medium" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_medium", {}, "Medium"))}</option>
+                    <option value="high" ${fc.thinking_level === "high" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_high", {}, "High"))}</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>${escapeHtml(t("ui.settings.model_label", {}, "Model"))}</label>
+                  <div style="position: relative; display: flex; align-items: center;">
+                    <input
+                      type="text"
+                      list="aiModels-${escapeHtml(feat)}"
+                      value="${escapeHtml(fc.model || "")}"
+                      oninput="updateFeatureField('${feat}', 'model', this.value)"
+                      placeholder="gemini-3.5-flash, gpt-4o-mini..."
+                      style="padding-right: 36px;"
+                    />
+                    <button
+                      type="button"
+                      class="ghost sm"
+                      onclick="scanFeatureModels('${feat}')"
+                      title="${escapeHtml(t("ui.settings.scan_models_btn", {}, "Scan Models"))}"
+                      style="position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 4px 8px; border: none; background: transparent; color: var(--text-muted);"
+                    >↻</button>
+                  </div>
+                  <datalist id="aiModels-${escapeHtml(feat)}">
+                    ${modelsList.map(m => `<option value="${escapeHtml(m)}"></option>`).join("")}
+                  </datalist>
+                </div>
+                <div class="field">
+                  <label>${escapeHtml(t("ui.settings.fallback_label", {}, "Fallback Model (Optional)"))}</label>
+                  <input
+                    type="text"
+                    list="aiModels-${escapeHtml(feat)}"
+                    value="${escapeHtml(fc.fallback_model || "")}"
+                    oninput="updateFeatureField('${feat}', 'fallback_model', this.value)"
+                    placeholder="gemini-flash-lite-latest"
+                  />
+                </div>
+              </div>
+              ${wsType ? `
+                <div style="margin-top: 10px;">
+                  <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
+                    <input type="checkbox" ${fc.web_search ? "checked" : ""} onchange="updateFeatureField('${feat}', 'web_search', this.checked)" />
+                    <span>${escapeHtml(wsLabel)}</span>
+                  </label>
+                </div>
+              ` : ""}
+              ${renderFeatureSpecificHtml(feat, fc)}
+              <div class="row" style="margin-top: 12px; justify-content: space-between;">
+                <span id="featScanStatus-${escapeHtml(feat)}" class="muted" style="font-size: 12px;"></span>
+                <button type="button" class="sm" onclick="saveAIFeature('${feat}')">${escapeHtml(t("ui.prefs.save_feature_btn", {}, "Save AI Feature"))}</button>
+              </div>
+            </div>
+          </details>
+        `;
+      }).join("");
+
+      renderCompaniesLists();
+    }
+
+    async function scanFeatureModels(feat) {
+      const fc = aiSettingsState.features[feat] || {};
+      const apis = aiSettingsState.apis || [];
+      const selectedApi = apis.find(a => a.id === fc.api_id) || apis[0] || {};
+      const statusEl = document.getElementById(`featScanStatus-${feat}`);
+      if (statusEl) statusEl.textContent = "...";
+      const res = await api("/api/settings/llm/models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          api_id: selectedApi.id || "",
+          provider: selectedApi.provider || "gemini",
+          api_key: (selectedApi._draft_api_key || "").trim(),
+          base_url: (selectedApi.base_url || "").trim()
+        })
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      const models = Array.isArray(data.models) ? data.models : [];
+      featureScannedModels[feat] = models;
+      const dl = document.getElementById(`aiModels-${feat}`);
+      if (dl) {
+        dl.innerHTML = models.map(m => `<option value="${escapeHtml(m)}"></option>`).join("");
+      }
+      if (statusEl) {
+        statusEl.textContent = data.ok && models.length
+          ? t("ui.settings.models_found_status", { count: models.length }, `${models.length} models found`)
+          : (data.detail || "");
+      }
+    }
+
+    async function saveAIFeature(_feat) {
+      const res = await api("/api/settings/ai", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(buildAIPayloadFromState())
+      });
+      if (!res.ok) return;
+      aiSettingsState = await res.json();
+      renderAIFeatures();
+      showToast(t("ui.toast.ai_feature_saved", {}, "AI feature settings saved."), "success");
+    }
+
+    async function loadAISettings() {
+      const res = await api("/api/settings/ai");
+      if (!res.ok) return;
+      aiSettingsState = await res.json();
+      renderPrefCategories();
+      renderAPIPool();
+      renderAIFeatures();
     }
 
     function renderSettingsGrid() {
@@ -2067,10 +2381,13 @@
     }
 
     function renderCompaniesLists() {
+      const wlEl = document.getElementById("whitelistItems");
+      const blEl = document.getElementById("blacklistItems");
+      if (!wlEl || !blEl) return;
       const whitelisted = currentCompanies.filter(c => c.is_whitelisted);
       const blacklisted = currentCompanies.filter(c => c.is_blacklisted);
 
-      document.getElementById("whitelistItems").innerHTML = whitelisted.length
+      wlEl.innerHTML = whitelisted.length
         ? whitelisted.map(c => `
             <div class="list-row">
               <div style="flex: 1 1 180px; min-width: 0;">
@@ -2086,7 +2403,7 @@
           `).join("")
         : `<p class="muted" style="margin:0;">-</p>`;
 
-      document.getElementById("blacklistItems").innerHTML = blacklisted.length
+      blEl.innerHTML = blacklisted.length
         ? blacklisted.map(c => `
             <div class="list-row">
               <div style="flex: 1 1 180px; min-width: 0;">
@@ -2108,7 +2425,7 @@
         api("/api/settings"),
         api("/api/companies"),
         api("/api/companies/policy"),
-        loadLLMSettings()
+        loadAISettings()
       ]);
       if (sRes.ok) {
         currentRuntimeSettings = await sRes.json();
@@ -2117,10 +2434,15 @@
       }
       if (pRes.ok) {
         const p = await pRes.json();
-        document.getElementById("policyFilterMode").value = p.filter_mode || "blacklist_only";
-        document.getElementById("policyWhitelistPrompt").value = p.whitelist_prompt || "";
-        document.getElementById("policyBlacklistPrompt").value = p.blacklist_prompt || "";
-        document.getElementById("policyAutoAdd").checked = Boolean(p.auto_add);
+        currentCompanyPolicy = p;
+        const modeEl = document.getElementById("policyFilterMode");
+        if (modeEl) modeEl.value = p.filter_mode || "blacklist_only";
+        const wlPromptEl = document.getElementById("policyWhitelistPrompt");
+        if (wlPromptEl) wlPromptEl.value = p.whitelist_prompt || "";
+        const blPromptEl = document.getElementById("policyBlacklistPrompt");
+        if (blPromptEl) blPromptEl.value = p.blacklist_prompt || "";
+        const autoAddEl = document.getElementById("policyAutoAdd");
+        if (autoAddEl) autoAddEl.checked = Boolean(p.auto_add);
       }
       if (cRes.ok) {
         const cData = await cRes.json();
@@ -2131,21 +2453,25 @@
 
     async function saveCompanyPolicy() {
       const btn = document.getElementById("savePolicyBtn");
-      btn.disabled = true;
+      if (btn) btn.disabled = true;
       try {
+        const payload = {
+          filter_mode: document.getElementById("policyFilterMode").value,
+          whitelist_prompt: document.getElementById("policyWhitelistPrompt").value.trim(),
+          blacklist_prompt: document.getElementById("policyBlacklistPrompt").value.trim(),
+          auto_add: document.getElementById("policyAutoAdd").checked
+        };
         const res = await api("/api/companies/policy", {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            filter_mode: document.getElementById("policyFilterMode").value,
-            whitelist_prompt: document.getElementById("policyWhitelistPrompt").value.trim(),
-            blacklist_prompt: document.getElementById("policyBlacklistPrompt").value.trim(),
-            auto_add: document.getElementById("policyAutoAdd").checked
-          })
+          body: JSON.stringify(payload)
         });
-        if (res.ok) showToast(t("ui.toast.policy_saved", {}, "Company rules saved."), "success");
+        if (res.ok) {
+          currentCompanyPolicy = await res.json();
+          showToast(t("ui.toast.policy_saved", {}, "Company rules saved."), "success");
+        }
       } finally {
-        btn.disabled = false;
+        if (btn) btn.disabled = false;
       }
     }
 
