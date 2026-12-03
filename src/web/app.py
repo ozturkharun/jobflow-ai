@@ -110,12 +110,12 @@ def get_storage_dep() -> StorageBackend:
 
 
 def get_engine_dep() -> JobSourceEngine:
-    """Resolve the default LinkedInPlaywrightEngine in headless mode."""
+    """Resolve the default LinkedInPlaywrightEngine using runtime settings."""
     settings = get_settings()
     return LinkedInPlaywrightEngine(
         profile_dir=Path(settings.browser_profile_dir),
-        headless=True,
-        fetch_descriptions=False,
+        headless=settings.headless,
+        fetch_descriptions=True,
     )
 
 
