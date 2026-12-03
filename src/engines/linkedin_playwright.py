@@ -502,15 +502,39 @@ class LinkedInPlaywrightEngine:
         except Exception:
             return ""
 
+    async def _get_main_text_lower(self, page: Page) -> str:
+        """Return lowercased text of <main> (or <body>) for fast status checks."""
+        try:
+            loc = page.locator("main").first
+            if await loc.count() > 0:
+                return (await loc.inner_text(timeout=2000)).lower()
+            return (await page.inner_text("body", timeout=2000)).lower()
+        except Exception:
+            return ""
+
     async def _is_already_applied(self, page: Page) -> bool:
         """Detect if the currently open LinkedIn job page is already applied."""
+        main_text = await self._get_main_text_lower(page)
+        already_applied_phrases = (
+            "başvuru durumu",
+            "başvuru gönderildi",
+            "başvuru görüntülendi",
+            "şirket sitesinde başvuru yapıldı",
+            "başvuru durumunu görüntüle",
+            "application status",
+            "application submitted",
+            "application viewed",
+            "applied on company website",
+            "view application",
+        )
+        if any(phrase in main_text for phrase in already_applied_phrases):
+            return True
+
         applied_loc = page.locator(
             'button:text-is("Başvuruldu"), '
             'button:text-is("Applied"), '
             'a:has-text("Başvuru durumunu görüntüle"), '
             'a:has-text("View application"), '
-            'button:has-text("Başvuru durumunu görüntüle"), '
-            'button:has-text("View application"), '
             '.artdeco-inline-feedback--success:has-text("Başvuruldu"), '
             '.artdeco-inline-feedback--success:has-text("Applied")'
         ).first
@@ -518,6 +542,14 @@ class LinkedInPlaywrightEngine:
             return await applied_loc.count() > 0 and await applied_loc.is_visible()
         except Exception:
             return False
+
+    async def _is_closed_job(self, page: Page) -> bool:
+        """Detect if the job posting is no longer accepting applications."""
+        main_text = await self._get_main_text_lower(page)
+        return (
+            "şu an başvuru kabul etmiyor" in main_text
+            or "no longer accepting applications" in main_text
+        )
 
     async def inspect_apply_flow(self, job_url: str) -> ApplyFlowSpec:
         """Open the Easy Apply modal without submitting and extract form fields."""
@@ -550,6 +582,14 @@ class LinkedInPlaywrightEngine:
                 is_easy_apply=False,
                 already_applied=True,
                 notes="Already applied on LinkedIn.",
+            )
+
+        if await self._is_closed_job(page):
+            return ApplyFlowSpec(
+                job_url=job_url,
+                external_job_id=job_id,
+                is_easy_apply=False,
+                notes="Job is no longer accepting applications.",
             )
 
         easy_apply_btn = page.locator(
