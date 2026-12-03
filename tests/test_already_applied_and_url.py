@@ -25,6 +25,7 @@ from src.core.models import (
 from src.db.base import Base
 from src.db.models import Job
 from src.db.session import create_db_engine, get_session_factory
+from src.engines.linkedin_playwright import LinkedInPlaywrightEngine
 from src.orchestrator import ScanOrchestrator
 from src.resume.schemas import CanonicalResume
 from src.resume.service import confirm_candidate_profile, upsert_candidate_profile
@@ -253,3 +254,46 @@ class TestAlreadyAppliedAndApplicationSource:
         assert "Simulated browser crash" in err_res.json()["detail"]
 
         db_engine.dispose()
+
+    @pytest.mark.parametrize(
+        ("page_text", "expected_already", "expected_closed"),
+        [
+            ("Başvuru durumu\nBaşvuru gönderildi", True, False),
+            ("Başvuru durumu\nŞirket sitesinde başvuru yapıldı", True, False),
+            ("Application status\nApplied on company website", True, False),
+            ("Şu an başvuru kabul etmiyor", False, True),
+            ("No longer accepting applications", False, True),
+            ("Easy Apply\nAbout the job", False, False),
+        ],
+    )
+    async def test_engine_already_applied_and_closed_job_phrases(
+        self, page_text: str, expected_already: bool, expected_closed: bool
+    ) -> None:
+        class _FakeLocator:
+            def __init__(self, text: str, count_val: int) -> None:
+                self._text = text
+                self._count_val = count_val
+                self.first = self
+
+            async def count(self) -> int:
+                return self._count_val
+
+            async def inner_text(self, timeout: int = 2000) -> str:
+                return self._text
+
+            async def is_visible(self) -> bool:
+                return self._count_val > 0
+
+        class _FakePage:
+            def locator(self, selector: str) -> _FakeLocator:
+                if selector == "main":
+                    return _FakeLocator(page_text, 1)
+                return _FakeLocator("", 0)
+
+            async def inner_text(self, selector: str, timeout: int = 2000) -> str:
+                return page_text
+
+        engine = LinkedInPlaywrightEngine()
+        fake_page = _FakePage()
+        assert await engine._is_already_applied(fake_page) is expected_already  # type: ignore[arg-type]
+        assert await engine._is_closed_job(fake_page) is expected_closed  # type: ignore[arg-type]
