@@ -140,7 +140,20 @@ class ScanOrchestrator:
             summary.error = status.message
             return summary
 
-        postings = await self.engine.search_jobs(criteria)
+        existing_ids = set(
+            self.session.scalars(
+                select(Job.external_job_id).where(
+                    Job.user_id == self.user_id,
+                    Job.source == "linkedin",
+                )
+            ).all()
+        )
+        effective_criteria = criteria.model_copy(
+            update={
+                "exclude_external_ids": existing_ids | set(criteria.exclude_external_ids)
+            }
+        )
+        postings = await self.engine.search_jobs(effective_criteria)
         summary.jobs_found = len(postings)
         scan_run.jobs_found = len(postings)
 

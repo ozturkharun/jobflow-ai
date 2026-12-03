@@ -76,7 +76,7 @@ def extract_job_id(text: str) -> str:
     return ""
 
 
-def _build_search_url(criteria: SearchCriteria) -> str:
+def _build_search_url(criteria: SearchCriteria, *, start: int = 0) -> str:
     """Construct a LinkedIn job search URL from SearchCriteria."""
     params: dict[str, str] = {"keywords": criteria.keywords}
     if criteria.location:
@@ -95,6 +95,8 @@ def _build_search_url(criteria: SearchCriteria) -> str:
         ]
         if mapped:
             params["f_E"] = ",".join(mapped)
+    if start > 0:
+        params["start"] = str(start)
     return f"https://www.linkedin.com/jobs/search/?{urlencode(params)}"
 
 
@@ -231,21 +233,13 @@ class LinkedInPlaywrightEngine:
         )
 
     async def search_jobs(self, criteria: SearchCriteria) -> list[RawJobPosting]:
-        """Search LinkedIn for job postings matching criteria."""
+        """Search LinkedIn for new job postings matching criteria, skipping excluded IDs."""
         page = await self._get_page()
-        search_url = _build_search_url(criteria)
-        logger.info("Searching LinkedIn jobs: %s", search_url)
+        excluded = set(criteria.exclude_external_ids)
+        seen_ids: set[str] = set()
+        postings: list[RawJobPosting] = []
+        max_pages = 5
 
-        await page.goto(search_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
-        await page.wait_for_timeout(1500)
-
-        requires_captcha, _ = await self._detect_gate(page)
-        if requires_captcha:
-            raise RuntimeError(
-                "LinkedIn CAPTCHA or security challenge encountered during search."
-            )
-
-        # Wait for SDUI authenticated cards, classic authenticated cards, or public guest cards
         card_selector = (
             'div[role="button"][componentkey^="job-card-component-ref-"], '
             "li.jobs-search-results__list-item, "
@@ -253,27 +247,59 @@ class LinkedInPlaywrightEngine:
             "ul.jobs-search__results-list li, "
             "div.base-card"
         )
-        try:
-            await page.wait_for_selector(card_selector, timeout=12_000)
-        except PlaywrightTimeoutError:
-            logger.warning("No job cards found on page: %s", page.url)
-            return []
 
-        # Scroll to ensure lazy-loaded cards populate up to criteria.limit
-        for _ in range(4):
-            await page.mouse.wheel(0, 1200)
-            await page.wait_for_timeout(500)
-            if (
-                await page.locator(card_selector).count() >= criteria.limit
-            ):
+        for page_idx in range(max_pages):
+            if len(postings) >= criteria.limit:
                 break
 
-        if await page.locator('div[role="button"][componentkey^="job-card-component-ref-"]').count() > 0:
-            postings = await self._parse_sdui_cards(page, criteria.limit)
-        elif await page.locator("ul.jobs-search__results-list li").count() > 0:
-            postings = await self._parse_public_cards(page, criteria.limit)
-        else:
-            postings = await self._parse_authenticated_cards(page, criteria.limit)
+            start = page_idx * 25
+            search_url = _build_search_url(criteria, start=start)
+            logger.info("Searching LinkedIn jobs (page %d): %s", page_idx + 1, search_url)
+
+            await page.goto(search_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+            await page.wait_for_timeout(1500)
+
+            requires_captcha, _ = await self._detect_gate(page)
+            if requires_captcha:
+                raise RuntimeError(
+                    "LinkedIn CAPTCHA or security challenge encountered during search."
+                )
+
+            try:
+                await page.wait_for_selector(card_selector, timeout=12_000)
+            except PlaywrightTimeoutError:
+                logger.warning("No job cards found on page: %s", page.url)
+                break
+
+            # Scroll to ensure lazy-loaded cards populate
+            for _ in range(4):
+                await page.mouse.wheel(0, 1200)
+                await page.wait_for_timeout(500)
+                if await page.locator(card_selector).count() >= 25:
+                    break
+
+            remaining = criteria.limit - len(postings)
+            if (
+                await page.locator(
+                    'div[role="button"][componentkey^="job-card-component-ref-"]'
+                ).count()
+                > 0
+            ):
+                page_postings = await self._parse_sdui_cards(
+                    page, remaining, exclude_ids=excluded, seen_ids=seen_ids
+                )
+            elif await page.locator("ul.jobs-search__results-list li").count() > 0:
+                page_postings = await self._parse_public_cards(
+                    page, remaining, exclude_ids=excluded, seen_ids=seen_ids
+                )
+            else:
+                page_postings = await self._parse_authenticated_cards(
+                    page, remaining, exclude_ids=excluded, seen_ids=seen_ids
+                )
+
+            postings.extend(page_postings)
+            if await page.locator(card_selector).count() == 0:
+                break
 
         if self.fetch_descriptions and postings:
             for idx, posting in enumerate(postings):
@@ -286,21 +312,29 @@ class LinkedInPlaywrightEngine:
         return postings
 
     async def _parse_sdui_cards(
-        self, page: Page, limit: int
+        self,
+        page: Page,
+        limit: int,
+        *,
+        exclude_ids: set[str] | None = None,
+        seen_ids: set[str] | None = None,
     ) -> list[RawJobPosting]:
         """Parse job postings from LinkedIn's authenticated SDUI search-results view."""
         cards = page.locator('div[role="button"][componentkey^="job-card-component-ref-"]')
-        count = min(await cards.count(), limit)
+        total_cards = await cards.count()
         results: list[RawJobPosting] = []
-        seen_ids: set[str] = set()
+        seen = seen_ids if seen_ids is not None else set()
+        excluded = exclude_ids or set()
 
-        for idx in range(count):
+        for idx in range(total_cards):
+            if len(results) >= limit:
+                break
             card = cards.nth(idx)
             ck = (await card.get_attribute("componentkey")) or ""
             job_id = extract_job_id(ck)
-            if not job_id or job_id in seen_ids:
+            if not job_id or job_id in seen or job_id in excluded:
                 continue
-            seen_ids.add(job_id)
+            seen.add(job_id)
 
             raw_text = await self._safe_text(card)
             lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
@@ -335,23 +369,31 @@ class LinkedInPlaywrightEngine:
         return results
 
     async def _parse_public_cards(
-        self, page: Page, limit: int
+        self,
+        page: Page,
+        limit: int,
+        *,
+        exclude_ids: set[str] | None = None,
+        seen_ids: set[str] | None = None,
     ) -> list[RawJobPosting]:
         """Parse job postings from LinkedIn's unauthenticated public search view."""
         cards = page.locator("ul.jobs-search__results-list > li")
-        count = min(await cards.count(), limit)
+        total_cards = await cards.count()
         results: list[RawJobPosting] = []
-        seen_ids: set[str] = set()
+        seen = seen_ids if seen_ids is not None else set()
+        excluded = exclude_ids or set()
 
-        for idx in range(count):
+        for idx in range(total_cards):
+            if len(results) >= limit:
+                break
             card = cards.nth(idx)
             link = card.locator("a.base-card__full-link").first
             href = (await link.get_attribute("href")) or ""
             urn = (await card.locator("[data-entity-urn]").first.get_attribute("data-entity-urn")) or ""
             job_id = extract_job_id(urn) or extract_job_id(href)
-            if not job_id or job_id in seen_ids:
+            if not job_id or job_id in seen or job_id in excluded:
                 continue
-            seen_ids.add(job_id)
+            seen.add(job_id)
 
             title = await self._safe_text(card.locator("h3.base-search-card__title").first)
             company = await self._safe_text(card.locator("h4.base-search-card__subtitle").first)
@@ -382,15 +424,23 @@ class LinkedInPlaywrightEngine:
         return results
 
     async def _parse_authenticated_cards(
-        self, page: Page, limit: int
+        self,
+        page: Page,
+        limit: int,
+        *,
+        exclude_ids: set[str] | None = None,
+        seen_ids: set[str] | None = None,
     ) -> list[RawJobPosting]:
         """Parse job postings from LinkedIn's authenticated search view."""
         cards = page.locator("li.jobs-search-results__list-item, div.job-card-container")
-        count = min(await cards.count(), limit)
+        total_cards = await cards.count()
         results: list[RawJobPosting] = []
-        seen_ids: set[str] = set()
+        seen = seen_ids if seen_ids is not None else set()
+        excluded = exclude_ids or set()
 
-        for idx in range(count):
+        for idx in range(total_cards):
+            if len(results) >= limit:
+                break
             card = cards.nth(idx)
             job_id = (await card.get_attribute("data-occludable-job-id")) or (
                 await card.get_attribute("data-job-id")
@@ -399,9 +449,9 @@ class LinkedInPlaywrightEngine:
             href = (await link.get_attribute("href")) or ""
             if not job_id:
                 job_id = extract_job_id(href)
-            if not job_id or job_id in seen_ids:
+            if not job_id or job_id in seen or job_id in excluded:
                 continue
-            seen_ids.add(job_id)
+            seen.add(job_id)
 
             title = await self._safe_text(link)
             company = await self._safe_text(

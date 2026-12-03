@@ -29,6 +29,7 @@ class SearchCriteria(BaseModel):
     experience_levels: list[str] = Field(default_factory=list)
     posted_within_days: int | None = Field(default=None, ge=1)
     limit: int = Field(default=25, ge=1, le=100)
+    exclude_external_ids: set[str] = Field(default_factory=set)
 
 
 class RawJobPosting(BaseModel):
