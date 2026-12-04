@@ -76,8 +76,11 @@
     },
     "scan": {
       "title": "Yeni İş Taraması",
+      "keywords_label": "Anahtar Kelimeler",
       "keywords_placeholder": "Anahtar kelimeler (örn. Python Developer)",
+      "location_label": "Konum",
       "location_placeholder": "Konum (örn. Remote, İstanbul)",
+      "min_score_label": "Min. Skor",
       "easy_apply_only": "Yalnızca Kolay Başvuru",
       "limit_label": "Limit",
       "run_btn": "Taramayı Başlat",
@@ -335,6 +338,13 @@
       "llm_saved": "LLM ayarları kaydedildi.",
       "scan_done": "Tarama tamamlandı.",
       "error_generic": "İşlem başarısız oldu."
+    },
+    "common": {
+      "refresh_jobs": "İlan Listesini Yenile",
+      "refresh_cvs": "CV Listesini Yenile",
+      "refresh_qa": "Soru-Cevap Hafızasını Yenile",
+      "refresh_runs": "Tarama Geçmişini Yenile",
+      "refresh_settings": "Sistem Bilgilerini Yenile"
     }
   }
 }

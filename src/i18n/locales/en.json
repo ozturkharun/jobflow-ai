@@ -76,8 +76,11 @@
     },
     "scan": {
       "title": "New Job Scan",
+      "keywords_label": "Keywords",
       "keywords_placeholder": "Keywords (e.g. Python Developer)",
+      "location_label": "Location",
       "location_placeholder": "Location (e.g. Remote, Istanbul)",
+      "min_score_label": "Min Score",
       "easy_apply_only": "Easy Apply Only",
       "limit_label": "Limit",
       "run_btn": "Run Scan",
@@ -335,6 +338,13 @@
       "llm_saved": "LLM settings saved.",
       "scan_done": "Scan completed.",
       "error_generic": "Operation failed."
+    },
+    "common": {
+      "refresh_jobs": "Refresh Job List",
+      "refresh_cvs": "Refresh CV List",
+      "refresh_qa": "Refresh Q&A Memory",
+      "refresh_runs": "Refresh Scan Runs",
+      "refresh_settings": "Refresh System Info"
     }
   }
 }

@@ -306,6 +306,11 @@
       font-family: inherit;
     }
 
+    input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+    select {
+      height: 40px;
+    }
+
     input[type="checkbox"] {
       width: auto;
       accent-color: var(--primary);
@@ -670,12 +675,14 @@
     }
 
     details.company-details > summary {
+      list-style: none;
       cursor: pointer;
       font-size: 12px;
       font-weight: 600;
       color: var(--text-muted);
       user-select: none;
     }
+    details.company-details > summary::-webkit-details-marker { display: none; }
 
     .spinner {
       width: 13px;
@@ -775,13 +782,14 @@
       <div class="card">
         <div class="card-header">
           <h3 class="card-title" data-i18n="ui.scan.title">New Job Scan</h3>
-          <button class="secondary sm" onclick="loadJobs()">↻</button>
         </div>
-        <div class="row">
+        <div class="row" style="align-items: end;">
           <div class="field" style="flex: 2 1 220px;">
+            <label for="scanKeywords" data-i18n="ui.scan.keywords_label">Keywords</label>
             <input id="scanKeywords" type="text" data-i18n-placeholder="ui.scan.keywords_placeholder" placeholder="Keywords (e.g. Python Developer)" />
           </div>
           <div class="field" style="flex: 1 1 160px;">
+            <label for="scanLocation" data-i18n="ui.scan.location_label">Location</label>
             <input id="scanLocation" type="text" data-i18n-placeholder="ui.scan.location_placeholder" placeholder="Location (e.g. Remote, Istanbul)" />
           </div>
           <div class="field" style="flex: 0 1 100px;">
@@ -789,7 +797,7 @@
             <input id="scanLimit" type="number" min="1" max="50" value="10" />
           </div>
           <div class="field" style="flex: 0 1 110px;">
-            <label for="scanMinScore">Min Score</label>
+            <label for="scanMinScore" data-i18n="ui.scan.min_score_label">Min Score</label>
             <input id="scanMinScore" type="number" min="0" max="100" value="60" />
           </div>
         </div>
@@ -804,7 +812,7 @@
         </div>
 
         <details class="company-details" style="margin-top: 12px;">
-          <summary data-i18n="ui.scan.filters_toggle">Advanced Filters</summary>
+          <summary>▾ <span data-i18n="ui.scan.filters_toggle">Advanced Filters</span></summary>
           <div class="grid-2" style="margin-top: 10px;">
             <div class="field">
               <label for="scanDatePosted" data-i18n="ui.scan.date_posted_label">Date Posted</label>
@@ -857,7 +865,18 @@
         </details>
       </div>
 
-      <div id="jobFilters" class="filter-bar"></div>
+      <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 14px;">
+        <div id="jobFilters" class="filter-bar" style="margin-bottom: 0;"></div>
+        <button
+          id="refreshJobsBtn"
+          type="button"
+          class="secondary sm"
+          onclick="loadJobs()"
+          data-i18n-title="ui.common.refresh_jobs"
+          title="Refresh Job List"
+          aria-label="Refresh Job List"
+        >↻ <span data-i18n="ui.common.refresh_jobs">Refresh Job List</span></button>
+      </div>
       <div id="jobsList"></div>
     </section>
 
@@ -871,7 +890,13 @@
           </div>
           <div class="row">
             <button id="openCvUploadModalBtn" onclick="openCvUploadModal()" data-i18n="ui.cv.upload_modal_btn">+ Upload New CV</button>
-            <button class="secondary sm" onclick="loadCVVersions()">↻</button>
+            <button
+              class="secondary sm"
+              onclick="loadCVVersions()"
+              data-i18n-title="ui.common.refresh_cvs"
+              title="Refresh CV List"
+              aria-label="Refresh CV List"
+            >↻</button>
           </div>
         </div>
         <div id="cvVersionsList"></div>
@@ -896,7 +921,13 @@
       <div class="card">
         <div class="card-header">
           <h3 class="card-title" data-i18n="ui.notifications.qa_title">Learned Q&amp;A Memory</h3>
-          <button class="secondary sm" onclick="loadQAMemory()">↻</button>
+          <button
+            class="secondary sm"
+            onclick="loadQAMemory()"
+            data-i18n-title="ui.common.refresh_qa"
+            title="Refresh Q&A Memory"
+            aria-label="Refresh Q&A Memory"
+          >↻</button>
         </div>
         <div id="qaMemoryList"></div>
       </div>
@@ -904,7 +935,13 @@
       <div class="card">
         <div class="card-header">
           <h3 class="card-title" data-i18n="ui.notifications.runs_title">Recent Scan Runs</h3>
-          <button class="secondary sm" onclick="loadScanRuns()">↻</button>
+          <button
+            class="secondary sm"
+            onclick="loadScanRuns()"
+            data-i18n-title="ui.common.refresh_runs"
+            title="Refresh Scan Runs"
+            aria-label="Refresh Scan Runs"
+          >↻</button>
         </div>
         <div id="scanRunsList"></div>
       </div>
@@ -941,7 +978,13 @@
         <div class="card">
           <div class="card-header">
             <h3 class="card-title" data-i18n="ui.settings.runtime_title">Runtime Settings &amp; Scheduler</h3>
-            <button class="secondary sm" onclick="loadSettingsAndBlacklist()">↻</button>
+            <button
+              class="secondary sm"
+              onclick="loadSettingsAndBlacklist()"
+              data-i18n-title="ui.common.refresh_settings"
+              title="Refresh System Info"
+              aria-label="Refresh System Info"
+            >↻</button>
           </div>
           <div id="settingsGrid" class="grid-3"></div>
           <pre id="settingsBox" class="hidden" style="margin-top: 12px;"></pre>
@@ -1032,7 +1075,7 @@
           <h3 class="card-title" data-i18n="ui.cv.upload_title">Upload Resume</h3>
           <p class="muted" style="margin: 2px 0 0;" data-i18n="ui.cv.upload_hint">PDF, Word (.doc, .docx) or TXT (.txt, .md)</p>
         </div>
-        <button type="button" class="ghost sm" onclick="closeCvUploadModal()">✕</button>
+        <button type="button" class="ghost sm" onclick="closeCvUploadModal()" data-i18n-title="ui.cv.cancel_btn" title="Cancel" aria-label="Cancel">✕</button>
       </div>
       <div class="row">
         <div class="field" style="flex: 2 1 220px;">
@@ -1088,7 +1131,7 @@
         <h3 id="pdfPreviewTitle" class="card-title" data-i18n="ui.cv.preview_title">CV Preview</h3>
         <div class="row">
           <button id="pdfPreviewDownloadBtn" type="button" class="secondary sm" data-i18n="ui.cv.download_btn">Download</button>
-          <button type="button" class="ghost sm" onclick="closePdfPreviewModal()">✕</button>
+          <button type="button" class="ghost sm" onclick="closePdfPreviewModal()" data-i18n-title="ui.cv.cancel_btn" title="Cancel" aria-label="Cancel">✕</button>
         </div>
       </div>
       <iframe id="pdfPreviewFrame" title="CV Preview" style="width: 100%; height: 70vh; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff;"></iframe>
@@ -1103,7 +1146,7 @@
           <h3 class="card-title" data-i18n="ui.jobs.apply_modal_title">Choose CV &amp; Apply</h3>
           <div id="applyModalJobSubtitle" class="muted" style="font-size: 12px;"></div>
         </div>
-        <button type="button" class="ghost sm" onclick="closeApplyModal()">✕</button>
+        <button type="button" class="ghost sm" onclick="closeApplyModal()" data-i18n-title="ui.cv.cancel_btn" title="Cancel" aria-label="Cancel">✕</button>
       </div>
 
       <div class="row" style="margin-bottom: 12px; gap: 16px;">
@@ -1230,7 +1273,10 @@
       document.querySelectorAll("[data-i18n-title]").forEach(el => {
         const key = el.getAttribute("data-i18n-title");
         const txt = t(key, {}, "");
-        if (txt) el.title = txt;
+        if (txt) {
+          el.title = txt;
+          el.setAttribute("aria-label", txt);
+        }
       });
 
       const theme = document.documentElement.getAttribute("data-theme") || "dark";
@@ -1306,7 +1352,8 @@
         el.innerHTML = "";
         return;
       }
-      el.innerHTML = `<span>${escapeHtml(msg)}</span><button class="ghost sm" onclick="showError('')">✕</button>`;
+      const closeTxt = escapeHtml(t("ui.cv.cancel_btn", {}, "Close"));
+      el.innerHTML = `<span>${escapeHtml(msg)}</span><button class="ghost sm" onclick="showError('')" title="${closeTxt}" aria-label="${closeTxt}">✕</button>`;
       el.classList.remove("hidden");
     }
 
@@ -2766,6 +2813,7 @@
                       class="ghost sm"
                       onclick="scanFeatureModels('${feat}')"
                       title="${escapeHtml(t("ui.settings.scan_models_btn", {}, "Scan Models"))}"
+                      aria-label="${escapeHtml(t("ui.settings.scan_models_btn", {}, "Scan Models"))}"
                       style="position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 4px 8px; border: none; background: transparent; color: var(--text-muted);"
                     >↻</button>
                   </div>
@@ -2824,7 +2872,7 @@
                       </select>
                     </div>
                     <div>
-                      <button type="button" class="ghost sm remove-fallback-btn" onclick="removeFeatureFallback('${feat}')" title="${escapeHtml(t("ui.prefs.remove_fallback_btn", {}, "Remove Fallback"))}">✕</button>
+                      <button type="button" class="ghost sm remove-fallback-btn" onclick="removeFeatureFallback('${feat}')" title="${escapeHtml(t("ui.prefs.remove_fallback_btn", {}, "Remove Fallback"))}" aria-label="${escapeHtml(t("ui.prefs.remove_fallback_btn", {}, "Remove Fallback"))}">✕</button>
                     </div>
                   </div>
                 </div>
@@ -2932,6 +2980,7 @@
                 <button
                   type="button"
                   class="ghost sm company-info-btn"
+                  title="${escapeHtml(t("ui.companies.info_btn_title", {}, "Why added"))}"
                   aria-label="${escapeHtml(t("ui.companies.info_btn_title", {}, "Why added"))}"
                   style="padding: 2px 6px; border: none; font-size: 13px;"
                 >ⓘ</button>
@@ -2959,14 +3008,14 @@
       wlEl.innerHTML = whitelisted.length
         ? whitelisted.map(c => companyRowHtml(c, `
             <button class="ghost sm" onclick="patchCompany(${c.id}, {is_blacklisted: true, is_whitelisted: false})">${escapeHtml(t("ui.settings.toggle_blacklist_btn", {}, "Move to Blacklist"))}</button>
-            <button class="danger sm" onclick="patchCompany(${c.id}, {is_whitelisted: false})">✕</button>
+            <button class="danger sm" onclick="patchCompany(${c.id}, {is_whitelisted: false})" title="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}" aria-label="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}">✕</button>
           `)).join("")
         : `<p class="muted" style="margin:0;">-</p>`;
 
       blEl.innerHTML = blacklisted.length
         ? blacklisted.map(c => companyRowHtml(c, `
             <button class="ghost sm" onclick="patchCompany(${c.id}, {is_whitelisted: true, is_blacklisted: false})">${escapeHtml(t("ui.settings.toggle_whitelist_btn", {}, "Move to Whitelist"))}</button>
-            <button class="secondary sm" onclick="patchCompany(${c.id}, {is_blacklisted: false})">✕</button>
+            <button class="secondary sm" onclick="patchCompany(${c.id}, {is_blacklisted: false})" title="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}" aria-label="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}">✕</button>
           `)).join("")
         : `<p class="muted" style="margin:0;">-</p>`;
     }
