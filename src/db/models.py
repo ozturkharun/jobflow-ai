@@ -46,6 +46,11 @@ class Company(TimestampMixin, Base):
     company_profile_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON, nullable=True
     )
+    ai_score: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ai_confidence: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    ai_score_breakdown_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON, nullable=True
+    )
 
     jobs: Mapped[list[Job]] = relationship(back_populates="company")
 

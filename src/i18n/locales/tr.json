@@ -148,6 +148,9 @@
       },
       "matched_skills": "Eşleşen",
       "missing_skills": "Eksik",
+      "match_score_label": "İlan",
+      "company_score_label": "Şirket",
+      "company_low_conf_hint": "Veri sınırlı · Güven: %{confidence}",
       "tailor_btn": "CV'yi İlana Uyarla",
       "download_pdf_btn": "Uyarlanmış PDF İndir",
       "choose_cv_apply_btn": "CV Seç ve Başvur",
@@ -342,7 +345,12 @@
       "employees": "Çalışan Sayısı",
       "locations": "Konumlar",
       "about": "Hakkında",
-      "ai_assessment": "AI Değerlendirmesi"
+      "ai_assessment": "AI Değerlendirmesi",
+      "ai_score_label": "AI Skoru",
+      "confidence_label": "Güven",
+      "breakdown_whitelist": "Beyaz Liste Uyumu",
+      "breakdown_blacklist": "Kara Liste Temizliği",
+      "breakdown_clarity": "Profil Netliği"
     },
     "toast": {
       "saved": "Kaydedildi.",

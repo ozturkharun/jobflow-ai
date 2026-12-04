@@ -148,6 +148,9 @@
       },
       "matched_skills": "Matched",
       "missing_skills": "Missing",
+      "match_score_label": "Job",
+      "company_score_label": "Company",
+      "company_low_conf_hint": "Limited data · Confidence: {confidence}%",
       "tailor_btn": "Tailor CV",
       "download_pdf_btn": "Download Tailored PDF",
       "choose_cv_apply_btn": "Choose CV & Apply",
@@ -342,7 +345,12 @@
       "employees": "Employees",
       "locations": "Locations",
       "about": "About",
-      "ai_assessment": "AI Assessment"
+      "ai_assessment": "AI Assessment",
+      "ai_score_label": "AI Score",
+      "confidence_label": "Confidence",
+      "breakdown_whitelist": "Whitelist Fit",
+      "breakdown_blacklist": "Blacklist Safety",
+      "breakdown_clarity": "Profile Clarity"
     },
     "toast": {
       "saved": "Saved.",

@@ -13,10 +13,16 @@ from pydantic import BaseModel
 from sqlalchemy import inspect, select
 from sqlalchemy.orm import Session
 
-from src.companies import CompanyQualificationResult, CompanyQualifier, load_whitelisted_companies
+from src.companies import (
+    CompanyQualificationResult,
+    CompanyQualifier,
+    CompanyScoreBreakdown,
+    compute_company_score,
+    load_whitelisted_companies,
+)
 from src.core.models import RawJobPosting
 from src.db.base import Base
-from src.db.models import Company, CompanyPolicy
+from src.db.models import Company, CompanyPolicy, Job, JobEvaluation
 from src.db.session import create_db_engine, get_session_factory
 from src.matching.pre_filter import PreFilterConfig, pre_filter_job
 from src.web.app import create_app, get_db_session, get_llm_dep
@@ -149,7 +155,13 @@ class TestCompanyMigrationAndQualifier:
         plain_row = migrated_company_session.scalars(
             select(Company).where(Company.name == "Plain Corp")
         ).first()
-        assert plain_row is None
+        assert plain_row is not None
+        assert plain_row.is_whitelisted is False
+        assert plain_row.is_blacklisted is False
+        assert plain_row.ai_score is not None
+        assert 45 <= plain_row.ai_score <= 74
+        assert plain_row.ai_confidence is not None
+        assert plain_row.ai_score_breakdown_json is not None
 
     def test_pre_filter_across_filter_modes(
         self, migrated_company_session: Session
@@ -366,3 +378,121 @@ class TestCompanyPolicyWebAPIs:
             migrated_company_session, "Acme Robotics", context_text="", policy=policy
         )
         assert seen_prompts and "Robotics" in seen_prompts[0] and "Zurich" in seen_prompts[0]
+
+    def test_compute_company_score_formulas_bands_and_fallback(self) -> None:
+        bd = CompanyScoreBreakdown(whitelist_fit=90, blacklist_safety=80, profile_clarity=60)
+        # Both prompts: round(0.50*90 + 0.35*80 + 0.15*60) = round(45+28+9) = 82
+        s_both, info_both = compute_company_score(
+            "whitelist", bd, has_whitelist_prompt=True, has_blacklist_prompt=True, confidence=85
+        )
+        assert s_both == 82 and info_both["formula"] == "wl_50_bl_35_clarity_15"
+
+        # Blacklist-only: round(0.75*80 + 0.25*60) = 75 -> band-locked to neutral (45..74)
+        s_bl, info_bl = compute_company_score(
+            "neutral", bd, has_whitelist_prompt=False, has_blacklist_prompt=True
+        )
+        assert s_bl == 74 and info_bl["formula"] == "bl_75_clarity_25"
+
+        # Whitelist-only: round(0.80*90 + 0.20*60) = 84
+        s_wl, info_wl = compute_company_score(
+            "whitelist", bd, has_whitelist_prompt=True, has_blacklist_prompt=False
+        )
+        assert s_wl == 84 and info_wl["formula"] == "wl_80_clarity_20"
+
+        # Band locking: blacklist <= 44, whitelist >= 75
+        s_b_lock, _ = compute_company_score(
+            "blacklist",
+            CompanyScoreBreakdown(whitelist_fit=99, blacklist_safety=99, profile_clarity=99),
+            has_whitelist_prompt=True,
+            has_blacklist_prompt=True,
+        )
+        assert s_b_lock == 44
+        s_w_lock, _ = compute_company_score(
+            "whitelist",
+            CompanyScoreBreakdown(whitelist_fit=10, blacklist_safety=10, profile_clarity=10),
+            has_whitelist_prompt=True,
+            has_blacklist_prompt=True,
+        )
+        assert s_w_lock == 75
+
+        # Fallback when sub-scores omitted
+        s_fb, info_fb = compute_company_score(
+            "whitelist",
+            CompanyScoreBreakdown(),
+            has_whitelist_prompt=True,
+            has_blacklist_prompt=True,
+            confidence=50,
+        )
+        assert 75 <= s_fb <= 100 and info_fb["formula"] == "band_default_fallback"
+
+    def test_jobs_companies_and_qualify_expose_ai_scores(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        db_url = f"sqlite:///{(tmp_path / 'scores_api.db').as_posix()}"
+        monkeypatch.setenv("DATABASE_URL", db_url)
+        monkeypatch.setenv("AUTH_MODE", "none")
+        monkeypatch.setenv("JOBFLOW_LLM_SETTINGS_PATH", str(tmp_path / "llm.json"))
+        monkeypatch.setenv("JOBFLOW_SYSTEM_SETTINGS_PATH", str(tmp_path / "sys.json"))
+
+        engine = create_db_engine(db_url)
+        Base.metadata.create_all(bind=engine)
+        factory = get_session_factory(engine)
+        with factory() as s:
+            comp = Company(
+                user_id="default_user",
+                name="Stripe",
+                is_whitelisted=True,
+                ai_score=91,
+                ai_confidence=95,
+                ai_score_breakdown_json={"whitelist_fit": 94, "blacklist_safety": 96, "profile_clarity": 85},
+            )
+            s.add(comp)
+            s.flush()
+            job = Job(
+                user_id="default_user",
+                company_id=comp.id,
+                source="linkedin",
+                external_job_id="777",
+                title="Staff Engineer",
+                company_name="Stripe",
+                url="https://linkedin.com/jobs/view/777/",
+            )
+            s.add(job)
+            s.flush()
+            s.add(JobEvaluation(job_id=job.id, score=84, reasoning="Great fit", decision="AWAITING_APPROVAL"))
+            s.commit()
+
+        app = create_app()
+
+        def _db():
+            s = factory()
+            try:
+                yield s
+            finally:
+                s.close()
+
+        app.dependency_overrides[get_db_session] = _db
+        app.dependency_overrides[get_llm_dep] = lambda: _MockCompanyLLM(decision_map={"Stripe": "whitelist"})
+
+        with TestClient(app) as client:
+            # No prompts -> company_ai_enabled is False
+            j1 = client.get("/api/jobs").json()
+            assert j1["company_ai_enabled"] is False
+            assert j1["jobs"][0]["company"]["ai_score"] == 91
+            assert j1["jobs"][0]["company"]["ai_confidence"] == 95
+            assert j1["jobs"][0]["company"]["ai_score_breakdown_json"]["whitelist_fit"] == 94
+
+            # Add prompts -> company_ai_enabled is True
+            client.put(
+                "/api/companies/policy",
+                json={"filter_mode": "auto_qualify", "whitelist_prompt": "Fintech product"},
+            )
+            j2 = client.get("/api/jobs").json()
+            assert j2["company_ai_enabled"] is True
+
+            comps = client.get("/api/companies").json()["companies"]
+            assert comps[0]["ai_score"] == 91 and comps[0]["ai_confidence"] == 95
+
+            qual = client.post("/api/companies/qualify", json={"company_name": "Stripe"}).json()
+            assert "company_score" in qual and qual["company_score"] is not None
+            assert "confidence" in qual and "score_breakdown" in qual

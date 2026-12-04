@@ -1274,6 +1274,16 @@ def create_app() -> FastAPI:
         if status_filter:
             stmt = stmt.where(Job.status == status_filter)
         jobs = session.scalars(stmt.order_by(Job.id.desc())).all()
+        policy = session.scalars(
+            select(CompanyPolicy).where(CompanyPolicy.user_id == user_id)
+        ).first()
+        company_ai_enabled = bool(
+            policy is not None
+            and (
+                (policy.whitelist_prompt or "").strip()
+                or (policy.blacklist_prompt or "").strip()
+            )
+        )
         items = []
         for job in jobs:
             latest_eval = session.scalars(
@@ -1329,13 +1339,20 @@ def create_app() -> FastAPI:
                             "linkedin_url": comp_obj.linkedin_url,
                             "company_profile_json": comp_obj.company_profile_json,
                             "notes": comp_obj.notes,
+                            "ai_score": comp_obj.ai_score,
+                            "ai_confidence": comp_obj.ai_confidence,
+                            "ai_score_breakdown_json": comp_obj.ai_score_breakdown_json,
                         }
                         if comp_obj is not None
                         else None
                     ),
                 }
             )
-        return {"count": len(items), "jobs": items}
+        return {
+            "count": len(items),
+            "company_ai_enabled": company_ai_enabled,
+            "jobs": items,
+        }
 
     @app.post("/api/jobs/{job_id}/approve")
     async def approve_job(
@@ -1837,6 +1854,9 @@ def create_app() -> FastAPI:
                     "linkedin_url": c.linkedin_url,
                     "company_profile_json": c.company_profile_json,
                     "notes": c.notes,
+                    "ai_score": c.ai_score,
+                    "ai_confidence": c.ai_confidence,
+                    "ai_score_breakdown_json": c.ai_score_breakdown_json,
                 }
                 for c in rows
             ]
@@ -2035,6 +2055,10 @@ def create_app() -> FastAPI:
         engine: JobSourceEngine = Depends(get_engine_dep),
     ) -> dict[str, Any]:
         llm = _resolve_task_llm(request, "match")
+        try:
+            company_llm = _resolve_task_llm(request, "company_qualifier")
+        except HTTPException:
+            company_llm = llm
         settings = get_settings()
         criteria = SearchCriteria(
             keywords=payload.keywords,
@@ -2058,6 +2082,7 @@ def create_app() -> FastAPI:
                 session,
                 engine,
                 llm,
+                company_llm=company_llm,
                 min_match_score=payload.min_score,
                 mode=scan_mode,  # type: ignore[arg-type]
                 dry_run=settings.dry_run,

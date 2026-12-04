@@ -666,6 +666,17 @@
       visibility: visible;
     }
 
+    .info-tip {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      color: var(--amber);
+      cursor: help;
+      padding: 0 2px;
+      line-height: 1;
+    }
+
     details.company-details {
       margin-top: 10px;
       border: 1px solid var(--border);
@@ -1513,7 +1524,42 @@
       if (score === null || score === undefined) return "";
       const n = Number(score);
       const cls = n >= 75 ? "badge-green" : n >= 50 ? "badge-amber" : "badge-red";
-      return `<span class="badge ${cls}">${n}</span>`;
+      return `<span class="badge ${cls}">${escapeHtml(t("ui.jobs.match_score_label", {}, "Job"))}: ${n}</span>`;
+    }
+
+    function companyScoreBadgeClass(score) {
+      const n = Number(score);
+      return n >= 75 ? "badge-green" : n >= 45 ? "badge-amber" : "badge-red";
+    }
+
+    function renderScoreBreakdownPills(bd) {
+      if (!bd || typeof bd !== "object") return "";
+      const items = [
+        { key: "whitelist_fit", labelKey: "ui.companies.breakdown_whitelist", fallback: "Whitelist Fit" },
+        { key: "blacklist_safety", labelKey: "ui.companies.breakdown_blacklist", fallback: "Blacklist Safety" },
+        { key: "profile_clarity", labelKey: "ui.companies.breakdown_clarity", fallback: "Profile Clarity" }
+      ].filter(item => bd[item.key] !== null && bd[item.key] !== undefined);
+      if (!items.length) return "";
+      return `
+        <div class="row" style="gap: 6px; margin-top: 6px; flex-wrap: wrap;">
+          ${items.map(item => `<span class="badge">${escapeHtml(t(item.labelKey, {}, item.fallback))}: ${Number(bd[item.key])}/100</span>`).join("")}
+        </div>
+      `;
+    }
+
+    let companyAiEnabled = false;
+
+    function companyScoreBadgeHtml(j) {
+      const aiOn = companyAiEnabled || Boolean((currentCompanyPolicy.whitelist_prompt || "").trim() || (currentCompanyPolicy.blacklist_prompt || "").trim());
+      if (!aiOn || !j.company || j.company.ai_score === null || j.company.ai_score === undefined) return "";
+      const s = Number(j.company.ai_score);
+      const cls = companyScoreBadgeClass(s);
+      const conf = j.company.ai_confidence;
+      const lowConf = conf !== null && conf !== undefined && Number(conf) < 60;
+      const tip = lowConf
+        ? ` <span class="tooltip-wrap"><span class="info-tip" tabindex="0">ⓘ</span><span class="tooltip-bubble" role="tooltip">${escapeHtml(t("ui.jobs.company_low_conf_hint", { confidence: Number(conf) }, `Limited data · Confidence: ${Number(conf)}%`))}</span></span>`
+        : "";
+      return `<span class="badge ${cls}">${escapeHtml(t("ui.jobs.company_score_label", {}, "Company"))}: ${s}</span>${tip}`;
     }
 
     function statusBadgeHtml(statusVal) {
@@ -1638,12 +1684,24 @@
       const locations = Array.isArray(p.locations) ? p.locations.join(", ") : (p.headquarters || p.locations || "");
       const about = p.about || p.summary || "";
       const assessment = comp.notes || p.ai_assessment || "";
-      if (!industry && !employees && !locations && !about && !assessment) return "";
+      const hasAiScore = comp.ai_score !== null && comp.ai_score !== undefined;
+      if (!hasAiScore && !industry && !employees && !locations && !about && !assessment) return "";
+
+      const aiScoreHtml = hasAiScore ? `
+        <div style="margin-bottom: 6px;">
+          <div class="row" style="gap: 6px; flex-wrap: wrap;">
+            <span class="badge ${companyScoreBadgeClass(comp.ai_score)}">${escapeHtml(t("ui.companies.ai_score_label", {}, "AI Score"))}: ${Number(comp.ai_score)}/100</span>
+            ${(comp.ai_confidence !== null && comp.ai_confidence !== undefined) ? `<span class="badge ${Number(comp.ai_confidence) < 60 ? "badge-amber" : ""}">${escapeHtml(t("ui.companies.confidence_label", {}, "Confidence"))}: ${Number(comp.ai_confidence)}%</span>` : ""}
+          </div>
+          ${renderScoreBreakdownPills(comp.ai_score_breakdown_json)}
+        </div>
+      ` : "";
 
       return `
         <details class="company-details">
           <summary>▾ ${escapeHtml(t("ui.companies.details_toggle", {}, "Company Info & AI Assessment"))}</summary>
           <div style="margin-top: 8px; font-size: 12px; color: var(--text-soft);">
+            ${aiScoreHtml}
             ${industry ? `<div><strong>${escapeHtml(t("ui.companies.industry", {}, "Industry"))}:</strong> ${escapeHtml(industry)}</div>` : ""}
             ${employees ? `<div><strong>${escapeHtml(t("ui.companies.employees", {}, "Employees"))}:</strong> ${escapeHtml(employees)}</div>` : ""}
             ${locations ? `<div><strong>${escapeHtml(t("ui.companies.locations", {}, "Locations"))}:</strong> ${escapeHtml(locations)}</div>` : ""}
@@ -1672,6 +1730,7 @@
                   <a href="${safeUrl(j.url)}" target="_blank" rel="noopener noreferrer" style="font-size: 16px; font-weight: 700;">${escapeHtml(j.title)} ↗</a>
                   ${jobSingleBadgeHtml(j)}
                   ${scoreBadgeHtml(j.score)}
+                  ${companyScoreBadgeHtml(j)}
                 </div>
                 <div class="job-meta">
                   ${escapeHtml(j.company_name)}
@@ -1704,6 +1763,7 @@
       const res = await api("/api/jobs");
       if (!res.ok) return;
       const data = await res.json();
+      companyAiEnabled = Boolean(data.company_ai_enabled);
       allJobs = data.jobs || [];
       renderJobFilters();
       renderJobs();
@@ -3205,10 +3265,19 @@
       const infoText = c.notes && c.notes.trim() ? escapeHtml(c.notes.trim()) : "";
       const profileHtml = renderCompanyProfileSummary(c.company_profile_json);
       const isEnriching = c.enrichment_status === "pending" || c.enrichment_status === "enriching";
+      const hasScore = c.ai_score !== null && c.ai_score !== undefined;
+      const scoreBadge = hasScore
+        ? `<span class="badge ${companyScoreBadgeClass(c.ai_score)}">${escapeHtml(t("ui.companies.ai_score_label", {}, "AI Score"))}: ${Number(c.ai_score)}/100</span>`
+        : "";
+      const confBadge = (hasScore && c.ai_confidence !== null && c.ai_confidence !== undefined)
+        ? `<span class="badge ${Number(c.ai_confidence) < 60 ? "badge-amber" : ""}">${escapeHtml(t("ui.companies.confidence_label", {}, "Confidence"))}: ${Number(c.ai_confidence)}%</span>`
+        : "";
       return `
         <div class="list-row">
-          <div class="row" style="gap: 6px; min-width: 0; flex: 1 1 140px;">
+          <div class="row" style="gap: 6px; min-width: 0; flex: 1 1 140px; flex-wrap: wrap;">
             <strong>${escapeHtml(c.name)}</strong>
+            ${scoreBadge}
+            ${confBadge}
             ${isEnriching ? `<span class="badge badge-blue" title="${escapeHtml(t("ui.companies.gathering_info", {}, "Gathering company info..."))}"><span class="spinner"></span></span>` : ""}
             ${hasInfo ? `
               <span class="tooltip-wrap">
@@ -3436,12 +3505,17 @@
         const usedCfgHtml = cfgParts.length
           ? `<div class="muted" style="margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 11px;">${escapeHtml(t("ui.settings.ai_test_used_config", {}, "Checked with"))}: ${escapeHtml(cfgParts.join(" · "))}</div>`
           : "";
+        const aiScoreBadge = (data.company_score !== null && data.company_score !== undefined)
+          ? `<span class="badge ${companyScoreBadgeClass(data.company_score)}">${escapeHtml(t("ui.companies.ai_score_label", {}, "AI Score"))}: ${Number(data.company_score)}/100</span>`
+          : "";
         box.innerHTML = `
-          <div class="row">
+          <div class="row" style="gap: 6px; flex-wrap: wrap;">
             <strong>${escapeHtml(companyName)}</strong>
+            ${aiScoreBadge}
             <span class="badge ${clsMap[data.decision] || "badge"}">${escapeHtml(decisionLabel)}</span>
-            <span class="badge">${Number(data.confidence ?? 0)}%</span>
+            <span class="badge">${escapeHtml(t("ui.companies.confidence_label", {}, "Confidence"))}: ${Number(data.confidence ?? 0)}%</span>
           </div>
+          ${renderScoreBreakdownPills(data.score_breakdown)}
           ${data.reasoning ? `<div style="margin-top: 6px; color: var(--text-soft);">${escapeHtml(data.reasoning)}</div>` : ""}
           ${renderCompanyProfileSummary(data.extracted_profile)}
           ${usedCfgHtml}

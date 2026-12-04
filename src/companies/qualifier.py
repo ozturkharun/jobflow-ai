@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from src.companies.schemas import CompanyQualificationResult
+from src.companies.schemas import (
+    CompanyQualificationResult,
+    CompanyScoreBreakdown,
+)
 from src.config import get_settings
 from src.db.models import Company, CompanyPolicy
 from src.llm.base import LLMProvider
@@ -20,9 +24,65 @@ _QUALIFY_SYSTEM_PROMPT = (
     "work culture). Return 'whitelist' if it clearly matches whitelist criteria, "
     "'blacklist' if it clearly matches blacklist criteria (blacklist takes precedence on "
     "conflict), or 'neutral' if neither clearly applies or information is insufficient. "
-    "Also populate extracted_profile with any observed facts (e.g., company_type, "
+    "Also provide score_breakdown (whitelist_fit 0-100 or null, blacklist_safety 0-100 "
+    "where 100=completely safe/no blacklist match and 0=clear blacklist match or null, "
+    "profile_clarity 0-100) and overall company_score (0-100). "
+    "Populate extracted_profile with any observed facts (e.g., company_type, "
     "estimated_size, work_model, industry, headquarters, summary)."
 )
+
+
+def compute_company_score(
+    decision: str,
+    breakdown: CompanyScoreBreakdown,
+    *,
+    has_whitelist_prompt: bool,
+    has_blacklist_prompt: bool,
+    confidence: int = 50,
+    llm_score: int | None = None,
+) -> tuple[int, dict[str, Any]]:
+    """Compute a deterministic, band-locked 0..100 company score and breakdown dict."""
+    wl = breakdown.whitelist_fit
+    bl = breakdown.blacklist_safety
+    clarity = breakdown.profile_clarity
+    conf = max(0, min(100, int(confidence)))
+
+    if has_whitelist_prompt and has_blacklist_prompt and wl is not None and bl is not None:
+        raw = round(0.50 * wl + 0.35 * bl + 0.15 * clarity)
+        formula = "wl_50_bl_35_clarity_15"
+    elif has_blacklist_prompt and not has_whitelist_prompt and bl is not None:
+        raw = round(0.75 * bl + 0.25 * clarity)
+        formula = "bl_75_clarity_25"
+    elif has_whitelist_prompt and not has_blacklist_prompt and wl is not None:
+        raw = round(0.80 * wl + 0.20 * clarity)
+        formula = "wl_80_clarity_20"
+    elif llm_score is not None:
+        raw = int(llm_score)
+        formula = "llm_score_fallback"
+    else:
+        if decision == "whitelist":
+            raw = 75 + round(conf * 0.20)
+        elif decision == "blacklist":
+            raw = 44 - round(conf * 0.35)
+        else:
+            raw = 55
+        formula = "band_default_fallback"
+
+    if decision == "blacklist":
+        final_score = max(0, min(44, raw))
+    elif decision == "whitelist":
+        final_score = max(75, min(100, raw))
+    else:
+        final_score = max(45, min(74, raw))
+
+    breakdown_dict: dict[str, Any] = {
+        "whitelist_fit": wl,
+        "blacklist_safety": bl,
+        "profile_clarity": clarity,
+        "formula": formula,
+        "final_score": final_score,
+    }
+    return final_score, breakdown_dict
 
 
 def load_whitelisted_companies(
@@ -58,7 +118,7 @@ class CompanyQualifier:
         user_id: str | None = None,
         commit: bool = False,
     ) -> CompanyQualificationResult:
-        """Evaluate `company_name` using `policy` prompts and optionally persist."""
+        """Evaluate `company_name` using `policy` prompts and persist AI scores."""
         effective_user = user_id or (policy.user_id if policy else "default_user")
         whitelist_prompt = (policy.whitelist_prompt or "").strip() if policy else ""
         blacklist_prompt = (policy.blacklist_prompt or "").strip() if policy else ""
@@ -67,6 +127,7 @@ class CompanyQualifier:
             return CompanyQualificationResult(
                 decision="neutral",
                 confidence=0,
+                company_score=None,
                 reasoning="No whitelist or blacklist AI criteria prompts configured.",
                 extracted_profile={},
             )
@@ -100,7 +161,10 @@ class CompanyQualifier:
         prompt = (
             f"Write the 'reasoning' field in language '{self.summary_lang}' "
             "(e.g., Turkish if 'tr', English if 'en'). Keep 'reasoning' very short "
-            "and concise (1 short sentence, max 120 characters).\n\n"
+            "and concise (1 short sentence, max 120 characters).\n"
+            "Also populate 'company_score' (0-100) and 'score_breakdown' "
+            "({'whitelist_fit': 0-100|null, 'blacklist_safety': 0-100|null, "
+            "'profile_clarity': 0-100}).\n\n"
             f"Company Name: {company_name.strip()}\n\n"
             f"Whitelist Criteria Prompt:\n{whitelist_prompt or '(none)'}\n\n"
             f"Blacklist Criteria Prompt:\n{blacklist_prompt or '(none)'}\n\n"
@@ -114,17 +178,30 @@ class CompanyQualifier:
             temperature=0.1,
         )
 
-        if policy is not None and policy.auto_add and result.decision in {
-            "whitelist",
-            "blacklist",
-        }:
-            self._upsert_company_decision(
-                session,
-                user_id=effective_user,
-                company_name=company_name.strip(),
-                result=result,
-                commit=commit,
-            )
+        final_score, breakdown_dict = compute_company_score(
+            result.decision,
+            result.score_breakdown,
+            has_whitelist_prompt=bool(whitelist_prompt),
+            has_blacklist_prompt=bool(blacklist_prompt),
+            confidence=result.confidence,
+            llm_score=result.company_score,
+        )
+        result.company_score = final_score
+
+        apply_flags = bool(
+            policy is not None
+            and policy.auto_add
+            and result.decision in {"whitelist", "blacklist"}
+        )
+        self._upsert_company_decision(
+            session,
+            user_id=effective_user,
+            company_name=company_name.strip(),
+            result=result,
+            breakdown_dict=breakdown_dict,
+            apply_flags=apply_flags,
+            commit=commit,
+        )
 
         return result
 
@@ -135,6 +212,8 @@ class CompanyQualifier:
         user_id: str,
         company_name: str,
         result: CompanyQualificationResult,
+        breakdown_dict: dict[str, Any] | None = None,
+        apply_flags: bool = True,
         commit: bool = False,
     ) -> Company:
         stmt = select(Company).where(
@@ -144,22 +223,30 @@ class CompanyQualifier:
         company = session.scalars(stmt).first()
         is_white = result.decision == "whitelist"
         is_black = result.decision == "blacklist"
+        stored_breakdown = breakdown_dict or result.score_breakdown.model_dump()
 
         if company is None:
             company = Company(
                 user_id=user_id,
                 name=company_name,
-                is_whitelisted=is_white,
-                is_blacklisted=is_black,
+                is_whitelisted=is_white if apply_flags else False,
+                is_blacklisted=is_black if apply_flags else False,
                 company_profile_json=result.extracted_profile or None,
+                ai_score=result.company_score,
+                ai_confidence=result.confidence,
+                ai_score_breakdown_json=stored_breakdown,
                 notes=result.reasoning or None,
             )
             session.add(company)
         else:
-            company.is_whitelisted = is_white
-            company.is_blacklisted = is_black
+            if apply_flags:
+                company.is_whitelisted = is_white
+                company.is_blacklisted = is_black
             if result.extracted_profile:
                 company.company_profile_json = result.extracted_profile
+            company.ai_score = result.company_score
+            company.ai_confidence = result.confidence
+            company.ai_score_breakdown_json = stored_breakdown
             if result.reasoning:
                 company.notes = result.reasoning
 

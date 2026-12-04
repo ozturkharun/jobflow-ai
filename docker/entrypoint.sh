@@ -21,4 +21,8 @@ websockify --web=/usr/share/novnc/ 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
 
 echo "Display ${DISPLAY} ready: noVNC listening on port 6080 -> VNC 5900"
 
+if [ -f /app/alembic.ini ]; then
+    alembic upgrade head || true
+fi
+
 exec "$@"

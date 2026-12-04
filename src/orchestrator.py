@@ -63,6 +63,7 @@ class ScanOrchestrator:
         engine: JobSourceEngine,
         llm: LLMProvider,
         *,
+        company_llm: LLMProvider | None = None,
         registry: HandlerRegistry | None = None,
         pre_filter_config: PreFilterConfig | None = None,
         min_match_score: int = 60,
@@ -73,6 +74,7 @@ class ScanOrchestrator:
         self.session = session
         self.engine = engine
         self.llm = llm
+        self.company_llm = company_llm or llm
         self.registry = registry or create_default_registry()
         self.pre_filter_config = pre_filter_config or PreFilterConfig()
         self.min_match_score = min_match_score
@@ -170,7 +172,7 @@ class ScanOrchestrator:
             else self.pre_filter_config
         )
         company_qualifier = (
-            CompanyQualifier(self.llm)
+            CompanyQualifier(self.company_llm)
             if policy is not None
             and ((policy.whitelist_prompt or "").strip() or (policy.blacklist_prompt or "").strip())
             else None
