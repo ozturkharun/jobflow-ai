@@ -2757,8 +2757,8 @@
         const selectedProvider = selectedApi.provider || "gemini";
         const wsType = wsProviders[selectedProvider] || null;
         const wsLabel = wsType === "google_search"
-          ? t("ui.prefs.web_search_google", {}, "Google Search")
-          : t("ui.prefs.web_search_generic", {}, "Web Search");
+          ? t("ui.prefs.google_search", {}, "Google Search Grounding")
+          : t("ui.prefs.web_search", {}, "Web Search");
 
         const modelsList = featureScannedModels[feat] || [];
         const isOpen = openSet.has(feat);
@@ -2824,8 +2824,8 @@
                   <div class="field">
                     <label>${escapeHtml(wsLabel)}</label>
                     <label class="control-box">
-                      <input type="checkbox" ${fc.web_search ? "checked" : ""} onchange="updateFeatureField('${feat}', 'web_search', this.checked)" />
-                      <span>${escapeHtml(wsLabel)}</span>
+                      <input type="checkbox" ${fc.web_search ? "checked" : ""} onchange="updateFeatureField('${feat}', 'web_search', this.checked); const sEl = document.getElementById('wsState-${feat}'); if (sEl) sEl.textContent = this.checked ? t('ui.common.enabled', {}, 'Enabled') : t('ui.common.disabled', {}, 'Disabled');" />
+                      <span id="wsState-${escapeHtml(feat)}">${escapeHtml(fc.web_search ? t("ui.common.enabled", {}, "Enabled") : t("ui.common.disabled", {}, "Disabled"))}</span>
                     </label>
                   </div>
                 ` : ""}

@@ -299,8 +299,10 @@
       "thinking_low": "Low",
       "thinking_medium": "Medium",
       "thinking_high": "High",
-      "web_search_google": "Google Search",
+      "web_search_google": "Google Search Grounding",
       "web_search_generic": "Web Search",
+      "google_search": "Google Search Grounding",
+      "web_search": "Web Search",
       "save_feature_btn": "Save AI Feature",
       "min_score_label": "Default Min Match Score",
       "summary_lang_label": "Summary Language",
@@ -340,6 +342,8 @@
       "error_generic": "Operation failed."
     },
     "common": {
+      "enabled": "Enabled",
+      "disabled": "Disabled",
       "refresh_jobs": "Refresh Job List",
       "refresh_cvs": "Refresh CV List",
       "refresh_qa": "Refresh Q&A Memory",

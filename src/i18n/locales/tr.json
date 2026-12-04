@@ -299,8 +299,10 @@
       "thinking_low": "Düşük",
       "thinking_medium": "Orta",
       "thinking_high": "Yüksek",
-      "web_search_google": "Google Araması",
+      "web_search_google": "Google Search Grounding",
       "web_search_generic": "Web Araması",
+      "google_search": "Google Search Grounding",
+      "web_search": "Web Araması",
       "save_feature_btn": "Özelliği Kaydet",
       "min_score_label": "Varsayılan Min. Uyum Skoru",
       "summary_lang_label": "Özet Dili",
@@ -340,6 +342,8 @@
       "error_generic": "İşlem başarısız oldu."
     },
     "common": {
+      "enabled": "Etkin",
+      "disabled": "Kapalı",
       "refresh_jobs": "İlan Listesini Yenile",
       "refresh_cvs": "CV Listesini Yenile",
       "refresh_qa": "Soru-Cevap Hafızasını Yenile",
