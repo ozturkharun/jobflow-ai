@@ -891,7 +891,7 @@
           <h3 class="card-title" data-i18n="ui.notifications.title">Notifications</h3>
           <div class="row">
             <span id="notifPermBadge" class="badge">...</span>
-            <button id="enableNotifBtn" class="secondary sm" onclick="enableBrowserNotifs()" data-i18n="ui.notifications.enable_browser_btn">Enable Browser Notifications</button>
+            <button id="enableNotifBtn" class="secondary sm" onclick="enableBrowserNotifs()">Enable Browser Notifications</button>
           </div>
         </div>
         <p id="httpNotifHint" class="muted hidden" style="margin: 0 0 10px; font-size: 12px;" data-i18n="ui.notifications.https_required_hint"></p>
@@ -2300,7 +2300,8 @@
       URL.revokeObjectURL(url);
     }
 
-    let inAppAlertsEnabled = localStorage.getItem("jobflow_in_app_alerts") === "1";
+    let inAppAlertsEnabled = localStorage.getItem("jobflow_in_app_alerts") !== "0";
+    let browserNotifsEnabled = localStorage.getItem("jobflow_browser_notifs") !== "0";
 
     function playInAppChime() {
       try {
@@ -2356,9 +2357,9 @@
       unread.forEach(n => {
         if (!seenNotifIds.has(n.id)) {
           seenNotifIds.add(n.id);
-          if (window.isSecureContext && window.Notification && Notification.permission === "granted") {
+          if (window.isSecureContext && window.Notification && Notification.permission === "granted" && browserNotifsEnabled) {
             new Notification(n.title, { body: n.message });
-          } else if (inAppAlertsEnabled) {
+          } else if (inAppAlertsEnabled && (!window.isSecureContext || !window.Notification || Notification.permission !== "granted")) {
             showToast(`${n.title}: ${n.message}`, "info");
             playInAppChime();
           }
@@ -2382,35 +2383,88 @@
       if (!el) return;
       if (!window.isSecureContext || !window.Notification) {
         if (hintEl) hintEl.classList.remove("hidden");
-        inAppAlertsEnabled = true;
-        localStorage.setItem("jobflow_in_app_alerts", "1");
-        el.textContent = t("ui.notifications.in_app_alerts_active", {}, "In-App Live Alerts Active");
-        el.className = "badge badge-green";
-        if (btnEl) btnEl.textContent = t("ui.notifications.in_app_alerts_btn", {}, "Enable In-App Live Alerts");
+        if (inAppAlertsEnabled) {
+          el.textContent = t("ui.notifications.in_app_alerts_active", {}, "In-App Live Alerts: On");
+          el.className = "badge badge-green";
+          if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = t("ui.notifications.in_app_alerts_disable_btn", {}, "Disable Alerts");
+          }
+        } else {
+          el.textContent = t("ui.notifications.in_app_alerts_off", {}, "In-App Live Alerts: Off");
+          el.className = "badge";
+          if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = t("ui.notifications.in_app_alerts_enable_btn", {}, "Enable Alerts");
+          }
+        }
         return;
       }
       if (hintEl) hintEl.classList.add("hidden");
       if (Notification.permission === "granted") {
-        el.textContent = t("ui.notifications.browser_enabled", {}, "Browser Notifications Active");
-        el.className = "badge badge-green";
+        if (browserNotifsEnabled) {
+          el.textContent = t("ui.notifications.browser_enabled", {}, "Browser Notifications: On");
+          el.className = "badge badge-green";
+          if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = t("ui.notifications.browser_disable_btn", {}, "Disable Notifications");
+          }
+        } else {
+          el.textContent = t("ui.notifications.browser_off", {}, "Browser Notifications: Off");
+          el.className = "badge";
+          if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = t("ui.notifications.enable_browser_btn", {}, "Enable Browser Notifications");
+          }
+        }
       } else if (Notification.permission === "denied") {
         el.textContent = t("ui.notifications.browser_denied", {}, "Browser Notifications Blocked");
         el.className = "badge badge-red";
+        if (btnEl) {
+          btnEl.disabled = true;
+          btnEl.textContent = t("ui.notifications.browser_denied", {}, "Browser Notifications Blocked");
+        }
       } else {
-        el.textContent = t("ui.notifications.enable_browser_btn", {}, "Enable Browser Notifications");
+        el.textContent = t("ui.notifications.browser_off", {}, "Browser Notifications: Off");
         el.className = "badge badge-amber";
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = t("ui.notifications.enable_browser_btn", {}, "Enable Browser Notifications");
+        }
       }
     }
 
     async function enableBrowserNotifs() {
       if (!window.isSecureContext || !window.Notification) {
-        inAppAlertsEnabled = true;
-        localStorage.setItem("jobflow_in_app_alerts", "1");
+        inAppAlertsEnabled = !inAppAlertsEnabled;
+        localStorage.setItem("jobflow_in_app_alerts", inAppAlertsEnabled ? "1" : "0");
         updateNotifPermBadge();
-        showToast(t("ui.notifications.in_app_alerts_active", {}, "In-App Live Alerts Active"), "success");
+        showToast(
+          inAppAlertsEnabled
+            ? t("ui.notifications.in_app_alerts_turned_on", {}, "In-app live alerts enabled.")
+            : t("ui.notifications.in_app_alerts_turned_off", {}, "In-app live alerts disabled."),
+          inAppAlertsEnabled ? "success" : "info"
+        );
         return;
       }
-      await Notification.requestPermission();
+      if (Notification.permission === "granted") {
+        browserNotifsEnabled = !browserNotifsEnabled;
+        localStorage.setItem("jobflow_browser_notifs", browserNotifsEnabled ? "1" : "0");
+        updateNotifPermBadge();
+        showToast(
+          browserNotifsEnabled
+            ? t("ui.notifications.browser_turned_on", {}, "Browser notifications enabled.")
+            : t("ui.notifications.browser_turned_off", {}, "Browser notifications disabled."),
+          browserNotifsEnabled ? "success" : "info"
+        );
+        return;
+      }
+      const perm = await Notification.requestPermission();
+      if (perm === "granted") {
+        browserNotifsEnabled = true;
+        localStorage.setItem("jobflow_browser_notifs", "1");
+        showToast(t("ui.notifications.browser_turned_on", {}, "Browser notifications enabled."), "success");
+      }
       updateNotifPermBadge();
     }
 
