@@ -118,6 +118,19 @@ class GeminiProvider(_BaseHTTPProvider):
                     response = await client.post(url, json=payload, headers=headers)
 
                 if (
+                    response.status_code == 400
+                    and "thinkingConfig" in generation_config
+                    and "thinking" in response.text.lower()
+                ):
+                    no_think_cfg = dict(generation_config)
+                    no_think_cfg.pop("thinkingConfig", None)
+                    no_think_payload = dict(payload)
+                    no_think_payload["generationConfig"] = no_think_cfg
+                    response = await client.post(
+                        url, json=no_think_payload, headers=headers
+                    )
+
+                if (
                     response.status_code in self.TRANSIENT_STATUS_CODES
                     and self.fallback_model
                     and self.fallback_model != self.model
@@ -150,7 +163,14 @@ class GeminiProvider(_BaseHTTPProvider):
         data = response.json()
         try:
             parts = data["candidates"][0]["content"]["parts"]
-            text = "".join(part.get("text", "") for part in parts)
+            non_thought = "".join(
+                part.get("text", "") for part in parts if not part.get("thought")
+            )
+            text = (
+                non_thought
+                if non_thought.strip()
+                else "".join(part.get("text", "") for part in parts)
+            )
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError(f"Unexpected Gemini response structure: {data}") from exc
 
@@ -234,8 +254,11 @@ class OpenAICompatibleProvider(_BaseHTTPProvider):
         if self.api_key:
             headers["Authorization"] = f"Bearer {self.api_key}"
 
-        async with self._build_client() as client:
-            response = await client.post(url, json=payload, headers=headers)
+        try:
+            async with self._build_client() as client:
+                response = await client.post(url, json=payload, headers=headers)
+        except httpx.HTTPError as exc:
+            raise LLMError(f"OpenAI-compatible request failed: {exc}") from exc
 
         if response.status_code >= 400:
             raise LLMError(
@@ -333,8 +356,11 @@ class AnthropicProvider(_BaseHTTPProvider):
             "anthropic-version": self.API_VERSION,
         }
 
-        async with self._build_client() as client:
-            response = await client.post(url, json=payload, headers=headers)
+        try:
+            async with self._build_client() as client:
+                response = await client.post(url, json=payload, headers=headers)
+        except httpx.HTTPError as exc:
+            raise LLMError(f"Anthropic request failed: {exc}") from exc
 
         if response.status_code >= 400:
             raise LLMError(

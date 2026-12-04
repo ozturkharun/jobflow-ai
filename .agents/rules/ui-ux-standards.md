@@ -11,3 +11,4 @@
 9. **Zero Untranslated Labels**: Every visible `<label>` and button MUST use `data-i18n` / `t(...)` — zero hardcoded English strings (e.g., `"Min Score"`).
 10. **Notification Graceful Degradation**: Browser `Notification` API requires HTTPS or `localhost` (`window.isSecureContext`). On HTTP LAN origins, show a clear, friendly explanation and automatically provide in-app toast + tab-title badge `(N)` fallback.
 11. **Responsive & Theme Parity**: Maintain zero horizontal overflow (`scrollWidth <= innerWidth`) on Desktop (`1280x800`) and Mobile (`390x844`), and keep both Dark and Light themes crisp and high-contrast.
+12. **Inline Modal Errors & Toast Layering**: Modals MUST display async/validation errors inline inside the modal itself (never hidden behind `.modal-backdrop`), and `.toast-container` z-index MUST exceed `.modal-backdrop` so toasts remain visible over open modals.

@@ -98,15 +98,35 @@ def extract_resume_text(path: str | Path) -> str:
     if ext in {".txt", ".md"}:
         text = file_path.read_text(encoding="utf-8", errors="replace").strip()
     elif ext == ".pdf":
-        reader = PdfReader(str(file_path))
-        pages = [(page.extract_text() or "").strip() for page in reader.pages]
-        text = "\n\n".join(p for p in pages if p)
+        try:
+            reader = PdfReader(str(file_path))
+            pages = [(page.extract_text() or "").strip() for page in reader.pages]
+            text = "\n\n".join(p for p in pages if p)
+        except Exception as exc:
+            raise ValueError(
+                f"Failed to read PDF file ({file_path.name}): {exc}"
+            ) from exc
+        if not text.strip():
+            raise ValueError(
+                "No extractable text found in PDF. Scanned or image-only PDFs "
+                "cannot be parsed without OCR."
+            )
     elif ext == ".doc":
         with tempfile.TemporaryDirectory() as tmp_dir:
             converted = convert_doc_to_docx(file_path, output_dir=tmp_dir)
-            text = _extract_docx_text(converted)
+            try:
+                text = _extract_docx_text(converted)
+            except Exception as exc:
+                raise ValueError(
+                    f"Failed to read converted Word file ({file_path.name}): {exc}"
+                ) from exc
     else:
-        text = _extract_docx_text(file_path)
+        try:
+            text = _extract_docx_text(file_path)
+        except Exception as exc:
+            raise ValueError(
+                f"Failed to read DOCX file ({file_path.name}): {exc}"
+            ) from exc
 
     if not text.strip():
         raise ValueError(f"Extracted resume text is empty for: {file_path}")

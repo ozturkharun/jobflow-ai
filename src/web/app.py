@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import logging
 import os
 from pathlib import Path
 import re
@@ -28,6 +29,8 @@ from src.companies.enricher import enrich_pending_companies
 from src.companies.qualifier import CompanyQualifier
 from src.config import get_settings
 from src.core.engine import JobSourceEngine
+
+logger = logging.getLogger(__name__)
 from src.core.models import FormAnswers, SearchCriteria
 from src.db.base import Base, utcnow
 from src.db.models import (
@@ -975,8 +978,10 @@ def create_app() -> FastAPI:
             text = extract_resume_text(tmp_path)
             canonical = await parse_resume_to_canonical(text, llm)
         except ValueError as exc:
+            logger.warning("CV upload validation/parse failed for %s: %s", orig_name, exc)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except LLMError as exc:
+            logger.warning("CV upload LLM failed for %s: %s", orig_name, exc)
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail=t("backend.cv.llm_unavailable", lang, error=str(exc)),

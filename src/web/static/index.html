@@ -352,7 +352,7 @@
       position: fixed;
       bottom: 16px;
       right: 16px;
-      z-index: 60;
+      z-index: 120;
       display: flex;
       flex-direction: column;
       gap: 8px;
@@ -1086,12 +1086,13 @@
         </div>
         <button type="button" class="ghost sm" onclick="closeCvUploadModal()" data-i18n-title="ui.cv.cancel_btn" title="Cancel" aria-label="Cancel">✕</button>
       </div>
-      <div class="row">
+      <div class="row" style="align-items: center;">
         <div class="field" style="flex: 2 1 220px;">
-          <input id="cvFile" type="file" accept=".pdf,.doc,.docx,.txt,.md" />
+          <input id="cvFile" type="file" accept=".pdf,.doc,.docx,.txt,.md" style="height: 40px;" />
         </div>
-        <button id="uploadCvBtn" type="button" onclick="uploadCV()" data-i18n="ui.cv.upload_btn">Upload &amp; Parse</button>
+        <button id="uploadCvBtn" type="button" onclick="uploadCV()" data-i18n="ui.cv.upload_btn" style="height: 40px;">Upload &amp; Parse</button>
       </div>
+      <div id="cvUploadError" class="alert-banner hidden" style="margin-top: 12px; margin-bottom: 0;"></div>
 
       <div id="cvEditorWrap" class="hidden" style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 14px;">
         <h4 style="margin: 0 0 10px; font-size: 14px;" data-i18n="ui.cv.confirm_title">Confirm Parsed Profile</h4>
@@ -1105,20 +1106,20 @@
             <input id="cvEmail" type="email" />
           </div>
           <div class="field">
-            <label for="cvPhone">Phone</label>
+            <label for="cvPhone" data-i18n="ui.cv.phone_label">Phone</label>
             <input id="cvPhone" type="text" />
           </div>
           <div class="field">
-            <label for="cvLocation">Location</label>
+            <label for="cvLocation" data-i18n="ui.cv.location_label">Location</label>
             <input id="cvLocation" type="text" />
           </div>
         </div>
         <div class="field" style="margin-top: 10px;">
-          <label for="cvSummary">Summary</label>
+          <label for="cvSummary" data-i18n="ui.cv.summary_label">Summary</label>
           <textarea id="cvSummary" rows="3"></textarea>
         </div>
         <div class="field" style="margin-top: 10px;">
-          <label for="cvSkills">Skills</label>
+          <label for="cvSkills" data-i18n="ui.cv.skills_label">Skills</label>
           <input id="cvSkills" type="text" placeholder="Python, FastAPI, PostgreSQL..." />
         </div>
         <details style="margin-top: 12px;">
@@ -1157,6 +1158,7 @@
         </div>
         <button type="button" class="ghost sm" onclick="closeApplyModal()" data-i18n-title="ui.cv.cancel_btn" title="Cancel" aria-label="Cancel">✕</button>
       </div>
+      <div id="applyModalError" class="alert-banner hidden" style="margin-bottom: 12px;"></div>
 
       <div class="row" style="margin-bottom: 12px; gap: 16px;">
         <label class="row" style="gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600;">
@@ -1394,6 +1396,18 @@
       }
     }
 
+    function showInlineError(id, msg) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (!msg) {
+        el.classList.add("hidden");
+        el.textContent = "";
+        return;
+      }
+      el.textContent = msg;
+      el.classList.remove("hidden");
+    }
+
     async function api(url, opts = {}) {
       opts.headers = Object.assign({ "X-Lang": currentLang }, authHeaders(), opts.headers || {});
       const res = await fetch(url, opts);
@@ -1413,6 +1427,7 @@
             if (txt) msg = `HTTP ${res.status}: ${txt.slice(0, 200)}`;
           } catch (_) {}
         }
+        res._errorMessage = msg;
         showError(msg);
       } else if (opts.method && opts.method !== "GET") {
         showError("");
@@ -1757,6 +1772,7 @@
     async function openApplyModal(jobId) {
       applyModalJobId = jobId;
       applyModalTailoredVersionId = cvVersionsByJob[jobId]?.id || null;
+      showInlineError("applyModalError", "");
       const job = allJobs.find(j => j.id === jobId);
       document.getElementById("applyModalJobSubtitle").textContent = job ? `${job.title} — ${job.company_name}` : "";
       const sel = document.getElementById("applyExistingCvSelect");
@@ -1797,19 +1813,29 @@
 
     async function tailorInApplyModal() {
       if (!applyModalJobId) return;
+      showInlineError("applyModalError", "");
       const btn = document.getElementById("applyModalTailorBtn");
       const st = document.getElementById("applyTailorStatus");
       btn.disabled = true;
       btn.innerHTML = `<span class="spinner"></span> ...`;
       try {
         const res = await api(`/api/cv/tailor/${applyModalJobId}`, { method: "POST" });
-        if (!res.ok) return;
+        if (!res.ok) {
+          const errMsg = res._errorMessage || t("ui.toast.error_generic", {}, "Operation failed.");
+          showInlineError("applyModalError", errMsg);
+          showToast(errMsg, "error");
+          return;
+        }
         const data = await res.json();
         applyModalTailoredVersionId = data.resume_version_id;
         await loadCVVersions();
         document.getElementById("applyModalTailorPreviewBtn").classList.remove("hidden");
         st.textContent = t("ui.toast.cv_tailored", {}, "Tailored CV generated.");
         showToast(t("ui.toast.cv_tailored", {}, "Tailored CV generated."), "success");
+      } catch (err) {
+        const errMsg = err?.message || t("ui.toast.error_generic", {}, "Operation failed.");
+        showInlineError("applyModalError", errMsg);
+        showToast(errMsg, "error");
       } finally {
         btn.disabled = false;
         btn.textContent = t("ui.jobs.tailor_btn", {}, "Tailor CV");
@@ -1818,12 +1844,14 @@
 
     async function submitApplyModal() {
       if (!applyModalJobId) return;
+      showInlineError("applyModalError", "");
       const mode = document.querySelector('input[name="applyCvMode"]:checked')?.value || "existing";
       const rvId = mode === "tailor"
         ? applyModalTailoredVersionId
         : (Number(document.getElementById("applyExistingCvSelect").value) || null);
       const btn = document.getElementById("applyModalConfirmBtn");
       btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> ...`;
       try {
         const res = await api(`/api/jobs/${applyModalJobId}/approve`, {
           method: "POST",
@@ -1834,9 +1862,18 @@
           showToast(t("ui.toast.job_approved", {}, "Application processed."), "success");
           closeApplyModal();
           loadJobs();
+        } else {
+          const errMsg = res._errorMessage || t("ui.toast.error_generic", {}, "Operation failed.");
+          showInlineError("applyModalError", errMsg);
+          showToast(errMsg, "error");
         }
+      } catch (err) {
+        const errMsg = err?.message || t("ui.toast.error_generic", {}, "Operation failed.");
+        showInlineError("applyModalError", errMsg);
+        showToast(errMsg, "error");
       } finally {
         btn.disabled = false;
+        btn.textContent = t("ui.jobs.apply_now_btn", {}, "Apply Now");
       }
     }
 
@@ -1867,6 +1904,7 @@
 
     function openCvUploadModal() {
       document.getElementById("cvFile").value = "";
+      showInlineError("cvUploadError", "");
       document.getElementById("cvEditorWrap").classList.add("hidden");
       document.getElementById("cvUploadModal").classList.remove("hidden");
     }
@@ -1913,8 +1951,14 @@
     }
 
     async function uploadCV() {
+      showInlineError("cvUploadError", "");
       const file = document.getElementById("cvFile").files[0];
-      if (!file) return;
+      if (!file) {
+        const msg = t("ui.cv.select_file_first", {}, "Please select a CV file first.");
+        showInlineError("cvUploadError", msg);
+        showToast(msg, "error");
+        return;
+      }
       const btn = document.getElementById("uploadCvBtn");
       btn.disabled = true;
       btn.innerHTML = `<span class="spinner"></span> ...`;
@@ -1923,9 +1967,19 @@
         fd.append("file", file);
         const res = await api("/api/cv/upload", { method: "POST", body: fd });
         if (res.ok) {
+          const uploadData = await res.json();
+          populateCVEditor({ has_profile: true, parsed_resume_json: uploadData.canonical_resume });
           showToast(t("ui.toast.cv_uploaded", {}, "CV uploaded and parsed."), "success");
           await loadCVStatus();
+        } else {
+          const errMsg = res._errorMessage || t("ui.toast.error_generic", {}, "Operation failed.");
+          showInlineError("cvUploadError", errMsg);
+          showToast(errMsg, "error");
         }
+      } catch (err) {
+        const errMsg = err?.message || t("ui.toast.error_generic", {}, "Operation failed.");
+        showInlineError("cvUploadError", errMsg);
+        showToast(errMsg, "error");
       } finally {
         btn.disabled = false;
         btn.textContent = t("ui.cv.upload_btn", {}, "Upload & Parse");
@@ -1985,13 +2039,16 @@
     }
 
     async function confirmCV() {
+      showInlineError("cvUploadError", "");
       let overrides = {};
       const rawText = document.getElementById("cvRawJson").value.trim();
       if (rawText) {
         try {
           overrides = JSON.parse(rawText);
         } catch (_) {
-          showToast(t("ui.toast.error_generic", {}, "Operation failed."), "error");
+          const msg = t("ui.toast.error_generic", {}, "Operation failed.");
+          showInlineError("cvUploadError", msg);
+          showToast(msg, "error");
           return;
         }
       }
@@ -2011,15 +2068,31 @@
         overrides.skills = skillsText.split(",").map(s => s.trim()).filter(Boolean);
       }
 
-      const res = await api("/api/cv/confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ overrides })
-      });
-      if (res.ok) {
-        showToast(t("ui.toast.cv_confirmed", {}, "Profile confirmed."), "success");
-        closeCvUploadModal();
-        await Promise.all([loadCVStatus(), loadCVVersions()]);
+      const btn = document.getElementById("confirmCvBtn");
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> ...`;
+      try {
+        const res = await api("/api/cv/confirm", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ overrides })
+        });
+        if (res.ok) {
+          showToast(t("ui.toast.cv_confirmed", {}, "Profile confirmed."), "success");
+          closeCvUploadModal();
+          await Promise.all([loadCVStatus(), loadCVVersions()]);
+        } else {
+          const errMsg = res._errorMessage || t("ui.toast.error_generic", {}, "Operation failed.");
+          showInlineError("cvUploadError", errMsg);
+          showToast(errMsg, "error");
+        }
+      } catch (err) {
+        const errMsg = err?.message || t("ui.toast.error_generic", {}, "Operation failed.");
+        showInlineError("cvUploadError", errMsg);
+        showToast(errMsg, "error");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = t("ui.cv.confirm_btn", {}, "Confirm Profile");
       }
     }
 
