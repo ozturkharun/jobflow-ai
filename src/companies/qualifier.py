@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -12,12 +14,14 @@ from src.llm.base import LLMProvider
 
 _QUALIFY_SYSTEM_PROMPT = (
     "You are an objective company research analyst. Evaluate a company against the "
-    "candidate's free-text whitelist and blacklist criteria prompts based on the "
-    "provided context. Return 'whitelist' if it clearly matches whitelist criteria, "
+    "candidate's free-text whitelist and blacklist criteria prompts using the provided "
+    "context (if any), web search / Google Search Grounding (if enabled on the model), "
+    "and verified company knowledge (sector, size, headquarters/offices, business model, "
+    "work culture). Return 'whitelist' if it clearly matches whitelist criteria, "
     "'blacklist' if it clearly matches blacklist criteria (blacklist takes precedence on "
-    "conflict), or 'neutral' if neither clearly applies or context is insufficient. "
+    "conflict), or 'neutral' if neither clearly applies or information is insufficient. "
     "Also populate extracted_profile with any observed facts (e.g., company_type, "
-    "estimated_size, work_model, industry, summary)."
+    "estimated_size, work_model, industry, headquarters, summary)."
 )
 
 
@@ -48,7 +52,7 @@ class CompanyQualifier:
         self,
         session: Session,
         company_name: str,
-        context_text: str,
+        context_text: str = "",
         policy: CompanyPolicy | None = None,
         *,
         user_id: str | None = None,
@@ -67,6 +71,32 @@ class CompanyQualifier:
                 extracted_profile={},
             )
 
+        effective_context = (context_text or "").strip()
+        if not effective_context:
+            existing_company = session.scalars(
+                select(Company).where(
+                    Company.user_id == effective_user,
+                    func.lower(Company.name) == company_name.strip().lower(),
+                )
+            ).first()
+            if existing_company is not None:
+                parts: list[str] = []
+                if existing_company.company_profile_json:
+                    parts.append(
+                        json.dumps(
+                            existing_company.company_profile_json, ensure_ascii=False
+                        )
+                    )
+                if existing_company.notes:
+                    parts.append(existing_company.notes.strip())
+                effective_context = "\n".join(p for p in parts if p)
+
+        if not effective_context:
+            effective_context = (
+                "No job snippet was provided; research and evaluate this company "
+                "directly by name using web search (if enabled) and your knowledge."
+            )
+
         prompt = (
             f"Write the 'reasoning' field in language '{self.summary_lang}' "
             "(e.g., Turkish if 'tr', English if 'en'). Keep 'reasoning' very short "
@@ -74,7 +104,7 @@ class CompanyQualifier:
             f"Company Name: {company_name.strip()}\n\n"
             f"Whitelist Criteria Prompt:\n{whitelist_prompt or '(none)'}\n\n"
             f"Blacklist Criteria Prompt:\n{blacklist_prompt or '(none)'}\n\n"
-            f"Available Company / Job Context:\n{(context_text or '').strip()[:6000]}"
+            f"Available Company / Job Context:\n{effective_context[:6000]}"
         )
 
         result = await self.llm.generate_json(

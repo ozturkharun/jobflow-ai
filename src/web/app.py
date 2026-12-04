@@ -1989,14 +1989,21 @@ def create_app() -> FastAPI:
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
+        lang = get_request_lang(request)
+        company_name = (payload.company_name or "").strip()
+        if not company_name:
+            raise HTTPException(
+                status_code=422,
+                detail=t("ui.settings.ai_test_enter_company", lang),
+            )
         llm = _resolve_task_llm(request, "company_qualifier")
         policy = session.scalars(
             select(CompanyPolicy).where(CompanyPolicy.user_id == user_id)
         ).first()
         try:
-            result = await CompanyQualifier(llm).qualify_company(
+            result = await CompanyQualifier(llm, summary_lang=lang).qualify_company(
                 session,
-                payload.company_name,
+                company_name,
                 payload.context_text,
                 policy=policy,
                 user_id=user_id,
@@ -2005,9 +2012,18 @@ def create_app() -> FastAPI:
         except LLMError as exc:
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=f"LLM API anahtarı yapılandırılmamış veya ulaşılamıyor: {exc}",
+                detail=t("backend.cv.llm_unavailable", lang, error=str(exc)),
             ) from exc
-        return result.model_dump(mode="json")
+        provider_label = llm.__class__.__name__.replace("Provider", "").lower()
+        if provider_label == "openaicompatible":
+            provider_label = "openai_compatible"
+        used_config = {
+            "provider": provider_label,
+            "model": str(getattr(llm, "model", "") or ""),
+            "thinking_level": str(getattr(llm, "thinking_level", "default") or "default"),
+            "web_search": bool(getattr(llm, "web_search", False)),
+        }
+        return {**result.model_dump(mode="json"), "used_config": used_config}
 
     @app.post("/api/scan/trigger")
     async def trigger_scan(

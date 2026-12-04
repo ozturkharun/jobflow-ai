@@ -1060,15 +1060,13 @@
         <div class="card">
           <div class="card-header">
             <h3 class="card-title" data-i18n="ui.settings.ai_test_title">Test AI Company Criteria</h3>
-            <button id="qualifyBtn" class="secondary" onclick="testQualifyCompany()" data-i18n="ui.settings.ai_test_btn">Test with AI</button>
           </div>
-          <div class="grid-2">
-            <div class="field">
-              <input id="qualifyCompanyName" type="text" data-i18n-placeholder="ui.settings.company_name_placeholder" placeholder="Company name..." />
+          <p id="qualifyConfigHint" class="muted" style="margin: 0 0 10px; font-size: 12px;"></p>
+          <div class="row" style="align-items: center; gap: 10px;">
+            <div class="field" style="flex: 1 1 260px;">
+              <input id="qualifyCompanyName" type="text" style="height: 40px;" onkeydown="if (event.key === 'Enter') testQualifyCompany()" data-i18n-placeholder="ui.settings.company_name_placeholder" placeholder="Company name (e.g., Stripe, Trendyol)..." />
             </div>
-            <div class="field">
-              <input id="qualifyContextText" type="text" data-i18n-placeholder="ui.settings.ai_test_context_placeholder" placeholder="Short company description or job snippet..." />
-            </div>
+            <button id="qualifyBtn" type="button" style="height: 40px; flex-shrink: 0;" onclick="testQualifyCompany()" data-i18n="ui.settings.ai_test_btn">Test with AI</button>
           </div>
           <div id="qualifyResultBox" class="audit-box hidden" style="margin-top: 12px;"></div>
         </div>
@@ -3074,6 +3072,7 @@
       }).join("");
 
       renderCompaniesLists();
+      updateQualifyConfigHint();
     }
 
     async function scanFeatureModels(feat) {
@@ -3358,35 +3357,104 @@
       }
     }
 
+    function updateQualifyConfigHint() {
+      const hintEl = document.getElementById("qualifyConfigHint");
+      if (!hintEl) return;
+      const baseHint = t("ui.settings.ai_test_hint", {}, "Enter only a company name. Uses your Company Qualification AI settings (API, model, thinking, and web search).");
+      const apis = aiSettingsState.apis || [];
+      const fc = (aiSettingsState.features || {}).company_qualifier;
+      if (!fc && !apis.length) {
+        hintEl.textContent = baseHint;
+        return;
+      }
+      const cfg = fc || {};
+      const selectedApi = apis.find(a => a.id === cfg.api_id) || apis[0];
+      const wsProviders = aiSettingsState.web_search_providers || { gemini: "google_search", openai: "web_search", anthropic: "web_search" };
+      const parts = [];
+      if (selectedApi) {
+        parts.push(formatApiDisplayName(selectedApi, Math.max(0, apis.indexOf(selectedApi))));
+      }
+      if (cfg.model) parts.push(cfg.model);
+      if (cfg.thinking_level && cfg.thinking_level !== "default") parts.push(cfg.thinking_level);
+      const provider = selectedApi ? (selectedApi.provider || "gemini") : "gemini";
+      const wsType = wsProviders[provider] || null;
+      if (wsType) {
+        const wsLabel = wsType === "google_search"
+          ? t("ui.prefs.google_search", {}, "Google Search Grounding")
+          : t("ui.prefs.web_search", {}, "Web Search");
+        const wsState = cfg.web_search !== false
+          ? t("ui.common.enabled", {}, "Enabled")
+          : t("ui.common.disabled", {}, "Disabled");
+        parts.push(`${wsLabel}: ${wsState}`);
+      }
+      hintEl.textContent = parts.length ? `${baseHint} (${parts.join(" · ")})` : baseHint;
+    }
+
     async function testQualifyCompany() {
-      const companyName = document.getElementById("qualifyCompanyName").value.trim();
-      const contextText = document.getElementById("qualifyContextText").value.trim();
-      if (!companyName) return;
+      const nameInput = document.getElementById("qualifyCompanyName");
+      const companyName = nameInput ? nameInput.value.trim() : "";
+      if (!companyName) {
+        showToast(t("ui.settings.ai_test_enter_company", {}, "Please enter a company name."), "error");
+        if (nameInput) nameInput.focus();
+        return;
+      }
       const btn = document.getElementById("qualifyBtn");
       const box = document.getElementById("qualifyResultBox");
       btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> ${escapeHtml(t("ui.settings.ai_test_running", {}, "Checking..."))}`;
       try {
         const res = await api("/api/companies/qualify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ company_name: companyName, context_text: contextText })
+          body: JSON.stringify({ company_name: companyName })
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          const errMsg = res._errorMessage || `${t("ui.toast.error_generic", {}, "Operation failed.")} (${res.status})`;
+          box.innerHTML = `<div style="color: var(--danger); font-size: 13px;">${escapeHtml(errMsg)}</div>`;
+          box.classList.remove("hidden");
+          return;
+        }
         const data = await res.json();
         const clsMap = { whitelist: "badge-green", blacklist: "badge-red", neutral: "badge-amber" };
+        const decisionLabels = {
+          whitelist: t("ui.settings.decision_whitelist", {}, "Whitelist"),
+          blacklist: t("ui.settings.decision_blacklist", {}, "Blacklist"),
+          neutral: t("ui.settings.decision_neutral", {}, "Neutral")
+        };
+        const decisionLabel = decisionLabels[data.decision] || data.decision || "-";
+        const uc = data.used_config || {};
+        const cfgParts = [];
+        if (uc.provider) cfgParts.push(uc.provider);
+        if (uc.model) cfgParts.push(uc.model);
+        if (uc.thinking_level && uc.thinking_level !== "default") cfgParts.push(uc.thinking_level);
+        if (typeof uc.web_search === "boolean") {
+          const wsLabel = uc.provider === "gemini"
+            ? t("ui.prefs.google_search", {}, "Google Search Grounding")
+            : t("ui.prefs.web_search", {}, "Web Search");
+          cfgParts.push(`${wsLabel}: ${uc.web_search ? t("ui.common.enabled", {}, "Enabled") : t("ui.common.disabled", {}, "Disabled")}`);
+        }
+        const usedCfgHtml = cfgParts.length
+          ? `<div class="muted" style="margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); font-size: 11px;">${escapeHtml(t("ui.settings.ai_test_used_config", {}, "Checked with"))}: ${escapeHtml(cfgParts.join(" · "))}</div>`
+          : "";
         box.innerHTML = `
           <div class="row">
             <strong>${escapeHtml(companyName)}</strong>
-            <span class="badge ${clsMap[data.decision] || "badge"}">${escapeHtml(data.decision)}</span>
+            <span class="badge ${clsMap[data.decision] || "badge"}">${escapeHtml(decisionLabel)}</span>
             <span class="badge">${Number(data.confidence ?? 0)}%</span>
           </div>
           ${data.reasoning ? `<div style="margin-top: 6px; color: var(--text-soft);">${escapeHtml(data.reasoning)}</div>` : ""}
           ${renderCompanyProfileSummary(data.extracted_profile)}
+          ${usedCfgHtml}
         `;
         box.classList.remove("hidden");
         loadSettingsAndBlacklist();
+      } catch (err) {
+        const errMsg = (err && err.message) ? err.message : t("ui.toast.error_generic", {}, "Operation failed.");
+        box.innerHTML = `<div style="color: var(--danger); font-size: 13px;">${escapeHtml(errMsg)}</div>`;
+        box.classList.remove("hidden");
       } finally {
         btn.disabled = false;
+        btn.textContent = t("ui.settings.ai_test_btn", {}, "Test with AI");
       }
     }
 

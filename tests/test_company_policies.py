@@ -276,3 +276,93 @@ class TestCompanyPolicyWebAPIs:
             all_companies = client.get("/api/companies").json()["companies"]
             names = {c["name"] for c in all_companies}
             assert {"TrustedCo", "DreamSoft"}.issubset(names)
+
+    def test_qualification_result_normalizes_nulls_and_clamps_confidence(self) -> None:
+        res = CompanyQualificationResult.model_validate(
+            {
+                "decision": " Whitelist ",
+                "confidence": 120,
+                "reasoning": None,
+                "extracted_profile": None,
+            }
+        )
+        assert res.decision == "whitelist"
+        assert res.confidence == 100
+        assert res.reasoning == ""
+        assert res.extracted_profile == {}
+
+    def test_qualify_name_only_returns_used_config_and_rejects_blank_name(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        db_url = f"sqlite:///{(tmp_path / 'qual_name_only.db').as_posix()}"
+        monkeypatch.setenv("DATABASE_URL", db_url)
+        monkeypatch.setenv("AUTH_MODE", "none")
+        monkeypatch.setenv("JOBFLOW_LLM_SETTINGS_PATH", str(tmp_path / "llm.json"))
+        monkeypatch.setenv("JOBFLOW_SYSTEM_SETTINGS_PATH", str(tmp_path / "sys.json"))
+
+        engine = create_db_engine(db_url)
+        Base.metadata.create_all(bind=engine)
+        factory = get_session_factory(engine)
+        llm = _MockCompanyLLM(decision_map={"Stripe": "whitelist"})
+        llm.thinking_level = "low"
+        llm.web_search = True
+        app = create_app()
+
+        def _db():
+            s = factory()
+            try:
+                yield s
+            finally:
+                s.close()
+
+        app.dependency_overrides[get_db_session] = _db
+        app.dependency_overrides[get_llm_dep] = lambda: llm
+
+        with TestClient(app) as client:
+            client.put(
+                "/api/companies/policy",
+                json={"filter_mode": "auto_qualify", "whitelist_prompt": "Global fintech companies"},
+            )
+            res = client.post("/api/companies/qualify", json={"company_name": "Stripe"})
+            assert res.status_code == 200, res.text
+            body = res.json()
+            assert body["decision"] == "whitelist"
+            assert "confidence" in body and "reasoning" in body and "extracted_profile" in body
+            cfg = body["used_config"]
+            assert cfg["model"] == "mock-company-llm"
+            assert cfg["thinking_level"] == "low"
+            assert cfg["web_search"] is True
+            assert "provider" in cfg
+
+            bad = client.post("/api/companies/qualify", json={"company_name": "   "})
+            assert bad.status_code == 422, bad.text
+
+    async def test_qualifier_uses_stored_company_profile_when_context_empty(
+        self, migrated_company_session: Session
+    ) -> None:
+        migrated_company_session.add(
+            Company(
+                user_id="default_user",
+                name="Acme Robotics",
+                company_profile_json={"industry": "Robotics", "headquarters": "Zurich"},
+            )
+        )
+        migrated_company_session.commit()
+
+        seen_prompts: list[str] = []
+
+        class _CapturingLLM(_MockCompanyLLM):
+            async def generate_json(self, prompt: str, schema: type[T], *, system: str | None = None, temperature: float = 0.1) -> T:
+                seen_prompts.append(prompt)
+                return await super().generate_json(prompt, schema, system=system, temperature=temperature)
+
+        policy = CompanyPolicy(
+            user_id="default_user",
+            filter_mode="auto_qualify",
+            whitelist_prompt="Robotics and hardware companies",
+        )
+        qualifier = CompanyQualifier(_CapturingLLM())
+        await qualifier.qualify_company(
+            migrated_company_session, "Acme Robotics", context_text="", policy=policy
+        )
+        assert seen_prompts and "Robotics" in seen_prompts[0] and "Zurich" in seen_prompts[0]
