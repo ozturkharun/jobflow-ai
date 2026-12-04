@@ -706,7 +706,7 @@
       <div class="brand">
         <span class="brand-logo">JF</span>
         <h1>JobFlow AI</h1>
-        <span id="modeBadge" class="badge badge-blue">DRY RUN</span>
+        <span id="dryRunBadge" class="badge badge-blue">DRY RUN</span>
       </div>
       <nav class="tabs">
         <button id="nav-jobs" class="secondary tab-btn active" onclick="showTab('jobs')" data-i18n="ui.tabs.jobs">Approval Queue &amp; Jobs</button>
@@ -943,10 +943,60 @@
       <div id="pref-system" class="hidden">
         <div class="card">
           <div class="card-header">
-            <h3 class="card-title" data-i18n="ui.settings.runtime_title">Runtime Settings &amp; Scheduler</h3>
+            <h3 class="card-title" data-i18n="ui.system.safety_title">Application &amp; Safety</h3>
           </div>
-          <div id="settingsGrid" class="grid-3"></div>
-          <pre id="settingsBox" class="hidden" style="margin-top: 12px;"></pre>
+          <div class="grid-3">
+            <div class="field">
+              <label for="sysDryRun" data-i18n="ui.system.dry_run_label">Dry-Run (Safe Mode)</label>
+              <label class="control-box">
+                <input id="sysDryRun" type="checkbox" checked onchange="syncSystemToggleLabels()" />
+                <span id="sysDryRunState" data-i18n="ui.common.enabled">Enabled</span>
+              </label>
+            </div>
+            <div class="field">
+              <label for="sysAppMode" data-i18n="ui.system.app_mode_label">Application Mode</label>
+              <select id="sysAppMode">
+                <option value="semi_auto" data-i18n="ui.system.mode_semi">Semi-Auto (Require Approval)</option>
+                <option value="full_auto" data-i18n="ui.system.mode_full">Full-Auto</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="sysDailyLimit" data-i18n="ui.system.daily_limit_label">Daily Apply Limit</label>
+              <input id="sysDailyLimit" type="number" min="1" max="100" value="15" />
+            </div>
+          </div>
+          <p class="muted" style="margin: 8px 0 0; font-size: 12px;" data-i18n="ui.system.dry_run_hint">When enabled, no real applications are submitted.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3 class="card-title" data-i18n="ui.system.scheduler_title">Automatic Scan Scheduler</h3>
+          </div>
+          <div class="grid-4">
+            <div class="field">
+              <label for="sysSchedulerEnabled" data-i18n="ui.system.scheduler_label">Automatic Scanning</label>
+              <label class="control-box">
+                <input id="sysSchedulerEnabled" type="checkbox" onchange="syncSystemToggleLabels()" />
+                <span id="sysSchedulerState" data-i18n="ui.common.disabled">Disabled</span>
+              </label>
+            </div>
+            <div class="field">
+              <label for="sysScanInterval" data-i18n="ui.system.interval_label">Scan Interval (min)</label>
+              <input id="sysScanInterval" type="number" min="15" max="1440" value="120" />
+            </div>
+            <div class="field">
+              <label for="sysActiveStart" data-i18n="ui.system.active_start_label">Active Hours Start</label>
+              <input id="sysActiveStart" type="time" value="08:00" />
+            </div>
+            <div class="field">
+              <label for="sysActiveEnd" data-i18n="ui.system.active_end_label">Active Hours End</label>
+              <input id="sysActiveEnd" type="time" value="22:00" />
+            </div>
+          </div>
+        </div>
+
+        <div class="row" style="justify-content: flex-end;">
+          <button id="saveSystemSettingsBtn" onclick="saveSystemSettings()" data-i18n="ui.system.save_btn">Save System Settings</button>
         </div>
       </div>
 
@@ -1244,12 +1294,7 @@
         themeBtn.textContent = theme === "dark" ? t("ui.header.theme_dark", {}, "🌙 Dark") : t("ui.header.theme_light", {}, "☀️ Light");
       }
 
-      const modeBadge = document.getElementById("modeBadge");
-      if (modeBadge) {
-        modeBadge.textContent = healthInfo.dry_run
-          ? t("ui.header.dry_run_badge", {}, "DRY RUN")
-          : t("ui.header.live_badge", {}, "LIVE");
-      }
+      renderDryRunBadge();
 
       renderJobFilters();
       renderJobs();
@@ -1261,7 +1306,7 @@
       renderPrefCategories();
       renderAPIPool();
       renderAIFeatures();
-      renderSettingsGrid();
+      syncSystemToggleLabels();
       renderCompaniesLists();
       updateNotifPermBadge();
     }
@@ -1375,16 +1420,24 @@
       return res;
     }
 
+    function renderDryRunBadge() {
+      const badge = document.getElementById("dryRunBadge");
+      if (!badge) return;
+      if (healthInfo.dry_run) {
+        badge.textContent = t("ui.header.dry_run_badge", {}, "DRY RUN");
+        badge.className = "badge badge-blue";
+      } else {
+        badge.textContent = t("ui.header.live_mode", {}, "LIVE MODE");
+        badge.className = "badge badge-green";
+      }
+    }
+
     async function loadHealth() {
       try {
         const res = await fetch("/api/health");
         if (!res.ok) return;
         healthInfo = await res.json();
-        const badge = document.getElementById("modeBadge");
-        badge.textContent = healthInfo.dry_run
-          ? t("ui.header.dry_run_badge", {}, "DRY RUN")
-          : t("ui.header.live_badge", {}, "LIVE");
-        badge.className = `badge ${healthInfo.dry_run ? "badge-blue" : "badge-amber"}`;
+        renderDryRunBadge();
         if (healthInfo.auth_mode !== "none") {
           document.getElementById("logoutBtn").classList.toggle("hidden", !token);
           if (!token) {
@@ -2932,26 +2985,77 @@
       renderAIFeatures();
     }
 
-    function renderSettingsGrid() {
-      const s = currentRuntimeSettings;
-      if (!s) return;
-      const items = [
-        ["Deployment", s.deployment_mode],
-        ["Auth", s.auth_mode],
-        ["Dry-Run", String(Boolean(s.dry_run))],
-        ["Scheduler", s.scheduler_enabled ? `${s.scan_interval_minutes}m` : "off"],
-        ["Active Hours", `${s.active_hours_start}:00 – ${s.active_hours_end}:00`],
-        ["Daily Limit", s.daily_apply_limit],
-        ["Summary Lang", (s.preferred_summary_lang || "en").toUpperCase()],
-        ["LLM", `${s.llm_provider} (${s.llm_model})`],
-        ["Storage", s.storage_backend]
-      ];
-      document.getElementById("settingsGrid").innerHTML = items.map(([k, v]) => `
-        <div class="kv-box">
-          <div class="kv-label">${escapeHtml(k)}</div>
-          <div class="kv-value">${escapeHtml(v)}</div>
-        </div>
-      `).join("");
+    function syncSystemToggleLabels() {
+      const dr = document.getElementById("sysDryRun");
+      const drSpan = document.getElementById("sysDryRunState");
+      if (dr && drSpan) {
+        drSpan.textContent = dr.checked ? t("ui.common.enabled", {}, "Enabled") : t("ui.common.disabled", {}, "Disabled");
+      }
+      const sc = document.getElementById("sysSchedulerEnabled");
+      const scSpan = document.getElementById("sysSchedulerState");
+      if (sc && scSpan) {
+        scSpan.textContent = sc.checked ? t("ui.common.enabled", {}, "Enabled") : t("ui.common.disabled", {}, "Disabled");
+      }
+    }
+
+    async function loadSystemSettings() {
+      const res = await api("/api/settings/system");
+      if (!res.ok) return;
+      const s = await res.json();
+      currentRuntimeSettings = s;
+      const dr = document.getElementById("sysDryRun");
+      if (dr) dr.checked = Boolean(s.dry_run);
+      const mode = document.getElementById("sysAppMode");
+      if (mode) mode.value = s.application_mode || "semi_auto";
+      const lim = document.getElementById("sysDailyLimit");
+      if (lim) lim.value = Number(s.daily_apply_limit || 15);
+      const sc = document.getElementById("sysSchedulerEnabled");
+      if (sc) sc.checked = Boolean(s.scheduler_enabled);
+      const iv = document.getElementById("sysScanInterval");
+      if (iv) iv.value = Number(s.scan_interval_minutes || 120);
+      const st = document.getElementById("sysActiveStart");
+      if (st) st.value = s.active_hours_start || "08:00";
+      const en = document.getElementById("sysActiveEnd");
+      if (en) en.value = s.active_hours_end || "22:00";
+      syncSystemToggleLabels();
+      healthInfo.dry_run = Boolean(s.dry_run);
+      renderDryRunBadge();
+    }
+
+    async function saveSystemSettings() {
+      const btn = document.getElementById("saveSystemSettingsBtn");
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span> ...`;
+      }
+      try {
+        const payload = {
+          dry_run: Boolean(document.getElementById("sysDryRun")?.checked),
+          application_mode: document.getElementById("sysAppMode")?.value || "semi_auto",
+          daily_apply_limit: Number(document.getElementById("sysDailyLimit")?.value) || 15,
+          scheduler_enabled: Boolean(document.getElementById("sysSchedulerEnabled")?.checked),
+          scan_interval_minutes: Number(document.getElementById("sysScanInterval")?.value) || 120,
+          active_hours_start: document.getElementById("sysActiveStart")?.value || "08:00",
+          active_hours_end: document.getElementById("sysActiveEnd")?.value || "22:00"
+        };
+        const res = await api("/api/settings/system", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) return;
+        const saved = await res.json();
+        currentRuntimeSettings = saved;
+        healthInfo.dry_run = Boolean(saved.dry_run);
+        renderDryRunBadge();
+        syncSystemToggleLabels();
+        showToast(t("ui.system.saved_toast", {}, "System settings saved"), "success");
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = t("ui.system.save_btn", {}, "Save System Settings");
+        }
+      }
     }
 
     function companyRowHtml(c, actionBtnHtml) {
@@ -3010,17 +3114,12 @@
     }
 
     async function loadSettingsAndBlacklist() {
-      const [sRes, cRes, pRes] = await Promise.all([
-        api("/api/settings"),
+      const [cRes, pRes] = await Promise.all([
         api("/api/companies"),
         api("/api/companies/policy"),
-        loadAISettings()
+        loadAISettings(),
+        loadSystemSettings()
       ]);
-      if (sRes.ok) {
-        currentRuntimeSettings = await sRes.json();
-        document.getElementById("settingsBox").textContent = JSON.stringify(currentRuntimeSettings, null, 2);
-        renderSettingsGrid();
-      }
       if (pRes.ok) {
         const p = await pRes.json();
         currentCompanyPolicy = p;

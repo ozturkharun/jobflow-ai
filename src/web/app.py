@@ -6,6 +6,7 @@ import asyncio
 from contextlib import asynccontextmanager
 import os
 from pathlib import Path
+import re
 from tempfile import NamedTemporaryFile
 import threading
 import time
@@ -15,7 +16,7 @@ import uuid
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
@@ -70,6 +71,7 @@ from src.resume.template_tailor import convert_docx_to_pdf_bytes
 from src.scheduler import ScanScheduler
 from src.storage import get_storage_backend
 from src.storage.base import StorageBackend
+from src.system_settings import SystemRuntimeSettings, save_system_runtime_settings
 from src.workflow.state_machine import JobStatus, transition_job_status
 
 _STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
@@ -396,8 +398,26 @@ class ScanTriggerRequest(BaseModel):
     posted_within_days: int | None = Field(default=None, ge=1)
     experience_levels: list[str] = Field(default_factory=list)
     sort_by: str = ""
-    mode: str = "semi_auto"
+    mode: str | None = None
     min_score: int = Field(default=60, ge=0, le=100)
+
+
+class SystemSettingsUpdateRequest(BaseModel):
+    dry_run: bool = True
+    application_mode: Literal["semi_auto", "full_auto"] = "semi_auto"
+    daily_apply_limit: int = Field(default=15, ge=1, le=100)
+    active_hours_start: str = "08:00"
+    active_hours_end: str = "22:00"
+    scheduler_enabled: bool = False
+    scan_interval_minutes: int = Field(default=120, ge=15, le=1440)
+
+    @field_validator("active_hours_start", "active_hours_end")
+    @classmethod
+    def _validate_hhmm(cls, value: str) -> str:
+        cleaned = (value or "").strip()
+        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", cleaned):
+            raise ValueError("Time must be in HH:MM (00:00-23:59) format.")
+        return cleaned
 
 
 class ApproveJobRequest(BaseModel):
@@ -423,11 +443,14 @@ def create_app() -> FastAPI:
         if settings.scheduler_enabled:
             scheduler = ScanScheduler(settings)
             scheduler.start()
+        _app.state.scheduler = scheduler
         try:
             yield
         finally:
-            if scheduler is not None:
-                scheduler.shutdown()
+            current_scheduler = getattr(_app.state, "scheduler", None)
+            if current_scheduler is not None:
+                current_scheduler.shutdown()
+                _app.state.scheduler = None
 
     app = FastAPI(title="JobFlow AI Web Panel", version="0.3.5", lifespan=lifespan)
 
@@ -590,11 +613,57 @@ def create_app() -> FastAPI:
             "daily_apply_limit": settings.daily_apply_limit,
             "preferred_summary_lang": settings.preferred_summary_lang,
             "dry_run": settings.dry_run,
+            "application_mode": settings.application_mode,
             "llm_provider": eff_llm["provider"],
             "llm_model": eff_llm["model"],
             "scheduler_enabled": settings.scheduler_enabled,
             "scan_interval_minutes": settings.scan_interval_minutes,
         }
+
+    @app.get("/api/settings/system")
+    async def get_system_settings_endpoint(
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        settings = get_settings()
+        return {
+            "dry_run": settings.dry_run,
+            "application_mode": settings.application_mode,
+            "daily_apply_limit": settings.daily_apply_limit,
+            "active_hours_start": settings.active_hours_start,
+            "active_hours_end": settings.active_hours_end,
+            "scheduler_enabled": settings.scheduler_enabled,
+            "scan_interval_minutes": settings.scan_interval_minutes,
+        }
+
+    @app.put("/api/settings/system")
+    async def update_system_settings_endpoint(
+        payload: SystemSettingsUpdateRequest,
+        request: Request,
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        saved = save_system_runtime_settings(
+            SystemRuntimeSettings(
+                dry_run=payload.dry_run,
+                application_mode=payload.application_mode,
+                daily_apply_limit=payload.daily_apply_limit,
+                active_hours_start=payload.active_hours_start,
+                active_hours_end=payload.active_hours_end,
+                scheduler_enabled=payload.scheduler_enabled,
+                scan_interval_minutes=payload.scan_interval_minutes,
+            )
+        )
+        current_scheduler = getattr(request.app.state, "scheduler", None)
+        if current_scheduler is not None:
+            try:
+                current_scheduler.shutdown()
+            except Exception:
+                pass
+            request.app.state.scheduler = None
+        if saved.scheduler_enabled and get_engine_dep not in request.app.dependency_overrides:
+            new_scheduler = ScanScheduler(get_settings())
+            new_scheduler.start()
+            request.app.state.scheduler = new_scheduler
+        return saved.model_dump(mode="json")
 
     @app.get("/api/settings/llm")
     async def get_llm_settings_endpoint(
@@ -1959,12 +2028,17 @@ def create_app() -> FastAPI:
             sort_by=payload.sort_by,
         )
         try:
+            scan_mode = (
+                payload.mode
+                if payload.mode in {"semi_auto", "full_auto"}
+                else settings.application_mode
+            )
             orch = ScanOrchestrator(
                 session,
                 engine,
                 llm,
                 min_match_score=payload.min_score,
-                mode=payload.mode,  # type: ignore[arg-type]
+                mode=scan_mode,  # type: ignore[arg-type]
                 dry_run=settings.dry_run,
                 user_id=user_id,
             )

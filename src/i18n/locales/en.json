@@ -48,7 +48,8 @@
       "theme_light": "☀️ Light",
       "logout": "Sign Out",
       "dry_run_badge": "DRY RUN",
-      "live_badge": "LIVE"
+      "live_badge": "LIVE",
+      "live_mode": "LIVE MODE"
     },
     "tabs": {
       "jobs": "Approval Queue & Jobs",
@@ -349,6 +350,22 @@
       "refresh_qa": "Refresh Q&A Memory",
       "refresh_runs": "Refresh Scan Runs",
       "refresh_settings": "Refresh System Info"
+    },
+    "system": {
+      "safety_title": "Application & Safety",
+      "dry_run_label": "Dry-Run (Safe Mode)",
+      "dry_run_hint": "When enabled, no real applications are submitted.",
+      "app_mode_label": "Application Mode",
+      "mode_semi": "Semi-Auto (Require Approval)",
+      "mode_full": "Full-Auto",
+      "daily_limit_label": "Daily Apply Limit",
+      "scheduler_title": "Automatic Scan Scheduler",
+      "scheduler_label": "Automatic Scanning",
+      "interval_label": "Scan Interval (min)",
+      "active_start_label": "Active Hours Start",
+      "active_end_label": "Active Hours End",
+      "save_btn": "Save System Settings",
+      "saved_toast": "System settings saved"
     }
   }
 }

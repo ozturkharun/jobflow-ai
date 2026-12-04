@@ -48,7 +48,8 @@
       "theme_light": "☀️ Aydınlık",
       "logout": "Çıkış Yap",
       "dry_run_badge": "DRY RUN",
-      "live_badge": "CANLI"
+      "live_badge": "CANLI",
+      "live_mode": "CANLI MOD"
     },
     "tabs": {
       "jobs": "Onay Kuyruğu & İlanlar",
@@ -349,6 +350,22 @@
       "refresh_qa": "Soru-Cevap Hafızasını Yenile",
       "refresh_runs": "Tarama Geçmişini Yenile",
       "refresh_settings": "Sistem Bilgilerini Yenile"
+    },
+    "system": {
+      "safety_title": "Başvuru & Güvenlik",
+      "dry_run_label": "Dry-Run (Güvenli Mod)",
+      "dry_run_hint": "Etkin olduğunda gerçek başvuru gönderilmez.",
+      "app_mode_label": "Başvuru Modu",
+      "mode_semi": "Yarı Otonom (Onay Gerekli)",
+      "mode_full": "Tam Otonom",
+      "daily_limit_label": "Günlük Başvuru Limiti",
+      "scheduler_title": "Otomatik Tarama Zamanlayıcısı",
+      "scheduler_label": "Otomatik Tarama",
+      "interval_label": "Tarama Aralığı (dk)",
+      "active_start_label": "Aktif Saat Başlangıcı",
+      "active_end_label": "Aktif Saat Bitişi",
+      "save_btn": "Sistem Ayarlarını Kaydet",
+      "saved_toast": "Sistem ayarları kaydedildi"
     }
   }
 }

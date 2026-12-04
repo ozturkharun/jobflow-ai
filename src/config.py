@@ -8,6 +8,8 @@ from typing import Literal
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field
 
+from src.system_settings import load_system_runtime_settings
+
 
 def _parse_bool(value: str | None, default: bool) -> bool:
     if value is None or value == "":
@@ -46,6 +48,7 @@ class AppSettings(BaseModel):
     scan_interval_minutes: int = Field(default=120, ge=1)
 
     dry_run: bool = True
+    application_mode: str = "semi_auto"
     headless: bool = False
     browser_profile_dir: str = "browser_profile"
 
@@ -55,8 +58,46 @@ class AppSettings(BaseModel):
 
 
 def get_settings() -> AppSettings:
-    """Load AppSettings from environment variables (and .env if present)."""
+    """Load AppSettings from environment variables overlaid with runtime settings."""
     load_dotenv()
+    runtime_sys = load_system_runtime_settings()
+
+    dry_run = (
+        runtime_sys.dry_run
+        if runtime_sys is not None
+        else _parse_bool(os.getenv("DRY_RUN"), True)
+    )
+    application_mode = (
+        runtime_sys.application_mode
+        if runtime_sys is not None
+        else (os.getenv("APPLICATION_MODE") or "semi_auto").strip().lower()
+    )
+    daily_apply_limit = (
+        runtime_sys.daily_apply_limit
+        if runtime_sys is not None
+        else _parse_int(os.getenv("DAILY_APPLY_LIMIT"), 15)
+    )
+    active_hours_start = (
+        runtime_sys.active_hours_start
+        if runtime_sys is not None
+        else (os.getenv("ACTIVE_HOURS_START") or "08:00")
+    )
+    active_hours_end = (
+        runtime_sys.active_hours_end
+        if runtime_sys is not None
+        else (os.getenv("ACTIVE_HOURS_END") or "22:00")
+    )
+    scheduler_enabled = (
+        runtime_sys.scheduler_enabled
+        if runtime_sys is not None
+        else _parse_bool(os.getenv("SCHEDULER_ENABLED"), False)
+    )
+    scan_interval_minutes = (
+        runtime_sys.scan_interval_minutes
+        if runtime_sys is not None
+        else _parse_int(os.getenv("SCAN_INTERVAL_MINUTES"), 120)
+    )
+
     return AppSettings(
         database_url=os.getenv("DATABASE_URL") or "sqlite:///./data/app.db",
         deployment_mode=(os.getenv("DEPLOYMENT_MODE") or "local").strip().lower(),  # type: ignore[arg-type]
@@ -66,14 +107,15 @@ def get_settings() -> AppSettings:
         jwt_secret=os.getenv("JWT_SECRET") or "change-me-in-production",
         jwt_algorithm=os.getenv("JWT_ALGORITHM") or "HS256",
         jwt_expire_minutes=_parse_int(os.getenv("JWT_EXPIRE_MINUTES"), 1440),
-        active_hours_start=os.getenv("ACTIVE_HOURS_START") or "08:00",
-        active_hours_end=os.getenv("ACTIVE_HOURS_END") or "22:00",
-        daily_apply_limit=_parse_int(os.getenv("DAILY_APPLY_LIMIT"), 15),
+        active_hours_start=active_hours_start,
+        active_hours_end=active_hours_end,
+        daily_apply_limit=daily_apply_limit,
         default_ui_lang=(os.getenv("DEFAULT_UI_LANG") or "en").strip().lower(),
         preferred_summary_lang=(os.getenv("PREFERRED_SUMMARY_LANG") or "en").strip().lower(),
-        scheduler_enabled=_parse_bool(os.getenv("SCHEDULER_ENABLED"), False),
-        scan_interval_minutes=_parse_int(os.getenv("SCAN_INTERVAL_MINUTES"), 120),
-        dry_run=_parse_bool(os.getenv("DRY_RUN"), True),
+        scheduler_enabled=scheduler_enabled,
+        scan_interval_minutes=scan_interval_minutes,
+        dry_run=dry_run,
+        application_mode=application_mode,
         headless=_parse_bool(os.getenv("HEADLESS"), False),
         browser_profile_dir=os.getenv("LINKEDIN_BROWSER_PROFILE_DIR") or "browser_profile",
         llm_provider=(os.getenv("LLM_PROVIDER") or "gemini").strip().lower(),
