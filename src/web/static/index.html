@@ -873,10 +873,10 @@
     <section id="tab-cv" class="hidden">
       <div class="card">
         <div class="card-header">
-          <div class="row" style="gap: 10px;">
-            <h3 class="card-title" data-i18n="ui.cv.versions_title">Saved CV Versions</h3>
-            <span id="cvConfirmedBadge" class="badge badge-amber" data-i18n="ui.cv.unconfirmed_badge">Pending Confirmation</span>
-          </div>
+          <h3 class="card-title">
+            <span data-i18n="ui.cv.versions_title">Saved CV Versions</span>
+            <span id="cvVersionsCount" class="muted" style="font-weight: 500;"></span>
+          </h3>
           <button id="openCvUploadModalBtn" onclick="openCvUploadModal()" data-i18n="ui.cv.upload_modal_btn">+ Upload New CV</button>
         </div>
         <div id="cvVersionsList"></div>
@@ -1855,7 +1855,7 @@
       const res = await api(`/api/cv/versions/${versionId}`, { method: "DELETE" });
       if (res.ok) {
         showToast(t("ui.toast.cv_deleted", {}, "CV version deleted."), "success");
-        await loadCVVersions();
+        await Promise.all([loadCVVersions(), loadCVStatus()]);
       }
     }
 
@@ -1918,6 +1918,7 @@
 
     function renderCVBadge(data) {
       const badge = document.getElementById("cvConfirmedBadge");
+      if (!badge) return;
       if (!data.has_profile) {
         badge.textContent = t("ui.cv.unconfirmed_badge", {}, "Pending Confirmation");
         badge.className = "badge";
@@ -1982,6 +1983,8 @@
 
     function renderCVVersions() {
       const versions = Object.values(window.cvVersionsMap || {}).sort((a, b) => b.id - a.id);
+      const countEl = document.getElementById("cvVersionsCount");
+      if (countEl) countEl.textContent = versions.length > 0 ? `(${versions.length})` : "";
       const box = document.getElementById("cvVersionsList");
       if (!box) return;
       if (!versions.length) {

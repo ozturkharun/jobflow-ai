@@ -840,17 +840,37 @@ def create_app() -> FastAPI:
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
+        versions_count = int(
+            session.scalar(
+                select(func.count(ResumeVersion.id)).where(
+                    ResumeVersion.user_id == user_id
+                )
+            )
+            or 0
+        )
         profile = session.scalars(
             select(CandidateProfile)
             .where(CandidateProfile.user_id == user_id)
             .order_by(CandidateProfile.id.asc())
         ).first()
         if profile is None:
-            return {"has_profile": False, "is_confirmed": False}
+            return {
+                "has_profile": False,
+                "is_confirmed": False,
+                "versions_count": versions_count,
+            }
+        is_confirmed = bool(profile.is_confirmed)
+        if versions_count == 0 and is_confirmed:
+            profile.is_confirmed = False
+            profile.raw_cv_path = None
+            profile.parsed_resume_json = None
+            session.commit()
+            is_confirmed = False
         return {
             "has_profile": True,
             "profile_id": profile.id,
-            "is_confirmed": profile.is_confirmed,
+            "is_confirmed": False if versions_count == 0 else is_confirmed,
+            "versions_count": versions_count,
             "full_name": profile.full_name,
             "email": profile.email,
             "phone": profile.phone,
@@ -1070,8 +1090,25 @@ def create_app() -> FastAPI:
                     pass
 
         session.delete(rv)
+        session.flush()
+        remaining = int(
+            session.scalar(
+                select(func.count(ResumeVersion.id)).where(
+                    ResumeVersion.user_id == user_id
+                )
+            )
+            or 0
+        )
+        if remaining == 0:
+            profiles = session.scalars(
+                select(CandidateProfile).where(CandidateProfile.user_id == user_id)
+            ).all()
+            for profile in profiles:
+                profile.is_confirmed = False
+                profile.raw_cv_path = None
+                profile.parsed_resume_json = None
         session.commit()
-        return {"deleted": True, "id": version_id}
+        return {"deleted": True, "id": version_id, "remaining": remaining}
 
     @app.get("/api/cv/preview/{version_id}")
     async def preview_cv_version(

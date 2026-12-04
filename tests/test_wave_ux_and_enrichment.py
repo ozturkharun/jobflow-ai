@@ -16,7 +16,7 @@ from sqlalchemy import inspect
 from src.companies.enricher import enrich_pending_companies
 from src.core.models import SearchCriteria
 from src.db.base import Base
-from src.db.models import Application, Company, CompanyPolicy, Job, ResumeVersion
+from src.db.models import Application, CandidateProfile, Company, CompanyPolicy, Job, ResumeVersion
 from src.db.session import create_db_engine, get_session_factory
 from src.engines.linkedin_playwright import _build_search_url
 from src.storage.local import LocalStorageBackend
@@ -210,6 +210,75 @@ class TestCVDeletePreviewAndApproveVersion:
                 s_check2.close()
 
         engine.dispose()
+
+    def test_delete_last_cv_resets_profile_is_confirmed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        db_file = tmp_path / "cv_reconcile.db"
+        db_url = f"sqlite:///{db_file.as_posix()}"
+        monkeypatch.setenv("DATABASE_URL", db_url)
+        monkeypatch.setenv("AUTH_MODE", "none")
+
+        engine = create_db_engine(db_url)
+        Base.metadata.create_all(bind=engine)
+        session_factory = get_session_factory(engine)
+        storage = LocalStorageBackend(tmp_path / "storage_rec")
+        pdf_path = storage.save_bytes("resumes/default_user/only.pdf", b"%PDF-1.4 only")
+
+        s = session_factory()
+        try:
+            prof = CandidateProfile(
+                user_id="default_user",
+                full_name="Ada",
+                raw_cv_path=pdf_path,
+                parsed_resume_json={"full_name": "Ada"},
+                is_confirmed=True,
+            )
+            rv = ResumeVersion(
+                user_id="default_user",
+                name="Only CV",
+                is_tailored=False,
+                pdf_path=pdf_path,
+            )
+            s.add_all([prof, rv])
+            s.commit()
+            rv_id, prof_id = rv.id, prof.id
+        finally:
+            s.close()
+
+        app = create_app()
+
+        def _override_db():
+            sess = session_factory()
+            try:
+                yield sess
+            finally:
+                sess.close()
+
+        app.dependency_overrides[get_db_session] = _override_db
+        app.dependency_overrides[get_storage_dep] = lambda: storage
+
+        with TestClient(app) as client:
+            st_before = client.get("/api/cv/status").json()
+            assert st_before["is_confirmed"] is True
+
+            del_res = client.delete(f"/api/cv/versions/{rv_id}")
+            assert del_res.status_code == 200
+            assert del_res.json()["deleted"] is True
+            assert del_res.json()["remaining"] == 0
+
+            st_after = client.get("/api/cv/status").json()
+            assert st_after["is_confirmed"] is False
+            assert st_after["versions_count"] == 0
+
+        s2 = session_factory()
+        try:
+            refreshed = s2.get(CandidateProfile, prof_id)
+            assert refreshed is not None
+            assert refreshed.is_confirmed is False
+        finally:
+            s2.close()
+            engine.dispose()
 
 
 class TestCompanyEnrichmentWorker:
