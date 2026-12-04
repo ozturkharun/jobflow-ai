@@ -106,6 +106,18 @@ class InvalidTransitionError(ValueError):
     """Raised when a job status transition violates ALLOWED_TRANSITIONS."""
 
 
+def sync_application_source(job: Job) -> str:
+    """Enforce Single Source of Truth between `job.status` and `job.application_source`."""
+    status_val = str(job.status or "")
+    if status_val == JobStatus.APPLIED.value:
+        job.application_source = "applied_by_app"
+    elif status_val == JobStatus.ALREADY_APPLIED.value:
+        job.application_source = "already_applied_external"
+    else:
+        job.application_source = "not_applied"
+    return job.application_source
+
+
 def transition_job_status(
     session: Session,
     job: Job,
@@ -126,6 +138,7 @@ def transition_job_status(
         )
 
     job.status = target.value
+    sync_application_source(job)
     transition = StateTransition(
         user_id=job.user_id,
         job_id=job.id,

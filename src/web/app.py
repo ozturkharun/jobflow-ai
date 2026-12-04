@@ -13,7 +13,7 @@ from typing import Any, Generator, Literal
 from urllib.parse import quote
 import uuid
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from src.apply.qa_memory import save_qa_memory
 from src.auth.dependencies import get_current_user
 from src.auth.security import create_access_token, hash_password, verify_password
+from src.companies.enricher import enrich_pending_companies
 from src.companies.qualifier import CompanyQualifier
 from src.config import get_settings
 from src.core.engine import JobSourceEngine
@@ -65,6 +66,7 @@ from src.orchestrator import ScanOrchestrator
 from src.resume.parser import extract_resume_text, parse_resume_to_canonical
 from src.resume.service import confirm_candidate_profile, upsert_candidate_profile
 from src.resume.tailor import tailor_resume_for_job
+from src.resume.template_tailor import convert_docx_to_pdf_bytes
 from src.scheduler import ScanScheduler
 from src.storage import get_storage_backend
 from src.storage.base import StorageBackend
@@ -389,8 +391,21 @@ class ScanTriggerRequest(BaseModel):
     limit: int = Field(default=10, ge=1, le=50)
     easy_apply_only: bool = False
     remote_only: bool = False
+    work_types: list[str] = Field(default_factory=list)
+    job_types: list[str] = Field(default_factory=list)
+    posted_within_days: int | None = Field(default=None, ge=1)
+    experience_levels: list[str] = Field(default_factory=list)
+    sort_by: str = ""
     mode: str = "semi_auto"
     min_score: int = Field(default=60, ge=0, le=100)
+
+
+class ApproveJobRequest(BaseModel):
+    resume_version_id: int | None = None
+
+
+class EnrichCompaniesRequest(BaseModel):
+    company_ids: list[int] | None = None
 
 
 class ApplyUrlRequest(BaseModel):
@@ -991,16 +1006,9 @@ def create_app() -> FastAPI:
             "created_at": rv.created_at.isoformat() if rv.created_at else None,
         }
 
-    @app.get("/api/cv/download/{version_id}")
-    async def download_cv_version(
-        version_id: int,
-        user_id: str = Depends(get_current_user),
-        session: Session = Depends(get_db_session),
-        storage: StorageBackend = Depends(get_storage_dep),
-    ) -> Response:
-        rv = session.get(ResumeVersion, version_id)
-        if rv is None or rv.user_id != user_id:
-            raise HTTPException(status_code=404, detail="Resume version not found.")
+    def _read_version_bytes(
+        rv: ResumeVersion, user_id: str, storage: StorageBackend
+    ) -> tuple[bytes, str]:
         artifact_ref = rv.pdf_path or rv.source_file_path
         if not artifact_ref:
             raise HTTPException(status_code=404, detail="No file associated with this version.")
@@ -1033,6 +1041,93 @@ def create_app() -> FastAPI:
 
         if file_bytes is None:
             raise HTTPException(status_code=404, detail="Artifact not found in storage.")
+
+        return file_bytes, str(artifact_ref)
+
+    @app.delete("/api/cv/versions/{version_id}")
+    async def delete_cv_version(
+        version_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        rv = session.get(ResumeVersion, version_id)
+        if rv is None or rv.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Resume version not found.")
+
+        apps = session.scalars(
+            select(Application).where(Application.resume_version_id == rv.id)
+        ).all()
+        for app_row in apps:
+            app_row.resume_version_id = None
+
+        for path_str in (rv.pdf_path, rv.source_file_path):
+            if path_str:
+                try:
+                    p = Path(path_str)
+                    if p.is_file():
+                        p.unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+        session.delete(rv)
+        session.commit()
+        return {"deleted": True, "id": version_id}
+
+    @app.get("/api/cv/preview/{version_id}")
+    async def preview_cv_version(
+        version_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+        storage: StorageBackend = Depends(get_storage_dep),
+    ) -> Response:
+        rv = session.get(ResumeVersion, version_id)
+        if rv is None or rv.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Resume version not found.")
+
+        file_bytes, artifact_ref = _read_version_bytes(rv, user_id, storage)
+        ext = Path(artifact_ref).suffix.lower()
+        if ext == ".docx":
+            pdf_bytes = convert_docx_to_pdf_bytes(file_bytes)
+            if pdf_bytes is None:
+                raise HTTPException(
+                    status_code=422,
+                    detail="PDF preview unavailable (LibreOffice not installed).",
+                )
+        elif ext == ".pdf":
+            pdf_bytes = file_bytes
+        else:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Preview not supported for {ext or 'this'} file format.",
+            )
+
+        ascii_name = (
+            rv.name.replace("—", "-").encode("ascii", "ignore").decode("ascii").strip()
+            or "resume"
+        )
+        utf8_name = quote(f"{rv.name}.pdf")
+        return Response(
+            content=pdf_bytes,
+            media_type="application/pdf",
+            headers={
+                "Content-Disposition": (
+                    f'inline; filename="{ascii_name}.pdf"; '
+                    f"filename*=UTF-8''{utf8_name}"
+                )
+            },
+        )
+
+    @app.get("/api/cv/download/{version_id}")
+    async def download_cv_version(
+        version_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+        storage: StorageBackend = Depends(get_storage_dep),
+    ) -> Response:
+        rv = session.get(ResumeVersion, version_id)
+        if rv is None or rv.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Resume version not found.")
+        file_bytes, artifact_ref = _read_version_bytes(rv, user_id, storage)
 
         ext = Path(artifact_ref).suffix.lower()
         if ext == ".docx":
@@ -1080,6 +1175,23 @@ def create_app() -> FastAPI:
                 .where(Application.job_id == job.id)
                 .order_by(Application.id.desc())
             ).first()
+            comp_obj = (
+                session.get(Company, job.company_id)
+                if job.company_id is not None
+                else session.scalars(
+                    select(Company).where(
+                        Company.user_id == user_id,
+                        func.lower(Company.name) == job.company_name.strip().lower(),
+                    )
+                ).first()
+            )
+            if job.status == JobStatus.APPLIED.value:
+                display_status = "applied_by_app"
+            elif job.status == JobStatus.ALREADY_APPLIED.value:
+                display_status = "already_applied_external"
+            else:
+                display_status = job.status
+
             items.append(
                 {
                     "id": job.id,
@@ -1092,9 +1204,24 @@ def create_app() -> FastAPI:
                     "apply_type": job.apply_type,
                     "status": job.status,
                     "application_source": job.application_source,
+                    "display_status": display_status,
                     "score": latest_eval.score if latest_eval else None,
                     "reasoning": latest_eval.reasoning if latest_eval else "",
                     "form_snapshot": latest_app.form_snapshot if latest_app else None,
+                    "company": (
+                        {
+                            "id": comp_obj.id,
+                            "name": comp_obj.name,
+                            "enrichment_status": comp_obj.enrichment_status,
+                            "is_whitelisted": comp_obj.is_whitelisted,
+                            "is_blacklisted": comp_obj.is_blacklisted,
+                            "linkedin_url": comp_obj.linkedin_url,
+                            "company_profile_json": comp_obj.company_profile_json,
+                            "notes": comp_obj.notes,
+                        }
+                        if comp_obj is not None
+                        else None
+                    ),
                 }
             )
         return {"count": len(items), "jobs": items}
@@ -1103,6 +1230,7 @@ def create_app() -> FastAPI:
     async def approve_job(
         job_id: int,
         request: Request,
+        payload: ApproveJobRequest | None = None,
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
@@ -1115,6 +1243,12 @@ def create_app() -> FastAPI:
                 detail=f"Job status is {job.status}, expected AWAITING_APPROVAL.",
             )
 
+        chosen_rv_id = payload.resume_version_id if payload else None
+        if chosen_rv_id is not None:
+            rv = session.get(ResumeVersion, chosen_rv_id)
+            if rv is None or rv.user_id != user_id:
+                raise HTTPException(status_code=404, detail="Resume version not found.")
+
         settings = get_settings()
         try:
             transition_job_status(
@@ -1125,11 +1259,23 @@ def create_app() -> FastAPI:
                 .where(Application.job_id == job.id)
                 .order_by(Application.id.desc())
             ).first()
-            if app_row is not None:
+            if app_row is None:
+                app_row = Application(
+                    user_id=user_id,
+                    job_id=job.id,
+                    resume_version_id=chosen_rv_id,
+                    apply_channel="linkedin_easy_apply",
+                    status="dry_run" if settings.dry_run else "submitted",
+                    dry_run=settings.dry_run,
+                    submitted_at=utcnow(),
+                )
+                session.add(app_row)
+            else:
+                if chosen_rv_id is not None:
+                    app_row.resume_version_id = chosen_rv_id
                 app_row.status = "dry_run" if settings.dry_run else "submitted"
                 app_row.dry_run = settings.dry_run
                 app_row.submitted_at = utcnow()
-            job.application_source = "applied_by_app"
             transition_job_status(
                 session,
                 job,
@@ -1142,6 +1288,7 @@ def create_app() -> FastAPI:
                 "job_id": job.id,
                 "status": job.status,
                 "application_source": job.application_source,
+                "resume_version_id": app_row.resume_version_id,
                 "dry_run": settings.dry_run,
             }
         except HTTPException:
@@ -1575,12 +1722,33 @@ def create_app() -> FastAPI:
                     "name": c.name,
                     "is_blacklisted": c.is_blacklisted,
                     "is_whitelisted": c.is_whitelisted,
+                    "enrichment_status": c.enrichment_status,
+                    "linkedin_url": c.linkedin_url,
                     "company_profile_json": c.company_profile_json,
                     "notes": c.notes,
                 }
                 for c in rows
             ]
         }
+
+    @app.post("/api/companies/enrich")
+    async def enrich_companies_endpoint(
+        request: Request,
+        payload: EnrichCompaniesRequest | None = None,
+        user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        settings = get_settings()
+        factory = _get_cached_session_factory(settings.database_url)
+        engine_fn = request.app.dependency_overrides.get(get_engine_dep, get_engine_dep)
+        llm_fn = lambda: _resolve_task_llm(request, "company_qualifier")
+        enriched = await enrich_pending_companies(
+            factory,
+            user_id,
+            engine_fn,
+            llm_factory=llm_fn,
+            company_ids=payload.company_ids if payload else None,
+        )
+        return {"enriched": enriched}
 
     @app.post("/api/companies/whitelist")
     async def add_whitelist(
@@ -1734,6 +1902,7 @@ def create_app() -> FastAPI:
     async def trigger_scan(
         payload: ScanTriggerRequest,
         request: Request,
+        background_tasks: BackgroundTasks,
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
         engine: JobSourceEngine = Depends(get_engine_dep),
@@ -1746,6 +1915,11 @@ def create_app() -> FastAPI:
             limit=payload.limit,
             easy_apply_only=payload.easy_apply_only,
             remote_only=payload.remote_only,
+            work_types=payload.work_types,
+            job_types=payload.job_types,
+            posted_within_days=payload.posted_within_days,
+            experience_levels=payload.experience_levels,
+            sort_by=payload.sort_by,
         )
         try:
             orch = ScanOrchestrator(
@@ -1758,6 +1932,15 @@ def create_app() -> FastAPI:
                 user_id=user_id,
             )
             summary = await orch.run_scan(criteria)
+            if get_engine_dep not in request.app.dependency_overrides:
+                factory = _get_cached_session_factory(settings.database_url)
+                background_tasks.add_task(
+                    enrich_pending_companies,
+                    factory,
+                    user_id,
+                    get_engine_dep,
+                    lambda: _resolve_task_llm(request, "company_qualifier"),
+                )
             return summary.model_dump(mode="json")
         except HTTPException:
             raise

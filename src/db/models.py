@@ -40,6 +40,9 @@ class Company(TimestampMixin, Base):
     is_whitelisted: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    enrichment_status: Mapped[str] = mapped_column(
+        String(20), default="pending", server_default="pending"
+    )
     company_profile_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON, nullable=True
     )

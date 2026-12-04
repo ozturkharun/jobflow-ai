@@ -27,7 +27,10 @@ class SearchCriteria(BaseModel):
     easy_apply_only: bool = False
     remote_only: bool = False
     experience_levels: list[str] = Field(default_factory=list)
+    work_types: list[str] = Field(default_factory=list)
+    job_types: list[str] = Field(default_factory=list)
     posted_within_days: int | None = Field(default=None, ge=1)
+    sort_by: str = ""
     limit: int = Field(default=25, ge=1, le=100)
     exclude_external_ids: set[str] = Field(default_factory=set)
 
@@ -39,6 +42,7 @@ class RawJobPosting(BaseModel):
     source: str = "linkedin"
     title: str
     company: str
+    company_url: str = ""
     location: str = ""
     url: str
     is_easy_apply: bool = False

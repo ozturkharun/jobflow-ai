@@ -76,6 +76,27 @@ def extract_job_id(text: str) -> str:
     return ""
 
 
+_WORK_TYPE_MAP: dict[str, str] = {
+    "onsite": "1",
+    "on_site": "1",
+    "remote": "2",
+    "hybrid": "3",
+}
+
+_JOB_TYPE_MAP: dict[str, str] = {
+    "full_time": "F",
+    "part_time": "P",
+    "contract": "C",
+    "temporary": "T",
+    "internship": "I",
+}
+
+_SORT_BY_MAP: dict[str, str] = {
+    "relevance": "R",
+    "recent": "DD",
+}
+
+
 def _build_search_url(criteria: SearchCriteria, *, start: int = 0) -> str:
     """Construct a LinkedIn job search URL from SearchCriteria."""
     params: dict[str, str] = {"keywords": criteria.keywords}
@@ -83,8 +104,26 @@ def _build_search_url(criteria: SearchCriteria, *, start: int = 0) -> str:
         params["location"] = criteria.location
     if criteria.easy_apply_only:
         params["f_AL"] = "true"
+
+    wt_codes: list[str] = []
     if criteria.remote_only:
-        params["f_WT"] = "2"
+        wt_codes.append("2")
+    for wt in criteria.work_types:
+        code = _WORK_TYPE_MAP.get(wt.strip().lower(), wt.strip())
+        if code and code not in wt_codes:
+            wt_codes.append(code)
+    if wt_codes:
+        params["f_WT"] = ",".join(wt_codes)
+
+    if criteria.job_types:
+        jt_codes = [
+            _JOB_TYPE_MAP.get(jt.strip().lower(), jt.strip().upper())
+            for jt in criteria.job_types
+            if jt.strip()
+        ]
+        if jt_codes:
+            params["f_JT"] = ",".join(jt_codes)
+
     if criteria.posted_within_days is not None:
         params["f_TPR"] = f"r{criteria.posted_within_days * 86400}"
     if criteria.experience_levels:
@@ -95,6 +134,10 @@ def _build_search_url(criteria: SearchCriteria, *, start: int = 0) -> str:
         ]
         if mapped:
             params["f_E"] = ",".join(mapped)
+    if criteria.sort_by:
+        sort_code = _SORT_BY_MAP.get(criteria.sort_by.strip().lower(), criteria.sort_by.strip())
+        if sort_code:
+            params["sortBy"] = sort_code
     if start > 0:
         params["start"] = str(start)
     return f"https://www.linkedin.com/jobs/search/?{urlencode(params)}"
@@ -124,6 +167,7 @@ class LinkedInPlaywrightEngine:
 
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
+        self._last_company_url: str = ""
 
     async def __aenter__(self) -> LinkedInPlaywrightEngine:
         await self.start()
@@ -305,9 +349,12 @@ class LinkedInPlaywrightEngine:
             for idx, posting in enumerate(postings):
                 if idx > 0:
                     await asyncio.sleep(random.uniform(1.0, 2.0))
+                self._last_company_url = ""
                 desc, clicked = await self.fetch_job_details(posting.url)
                 posting.description = desc
                 posting.raw_metadata["show_more_clicked"] = clicked
+                if getattr(self, "_last_company_url", ""):
+                    posting.company_url = self._last_company_url
 
         return postings
 
@@ -485,8 +532,24 @@ class LinkedInPlaywrightEngine:
             )
         return results
 
-    async def fetch_job_details(self, job_url: str) -> tuple[str, bool]:
-        """Navigate to a job posting, expand 'Show more'/'Daha fazla göster', and return (description, show_more_clicked)."""
+    async def _extract_company_url(self, page: Page) -> str:
+        """Extract canonical LinkedIn company URL from the current job page."""
+        try:
+            comp_link = page.locator('a[href*="/company/"]').first
+            if await comp_link.count() == 0:
+                return ""
+            href = (await comp_link.get_attribute("href")) or ""
+            match = re.search(r"(https?://[^/]*linkedin\.com)?(/company/[^/?#]+)", href)
+            if match:
+                return f"https://www.linkedin.com{match.group(2).rstrip('/')}/"
+        except Exception:
+            pass
+        return ""
+
+    async def fetch_job_details_with_company(
+        self, job_url: str
+    ) -> tuple[str, bool, str]:
+        """Navigate to a job posting, expand description, and also return company_url."""
         page = await self._get_page()
         await page.goto(job_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
         await page.wait_for_timeout(1200)
@@ -497,6 +560,8 @@ class LinkedInPlaywrightEngine:
                 "LinkedIn CAPTCHA or security challenge encountered while fetching job details."
             )
 
+        company_url = await self._extract_company_url(page)
+
         desc_loc = page.locator(
             'span[data-testid="expandable-text-box"], '
             "div.jobs-description__content, "
@@ -506,7 +571,7 @@ class LinkedInPlaywrightEngine:
         try:
             await desc_loc.wait_for(state="visible", timeout=8000)
         except PlaywrightTimeoutError:
-            return "", False
+            return "", False, company_url
 
         show_more_clicked = False
         expand_btn = desc_loc.locator('button[data-testid="expandable-text-button"]').first
@@ -528,7 +593,57 @@ class LinkedInPlaywrightEngine:
             pass
 
         description = await self._safe_text(desc_loc)
+        return description, show_more_clicked, company_url
+
+    async def fetch_job_details(self, job_url: str) -> tuple[str, bool]:
+        """Navigate to a job posting, expand 'Show more'/'Daha fazla göster', and return (description, show_more_clicked)."""
+        description, show_more_clicked, company_url = await self.fetch_job_details_with_company(
+            job_url
+        )
+        self._last_company_url = company_url
         return description, show_more_clicked
+
+    async def fetch_company_about(self, company_url: str) -> dict[str, Any]:
+        """Navigate to `<company_url>/about/` and extract structured company metadata."""
+        if not company_url or not company_url.strip():
+            return {}
+        about_url = f"{company_url.rstrip('/')}/about/"
+        result: dict[str, Any] = {"linkedin_url": company_url}
+        try:
+            page = await self._get_page()
+            await page.goto(
+                about_url, wait_until="domcontentloaded", timeout=self.timeout_ms
+            )
+            await page.wait_for_timeout(1200)
+            requires_captcha, requires_login = await self._detect_gate(page)
+            if requires_captcha or requires_login:
+                return result
+
+            data = await page.evaluate(
+                """() => {
+                    const out = {};
+                    const main = document.querySelector('main') || document.body;
+                    const dts = Array.from(main.querySelectorAll('dt'));
+                    for (const dt of dts) {
+                        const key = (dt.innerText || '').trim().toLowerCase();
+                        const dd = dt.nextElementSibling;
+                        const val = dd ? (dd.innerText || '').trim() : '';
+                        if (!val) continue;
+                        if (key.includes('industry') || key.includes('sektör')) out.industry = val;
+                        else if (key.includes('size') || key.includes('büyüklük') || key.includes('çalışan')) out.company_size = val;
+                        else if (key.includes('headquarters') || key.includes('genel merkez')) out.headquarters = val;
+                        else if (key.includes('website') || key.includes('web sitesi')) out.website = val;
+                    }
+                    const pAbout = main.querySelector('section p');
+                    if (pAbout) out.about = (pAbout.innerText || '').trim().slice(0, 1200);
+                    return out;
+                }"""
+            )
+            if isinstance(data, dict):
+                result.update({k: v for k, v in data.items() if v})
+        except Exception as exc:
+            logger.warning("fetch_company_about failed for %s: %s", company_url, exc)
+        return result
 
     async def _fetch_public_description(self, page: Page, card: Locator) -> str:
         """Click a public job card and read the right-pane description if available."""

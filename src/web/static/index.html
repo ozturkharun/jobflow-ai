@@ -581,6 +581,102 @@
       padding: 16px;
     }
 
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+    }
+
+    .control-box {
+      height: 40px;
+      padding: 0 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface-3);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(2, 6, 23, 0.72);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+
+    .modal-dialog {
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--radius);
+      width: 100%;
+      max-width: 680px;
+      max-height: 90vh;
+      overflow-y: auto;
+      padding: 18px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.5);
+    }
+
+    .modal-dialog.wide { max-width: 900px; }
+
+    .tooltip-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .tooltip-bubble {
+      position: absolute;
+      bottom: calc(100% + 6px);
+      left: 0;
+      z-index: 50;
+      min-width: 210px;
+      max-width: min(300px, 80vw);
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 400;
+      line-height: 1.4;
+      box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity 0.15s ease;
+    }
+
+    .tooltip-wrap:hover .tooltip-bubble,
+    .tooltip-wrap:focus-within .tooltip-bubble {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    details.company-details {
+      margin-top: 10px;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--surface-3);
+      padding: 8px 12px;
+    }
+
+    details.company-details > summary {
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-muted);
+      user-select: none;
+    }
+
     .spinner {
       width: 13px;
       height: 13px;
@@ -703,79 +799,83 @@
               <input id="scanEasyApply" type="checkbox" />
               <span data-i18n="ui.scan.easy_apply_only">Easy Apply Only</span>
             </label>
-            <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer;">
-              <input id="scanRemoteOnly" type="checkbox" /> Remote
-            </label>
           </div>
           <button id="scanTriggerBtn" onclick="triggerScan()" data-i18n="ui.scan.run_btn">Run Scan</button>
         </div>
+
+        <details class="company-details" style="margin-top: 12px;">
+          <summary data-i18n="ui.scan.filters_toggle">Advanced Filters</summary>
+          <div class="grid-2" style="margin-top: 10px;">
+            <div class="field">
+              <label for="scanDatePosted" data-i18n="ui.scan.date_posted_label">Date Posted</label>
+              <select id="scanDatePosted">
+                <option value="" data-i18n="ui.scan.date_any">Any Time</option>
+                <option value="past_24h" data-i18n="ui.scan.date_24h">Past 24 Hours</option>
+                <option value="past_week" data-i18n="ui.scan.date_week">Past Week</option>
+                <option value="past_month" data-i18n="ui.scan.date_month">Past Month</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="scanSortBy" data-i18n="ui.scan.sort_by_label">Sort By</label>
+              <select id="scanSortBy">
+                <option value="" data-i18n="ui.scan.sort_relevance">Most Relevant</option>
+                <option value="recent" data-i18n="ui.scan.sort_recent">Most Recent</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid-3" style="margin-top: 10px;">
+            <div class="kv-box">
+              <div class="kv-label" data-i18n="ui.scan.work_types_label">Work Type</div>
+              <div class="row" style="margin-top: 6px; gap: 10px;">
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanWorkType" value="onsite" /> <span data-i18n="ui.scan.work_onsite">On-site</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanWorkType" value="remote" /> <span data-i18n="ui.scan.work_remote">Remote</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanWorkType" value="hybrid" /> <span data-i18n="ui.scan.work_hybrid">Hybrid</span></label>
+              </div>
+            </div>
+            <div class="kv-box">
+              <div class="kv-label" data-i18n="ui.scan.experience_label">Experience Level</div>
+              <div class="row" style="margin-top: 6px; gap: 8px;">
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanExpLevel" value="internship" /> <span data-i18n="ui.scan.exp_internship">Internship</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanExpLevel" value="entry" /> <span data-i18n="ui.scan.exp_entry">Entry Level</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanExpLevel" value="associate" /> <span data-i18n="ui.scan.exp_associate">Associate</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanExpLevel" value="mid_senior" /> <span data-i18n="ui.scan.exp_mid_senior">Mid-Senior</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanExpLevel" value="director" /> <span data-i18n="ui.scan.exp_director">Director</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanExpLevel" value="executive" /> <span data-i18n="ui.scan.exp_executive">Executive</span></label>
+              </div>
+            </div>
+            <div class="kv-box">
+              <div class="kv-label" data-i18n="ui.scan.job_types_label">Job Type</div>
+              <div class="row" style="margin-top: 6px; gap: 8px;">
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanJobType" value="full_time" /> <span data-i18n="ui.scan.job_full_time">Full-time</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanJobType" value="part_time" /> <span data-i18n="ui.scan.job_part_time">Part-time</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanJobType" value="contract" /> <span data-i18n="ui.scan.job_contract">Contract</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanJobType" value="temporary" /> <span data-i18n="ui.scan.job_temporary">Temporary</span></label>
+                <label class="row" style="gap: 4px; font-size: 12px;"><input type="checkbox" name="scanJobType" value="internship" /> <span data-i18n="ui.scan.job_internship">Internship</span></label>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
 
       <div id="jobFilters" class="filter-bar"></div>
       <div id="jobsList"></div>
     </section>
 
-    <!-- TAB 2: CV ONBOARDING & TAILORING -->
+    <!-- TAB 2: CV LIBRARY -->
     <section id="tab-cv" class="hidden">
       <div class="card">
         <div class="card-header">
-          <div>
-            <h3 class="card-title" data-i18n="ui.cv.upload_title">Upload Resume</h3>
-            <p class="muted" style="margin: 2px 0 0;" data-i18n="ui.cv.upload_hint">PDF, Word (.doc, .docx) or TXT (.txt, .md)</p>
+          <div class="row" style="gap: 10px;">
+            <h3 class="card-title" data-i18n="ui.cv.versions_title">Saved CV Versions</h3>
+            <span id="cvConfirmedBadge" class="badge badge-amber" data-i18n="ui.cv.unconfirmed_badge">Pending Confirmation</span>
           </div>
-          <span id="cvConfirmedBadge" class="badge badge-amber" data-i18n="ui.cv.unconfirmed_badge">Pending Confirmation</span>
-        </div>
-        <div class="row">
-          <div class="field" style="flex: 2 1 240px;">
-            <input id="cvFile" type="file" accept=".pdf,.doc,.docx,.txt,.md" />
+          <div class="row">
+            <button id="openCvUploadModalBtn" onclick="openCvUploadModal()" data-i18n="ui.cv.upload_modal_btn">+ Upload New CV</button>
+            <button class="secondary sm" onclick="loadCVVersions()">↻</button>
           </div>
-          <button id="uploadCvBtn" onclick="uploadCV()" data-i18n="ui.cv.upload_btn">Upload &amp; Parse</button>
-          <button id="confirmCvBtn" class="success" onclick="confirmCV()" data-i18n="ui.cv.confirm_btn">Confirm Profile</button>
-        </div>
-
-        <div id="cvEditorWrap" class="hidden" style="margin-top: 16px;">
-          <h4 style="margin: 0 0 10px; font-size: 14px;" data-i18n="ui.cv.confirm_title">Confirm Parsed Profile</h4>
-          <div class="grid-2">
-            <div class="field">
-              <label for="cvFullName" data-i18n="ui.auth.full_name">Full Name</label>
-              <input id="cvFullName" type="text" />
-            </div>
-            <div class="field">
-              <label for="cvEmail" data-i18n="ui.auth.email">Email</label>
-              <input id="cvEmail" type="email" />
-            </div>
-            <div class="field">
-              <label for="cvPhone">Phone</label>
-              <input id="cvPhone" type="text" />
-            </div>
-            <div class="field">
-              <label for="cvLocation">Location</label>
-              <input id="cvLocation" type="text" />
-            </div>
-          </div>
-          <div class="field" style="margin-top: 10px;">
-            <label for="cvSummary">Summary</label>
-            <textarea id="cvSummary" rows="3"></textarea>
-          </div>
-          <div class="field" style="margin-top: 10px;">
-            <label for="cvSkills">Skills</label>
-            <input id="cvSkills" type="text" placeholder="Python, FastAPI, PostgreSQL..." />
-          </div>
-          <details style="margin-top: 12px;">
-            <summary class="muted" style="cursor: pointer;">CanonicalResume JSON</summary>
-            <textarea id="cvRawJson" rows="8" style="margin-top: 8px; font-family: monospace; font-size: 12px;"></textarea>
-          </details>
-        </div>
-
-        <pre id="cvStatusBox" class="hidden" style="margin-top: 12px;"></pre>
-      </div>
-
-      <div class="card">
-        <div class="card-header">
-          <h3 class="card-title" data-i18n="ui.cv.versions_title">Saved CV Versions</h3>
-          <button class="secondary sm" onclick="loadCVVersions()">↻</button>
         </div>
         <div id="cvVersionsList"></div>
+        <pre id="cvStatusBox" class="hidden" style="margin-top: 12px;"></pre>
       </div>
     </section>
 
@@ -786,9 +886,10 @@
           <h3 class="card-title" data-i18n="ui.notifications.title">Notifications</h3>
           <div class="row">
             <span id="notifPermBadge" class="badge">...</span>
-            <button class="secondary sm" onclick="enableBrowserNotifs()" data-i18n="ui.notifications.enable_browser_btn">Enable Browser Notifications</button>
+            <button id="enableNotifBtn" class="secondary sm" onclick="enableBrowserNotifs()" data-i18n="ui.notifications.enable_browser_btn">Enable Browser Notifications</button>
           </div>
         </div>
+        <p id="httpNotifHint" class="muted hidden" style="margin: 0 0 10px; font-size: 12px;" data-i18n="ui.notifications.https_required_hint"></p>
         <div id="notificationsList"></div>
       </div>
 
@@ -922,6 +1023,124 @@
       </div>
     </section>
   </main>
+
+  <!-- CV Upload Modal Wizard -->
+  <div id="cvUploadModal" class="modal-backdrop hidden" onclick="if (event.target === this) closeCvUploadModal()">
+    <div class="modal-dialog" role="dialog" aria-modal="true">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title" data-i18n="ui.cv.upload_title">Upload Resume</h3>
+          <p class="muted" style="margin: 2px 0 0;" data-i18n="ui.cv.upload_hint">PDF, Word (.doc, .docx) or TXT (.txt, .md)</p>
+        </div>
+        <button type="button" class="ghost sm" onclick="closeCvUploadModal()">✕</button>
+      </div>
+      <div class="row">
+        <div class="field" style="flex: 2 1 220px;">
+          <input id="cvFile" type="file" accept=".pdf,.doc,.docx,.txt,.md" />
+        </div>
+        <button id="uploadCvBtn" type="button" onclick="uploadCV()" data-i18n="ui.cv.upload_btn">Upload &amp; Parse</button>
+      </div>
+
+      <div id="cvEditorWrap" class="hidden" style="margin-top: 16px; border-top: 1px solid var(--border); padding-top: 14px;">
+        <h4 style="margin: 0 0 10px; font-size: 14px;" data-i18n="ui.cv.confirm_title">Confirm Parsed Profile</h4>
+        <div class="grid-2">
+          <div class="field">
+            <label for="cvFullName" data-i18n="ui.auth.full_name">Full Name</label>
+            <input id="cvFullName" type="text" />
+          </div>
+          <div class="field">
+            <label for="cvEmail" data-i18n="ui.auth.email">Email</label>
+            <input id="cvEmail" type="email" />
+          </div>
+          <div class="field">
+            <label for="cvPhone">Phone</label>
+            <input id="cvPhone" type="text" />
+          </div>
+          <div class="field">
+            <label for="cvLocation">Location</label>
+            <input id="cvLocation" type="text" />
+          </div>
+        </div>
+        <div class="field" style="margin-top: 10px;">
+          <label for="cvSummary">Summary</label>
+          <textarea id="cvSummary" rows="3"></textarea>
+        </div>
+        <div class="field" style="margin-top: 10px;">
+          <label for="cvSkills">Skills</label>
+          <input id="cvSkills" type="text" placeholder="Python, FastAPI, PostgreSQL..." />
+        </div>
+        <details style="margin-top: 12px;">
+          <summary class="muted" style="cursor: pointer;">CanonicalResume JSON</summary>
+          <textarea id="cvRawJson" rows="6" style="margin-top: 8px; font-family: monospace; font-size: 12px;"></textarea>
+        </details>
+        <div class="row" style="margin-top: 14px; justify-content: flex-end;">
+          <button type="button" class="secondary sm" onclick="closeCvUploadModal()" data-i18n="ui.cv.cancel_btn">Cancel</button>
+          <button id="confirmCvBtn" type="button" class="success" onclick="confirmCV()" data-i18n="ui.cv.confirm_btn">Confirm Profile</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- PDF Preview Modal -->
+  <div id="pdfPreviewModal" class="modal-backdrop hidden" onclick="if (event.target === this) closePdfPreviewModal()">
+    <div class="modal-dialog wide" role="dialog" aria-modal="true">
+      <div class="card-header">
+        <h3 id="pdfPreviewTitle" class="card-title" data-i18n="ui.cv.preview_title">CV Preview</h3>
+        <div class="row">
+          <button id="pdfPreviewDownloadBtn" type="button" class="secondary sm" data-i18n="ui.cv.download_btn">Download</button>
+          <button type="button" class="ghost sm" onclick="closePdfPreviewModal()">✕</button>
+        </div>
+      </div>
+      <iframe id="pdfPreviewFrame" title="CV Preview" style="width: 100%; height: 70vh; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #fff;"></iframe>
+    </div>
+  </div>
+
+  <!-- Choose CV & Apply Modal -->
+  <div id="applyModal" class="modal-backdrop hidden" onclick="if (event.target === this) closeApplyModal()">
+    <div class="modal-dialog" role="dialog" aria-modal="true">
+      <div class="card-header">
+        <div>
+          <h3 class="card-title" data-i18n="ui.jobs.apply_modal_title">Choose CV &amp; Apply</h3>
+          <div id="applyModalJobSubtitle" class="muted" style="font-size: 12px;"></div>
+        </div>
+        <button type="button" class="ghost sm" onclick="closeApplyModal()">✕</button>
+      </div>
+
+      <div class="row" style="margin-bottom: 12px; gap: 16px;">
+        <label class="row" style="gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600;">
+          <input type="radio" name="applyCvMode" value="existing" checked onchange="onApplyModeChange()" />
+          <span data-i18n="ui.jobs.apply_mode_existing">Use Existing Saved CV</span>
+        </label>
+        <label class="row" style="gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600;">
+          <input type="radio" name="applyCvMode" value="tailor" onchange="onApplyModeChange()" />
+          <span data-i18n="ui.jobs.apply_mode_tailor">Tailor New CV for This Job</span>
+        </label>
+      </div>
+
+      <div id="applyExistingPanel" class="kv-box">
+        <div class="field">
+          <label for="applyExistingCvSelect" data-i18n="ui.jobs.select_cv_label">Select CV Version</label>
+          <div class="row">
+            <select id="applyExistingCvSelect" style="flex: 1 1 200px;"></select>
+            <button type="button" class="secondary sm" onclick="previewSelectedApplyCV()">👁️ <span data-i18n="ui.cv.preview_btn">Preview</span></button>
+          </div>
+        </div>
+      </div>
+
+      <div id="applyTailorPanel" class="kv-box hidden">
+        <div class="row" style="justify-content: space-between;">
+          <button id="applyModalTailorBtn" type="button" class="secondary" onclick="tailorInApplyModal()" data-i18n="ui.jobs.tailor_btn">Tailor CV</button>
+          <button id="applyModalTailorPreviewBtn" type="button" class="secondary sm hidden" onclick="previewTailoredApplyCV()">👁️ <span data-i18n="ui.cv.preview_btn">Preview</span></button>
+        </div>
+        <div id="applyTailorStatus" class="muted" style="margin-top: 8px; font-size: 12px;"></div>
+      </div>
+
+      <div class="row" style="margin-top: 16px; justify-content: flex-end;">
+        <button type="button" class="secondary sm" onclick="closeApplyModal()" data-i18n="ui.cv.cancel_btn">Cancel</button>
+        <button id="applyModalConfirmBtn" type="button" class="success" onclick="submitApplyModal()" data-i18n="ui.jobs.apply_now_btn">Apply Now</button>
+      </div>
+    </div>
+  </div>
 
   <div id="toastContainer"></div>
 
@@ -1303,6 +1522,54 @@
       `;
     }
 
+    let applyModalJobId = null;
+    let applyModalTailoredVersionId = null;
+    let enrichmentPollTimer = null;
+
+    function jobSingleBadgeHtml(j) {
+      const ds = j.display_status || j.status;
+      if (ds === "applied_by_app" || j.status === "APPLIED") {
+        return `<span class="badge badge-green">${escapeHtml(t("ui.jobs.source.applied_by_app", {}, "Applied by App"))}</span>`;
+      }
+      if (ds === "already_applied_external" || j.status === "ALREADY_APPLIED") {
+        return `<span class="badge badge-blue">${escapeHtml(t("ui.jobs.source.already_applied_external", {}, "Already Applied"))}</span>`;
+      }
+      return statusBadgeHtml(j.status);
+    }
+
+    function renderJobCompanyPanel(j) {
+      const comp = j.company;
+      if (!comp) return "";
+      const status = comp.enrichment_status || "completed";
+      if (status === "pending" || status === "enriching") {
+        return `
+          <div class="row" style="margin-top: 8px; gap: 6px;">
+            <span class="badge badge-blue"><span class="spinner"></span> ${escapeHtml(t("ui.companies.gathering_info", {}, "Gathering company info..."))}</span>
+          </div>
+        `;
+      }
+      const p = comp.company_profile_json && typeof comp.company_profile_json === "object" ? comp.company_profile_json : {};
+      const industry = p.industry || "";
+      const employees = p.company_size || p.employees || "";
+      const locations = Array.isArray(p.locations) ? p.locations.join(", ") : (p.headquarters || p.locations || "");
+      const about = p.about || p.summary || "";
+      const assessment = comp.notes || p.ai_assessment || "";
+      if (!industry && !employees && !locations && !about && !assessment) return "";
+
+      return `
+        <details class="company-details">
+          <summary>▾ ${escapeHtml(t("ui.companies.details_toggle", {}, "Company Info & AI Assessment"))}</summary>
+          <div style="margin-top: 8px; font-size: 12px; color: var(--text-soft);">
+            ${industry ? `<div><strong>${escapeHtml(t("ui.companies.industry", {}, "Industry"))}:</strong> ${escapeHtml(industry)}</div>` : ""}
+            ${employees ? `<div><strong>${escapeHtml(t("ui.companies.employees", {}, "Employees"))}:</strong> ${escapeHtml(employees)}</div>` : ""}
+            ${locations ? `<div><strong>${escapeHtml(t("ui.companies.locations", {}, "Locations"))}:</strong> ${escapeHtml(locations)}</div>` : ""}
+            ${about ? `<div style="margin-top: 4px;"><strong>${escapeHtml(t("ui.companies.about", {}, "About"))}:</strong> ${escapeHtml(about)}</div>` : ""}
+            ${assessment ? `<div style="margin-top: 4px;"><strong>${escapeHtml(t("ui.companies.ai_assessment", {}, "AI Assessment"))}:</strong> ${escapeHtml(assessment)}</div>` : ""}
+          </div>
+        </details>
+      `;
+    }
+
     function renderJobs() {
       const box = document.getElementById("jobsList");
       const list = activeJobFilter === "ALL" ? allJobs : allJobs.filter(j => j.status === activeJobFilter);
@@ -1313,15 +1580,13 @@
       box.innerHTML = list.map(j => {
         const matched = Array.isArray(j.matched_skills) ? j.matched_skills : [];
         const missing = Array.isArray(j.missing_skills) ? j.missing_skills : [];
-        const tailoredVer = cvVersionsByJob[j.id];
         return `
           <div class="card">
             <div class="row" style="justify-content: space-between; align-items: flex-start;">
               <div style="flex: 1 1 260px; min-width: 0;">
-                <div class="row" style="gap: 8px;">
-                  <strong style="font-size: 16px;">${escapeHtml(j.title)}</strong>
-                  ${statusBadgeHtml(j.status)}
-                  ${applicationSourceBadgeHtml(j.application_source)}
+                <div class="row" style="gap: 8px; align-items: center;">
+                  <a href="${safeUrl(j.url)}" target="_blank" rel="noopener noreferrer" style="font-size: 16px; font-weight: 700;">${escapeHtml(j.title)} ↗</a>
+                  ${jobSingleBadgeHtml(j)}
                   ${scoreBadgeHtml(j.score)}
                 </div>
                 <div class="job-meta">
@@ -1331,11 +1596,8 @@
                 </div>
               </div>
               <div class="row">
-                <a class="btn secondary sm" href="${safeUrl(j.url)}" target="_blank" rel="noopener noreferrer">↗</a>
-                <button class="secondary sm" onclick="tailorCV(${j.id})">${escapeHtml(t("ui.jobs.tailor_btn", {}, "Tailor CV"))}</button>
-                ${tailoredVer ? `<button class="secondary sm" onclick="downloadCVVersion(${tailoredVer.id})">${escapeHtml(t("ui.jobs.download_pdf_btn", {}, "Download Tailored PDF"))}</button>` : ""}
-                ${j.status === "AWAITING_APPROVAL" ? `<button class="success sm" onclick="approveJob(${j.id})">${escapeHtml(t("ui.jobs.approve_btn", {}, "Approve & Apply"))}</button>` : ""}
-                ${j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED" ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>` : ""}
+                ${j.status === "AWAITING_APPROVAL" ? `<button class="success sm" onclick="openApplyModal(${j.id})">${escapeHtml(t("ui.jobs.choose_cv_apply_btn", {}, "Choose CV & Apply"))}</button>` : ""}
+                ${j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED" && j.status !== "ALREADY_APPLIED" ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>` : ""}
                 <button class="ghost sm" onclick="toggleTransitions(${j.id})">${escapeHtml(t("ui.jobs.history_btn", {}, "History"))}</button>
               </div>
             </div>
@@ -1346,6 +1608,7 @@
                 ${missing.map(s => `<span class="chip chip-miss">- ${escapeHtml(s)}</span>`).join("")}
               </div>
             ` : ""}
+            ${renderJobCompanyPanel(j)}
             ${renderHumanInputForm(j)}
             <div id="transitions-${j.id}" class="audit-box hidden"></div>
           </div>
@@ -1360,6 +1623,14 @@
       allJobs = data.jobs || [];
       renderJobFilters();
       renderJobs();
+
+      const hasPending = allJobs.some(j => j.company && (j.company.enrichment_status === "pending" || j.company.enrichment_status === "enriching"));
+      if (hasPending && !enrichmentPollTimer) {
+        enrichmentPollTimer = setTimeout(() => {
+          enrichmentPollTimer = null;
+          loadJobs();
+        }, 6000);
+      }
     }
 
     async function submitJobAnswers(jobId) {
@@ -1413,6 +1684,92 @@
       `).join("") || `<span class="muted">-</span>`;
     }
 
+    async function openApplyModal(jobId) {
+      applyModalJobId = jobId;
+      applyModalTailoredVersionId = cvVersionsByJob[jobId]?.id || null;
+      const job = allJobs.find(j => j.id === jobId);
+      document.getElementById("applyModalJobSubtitle").textContent = job ? `${job.title} — ${job.company_name}` : "";
+      const sel = document.getElementById("applyExistingCvSelect");
+      const versions = Object.values(window.cvVersionsMap || {}).sort((a, b) => b.id - a.id);
+      sel.innerHTML = versions.map(v => `<option value="${v.id}">${escapeHtml(v.name)}${v.is_tailored ? " (Tailored)" : ""}</option>`).join("")
+        || `<option value="">${escapeHtml(t("ui.cv.empty_versions", {}, "No CV versions saved yet."))}</option>`;
+      if (applyModalTailoredVersionId) {
+        sel.value = String(applyModalTailoredVersionId);
+        document.getElementById("applyModalTailorPreviewBtn").classList.remove("hidden");
+      } else {
+        document.getElementById("applyModalTailorPreviewBtn").classList.add("hidden");
+      }
+      document.getElementById("applyTailorStatus").textContent = "";
+      document.querySelector('input[name="applyCvMode"][value="existing"]').checked = true;
+      onApplyModeChange();
+      document.getElementById("applyModal").classList.remove("hidden");
+    }
+
+    function closeApplyModal() {
+      document.getElementById("applyModal").classList.add("hidden");
+      applyModalJobId = null;
+    }
+
+    function onApplyModeChange() {
+      const mode = document.querySelector('input[name="applyCvMode"]:checked')?.value || "existing";
+      document.getElementById("applyExistingPanel").classList.toggle("hidden", mode !== "existing");
+      document.getElementById("applyTailorPanel").classList.toggle("hidden", mode !== "tailor");
+    }
+
+    function previewSelectedApplyCV() {
+      const vid = Number(document.getElementById("applyExistingCvSelect").value);
+      if (vid) openPdfPreviewModal(vid);
+    }
+
+    function previewTailoredApplyCV() {
+      if (applyModalTailoredVersionId) openPdfPreviewModal(applyModalTailoredVersionId);
+    }
+
+    async function tailorInApplyModal() {
+      if (!applyModalJobId) return;
+      const btn = document.getElementById("applyModalTailorBtn");
+      const st = document.getElementById("applyTailorStatus");
+      btn.disabled = true;
+      btn.innerHTML = `<span class="spinner"></span> ...`;
+      try {
+        const res = await api(`/api/cv/tailor/${applyModalJobId}`, { method: "POST" });
+        if (!res.ok) return;
+        const data = await res.json();
+        applyModalTailoredVersionId = data.resume_version_id;
+        await loadCVVersions();
+        document.getElementById("applyModalTailorPreviewBtn").classList.remove("hidden");
+        st.textContent = t("ui.toast.cv_tailored", {}, "Tailored CV generated.");
+        showToast(t("ui.toast.cv_tailored", {}, "Tailored CV generated."), "success");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = t("ui.jobs.tailor_btn", {}, "Tailor CV");
+      }
+    }
+
+    async function submitApplyModal() {
+      if (!applyModalJobId) return;
+      const mode = document.querySelector('input[name="applyCvMode"]:checked')?.value || "existing";
+      const rvId = mode === "tailor"
+        ? applyModalTailoredVersionId
+        : (Number(document.getElementById("applyExistingCvSelect").value) || null);
+      const btn = document.getElementById("applyModalConfirmBtn");
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/jobs/${applyModalJobId}/approve`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resume_version_id: rvId })
+        });
+        if (res.ok) {
+          showToast(t("ui.toast.job_approved", {}, "Application processed."), "success");
+          closeApplyModal();
+          loadJobs();
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
     async function approveJob(id) {
       const res = await api(`/api/jobs/${id}/approve`, { method: "POST" });
       if (res.ok) {
@@ -1435,6 +1792,53 @@
         showToast(t("ui.toast.cv_tailored", {}, "Tailored CV generated."), "success");
         await loadCVVersions();
         renderJobs();
+      }
+    }
+
+    function openCvUploadModal() {
+      document.getElementById("cvFile").value = "";
+      document.getElementById("cvEditorWrap").classList.add("hidden");
+      document.getElementById("cvUploadModal").classList.remove("hidden");
+    }
+
+    function closeCvUploadModal() {
+      document.getElementById("cvUploadModal").classList.add("hidden");
+    }
+
+    let currentPreviewBlobUrl = null;
+
+    async function openPdfPreviewModal(versionId) {
+      const v = (window.cvVersionsMap || {})[versionId];
+      document.getElementById("pdfPreviewTitle").textContent = v ? `${v.name}` : t("ui.cv.preview_title", {}, "CV Preview");
+      document.getElementById("pdfPreviewDownloadBtn").onclick = () => downloadCVVersion(versionId);
+      const frame = document.getElementById("pdfPreviewFrame");
+      frame.src = "about:blank";
+      document.getElementById("pdfPreviewModal").classList.remove("hidden");
+      const res = await api(`/api/cv/preview/${versionId}`);
+      if (!res.ok) return;
+      const blob = await res.blob();
+      if (currentPreviewBlobUrl) URL.revokeObjectURL(currentPreviewBlobUrl);
+      currentPreviewBlobUrl = URL.createObjectURL(blob);
+      frame.src = currentPreviewBlobUrl;
+    }
+
+    function closePdfPreviewModal() {
+      document.getElementById("pdfPreviewModal").classList.add("hidden");
+      document.getElementById("pdfPreviewFrame").src = "about:blank";
+      if (currentPreviewBlobUrl) {
+        URL.revokeObjectURL(currentPreviewBlobUrl);
+        currentPreviewBlobUrl = null;
+      }
+    }
+
+    async function deleteCVVersion(versionId) {
+      if (!window.confirm(t("ui.cv.delete_confirm", {}, "Delete this CV version? Past application records will be kept."))) {
+        return;
+      }
+      const res = await api(`/api/cv/versions/${versionId}`, { method: "DELETE" });
+      if (res.ok) {
+        showToast(t("ui.toast.cv_deleted", {}, "CV version deleted."), "success");
+        await loadCVVersions();
       }
     }
 
@@ -1543,6 +1947,7 @@
       });
       if (res.ok) {
         showToast(t("ui.toast.cv_confirmed", {}, "Profile confirmed."), "success");
+        closeCvUploadModal();
         await Promise.all([loadCVStatus(), loadCVVersions()]);
       }
     }
@@ -1588,7 +1993,11 @@
             </div>
             <div class="muted" style="font-size: 12px; margin-top: 2px;">${formatDate(v.created_at)}</div>
           </div>
-          <button class="secondary sm" onclick="downloadCVVersion(${v.id})">${escapeHtml(t("ui.cv.download_btn", {}, "Download"))}</button>
+          <div class="row" style="gap: 6px;">
+            <button type="button" class="secondary sm" onclick="openPdfPreviewModal(${v.id})">👁️ ${escapeHtml(t("ui.cv.preview_btn", {}, "Preview"))}</button>
+            <button type="button" class="secondary sm" onclick="downloadCVVersion(${v.id})">${escapeHtml(t("ui.cv.download_btn", {}, "Download"))}</button>
+            <button type="button" class="danger sm" onclick="deleteCVVersion(${v.id})">🗑️ ${escapeHtml(t("ui.cv.delete_btn", {}, "Delete"))}</button>
+          </div>
         </div>
       `).join("");
     }
@@ -1713,12 +2122,38 @@
       URL.revokeObjectURL(url);
     }
 
+    let inAppAlertsEnabled = localStorage.getItem("jobflow_in_app_alerts") === "1";
+
+    function playInAppChime() {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        gain.gain.setValueAtTime(0.05, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.18);
+      } catch (_) {}
+    }
+
+    function updateTabTitleBadge(unreadCount) {
+      const baseTitle = t("ui.title", {}, "JobFlow AI — Job Application Panel");
+      document.title = unreadCount > 0 ? `(${unreadCount}) ${baseTitle}` : baseTitle;
+    }
+
     function renderNotifications() {
       const box = document.getElementById("notificationsList");
       if (!box) return;
       const items = currentNotifications;
       const unread = items.filter(n => !n.is_read);
       document.getElementById("notifCount").textContent = unread.length;
+      updateTabTitleBadge(unread.length);
       box.innerHTML = items.map(n => `
         <div class="list-row">
           <div style="flex: 1 1 240px;">
@@ -1743,8 +2178,11 @@
       unread.forEach(n => {
         if (!seenNotifIds.has(n.id)) {
           seenNotifIds.add(n.id);
-          if (window.Notification && Notification.permission === "granted") {
+          if (window.isSecureContext && window.Notification && Notification.permission === "granted") {
             new Notification(n.title, { body: n.message });
+          } else if (inAppAlertsEnabled) {
+            showToast(`${n.title}: ${n.message}`, "info");
+            playInAppChime();
           }
         }
       });
@@ -1761,12 +2199,19 @@
 
     function updateNotifPermBadge() {
       const el = document.getElementById("notifPermBadge");
+      const hintEl = document.getElementById("httpNotifHint");
+      const btnEl = document.getElementById("enableNotifBtn");
       if (!el) return;
-      if (!window.Notification) {
-        el.textContent = "-";
-        el.className = "badge";
+      if (!window.isSecureContext || !window.Notification) {
+        if (hintEl) hintEl.classList.remove("hidden");
+        inAppAlertsEnabled = true;
+        localStorage.setItem("jobflow_in_app_alerts", "1");
+        el.textContent = t("ui.notifications.in_app_alerts_active", {}, "In-App Live Alerts Active");
+        el.className = "badge badge-green";
+        if (btnEl) btnEl.textContent = t("ui.notifications.in_app_alerts_btn", {}, "Enable In-App Live Alerts");
         return;
       }
+      if (hintEl) hintEl.classList.add("hidden");
       if (Notification.permission === "granted") {
         el.textContent = t("ui.notifications.browser_enabled", {}, "Browser Notifications Active");
         el.className = "badge badge-green";
@@ -1780,7 +2225,13 @@
     }
 
     async function enableBrowserNotifs() {
-      if (!window.Notification) return;
+      if (!window.isSecureContext || !window.Notification) {
+        inAppAlertsEnabled = true;
+        localStorage.setItem("jobflow_in_app_alerts", "1");
+        updateNotifPermBadge();
+        showToast(t("ui.notifications.in_app_alerts_active", {}, "In-App Live Alerts Active"), "success");
+        return;
+      }
       await Notification.requestPermission();
       updateNotifPermBadge();
     }
@@ -2105,17 +2556,24 @@
               <strong style="font-size: 13px;">${escapeHtml(t("ui.settings.company_title", {}, "Company Rules & AI Filtering"))}</strong>
               <button id="savePolicyBtn" type="button" class="secondary sm" onclick="saveCompanyPolicy()">${escapeHtml(t("ui.settings.save_policy_btn", {}, "Save Rules"))}</button>
             </div>
-            <div class="grid-2">
+            <div class="grid-3">
               <div class="field">
-                <label for="policyFilterMode">${escapeHtml(t("ui.settings.filter_mode_label", {}, "Filter Mode"))}</label>
-                <select id="policyFilterMode">
-                  <option value="blacklist_only" ${currentCompanyPolicy.filter_mode === "blacklist_only" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_blacklist_only", {}, "Exclude Blacklist"))}</option>
-                  <option value="whitelist_only" ${currentCompanyPolicy.filter_mode === "whitelist_only" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_whitelist_only", {}, "Whitelist Only"))}</option>
-                  <option value="auto_qualify" ${currentCompanyPolicy.filter_mode === "auto_qualify" ? "selected" : ""}>${escapeHtml(t("ui.settings.mode_auto_qualify", {}, "Auto-Filter with AI Criteria"))}</option>
+                <label for="companyGeneralRule">${escapeHtml(t("ui.settings.general_rule_label", {}, "General Rule"))}</label>
+                <select id="companyGeneralRule">
+                  <option value="blacklist_only" ${currentCompanyPolicy.filter_mode !== "whitelist_only" ? "selected" : ""}>${escapeHtml(t("ui.settings.rule_standard", {}, "Standard: Exclude Blacklist"))}</option>
+                  <option value="whitelist_only" ${currentCompanyPolicy.filter_mode === "whitelist_only" ? "selected" : ""}>${escapeHtml(t("ui.settings.rule_strict", {}, "Strict: Whitelist Only"))}</option>
                 </select>
               </div>
-              <div class="field" style="justify-content: flex-end;">
-                <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
+              <div class="field">
+                <label for="companyAiAutoToggle">${escapeHtml(t("ui.settings.ai_auto_classify_label", {}, "AI Auto-Classification"))}</label>
+                <label class="control-box">
+                  <input id="companyAiAutoToggle" type="checkbox" ${currentCompanyPolicy.filter_mode === "auto_qualify" ? "checked" : ""} />
+                  <span>${escapeHtml(t("ui.settings.mode_auto_qualify", {}, "Auto-Filter with AI Criteria"))}</span>
+                </label>
+              </div>
+              <div class="field">
+                <label for="policyAutoAdd">&nbsp;</label>
+                <label class="control-box">
                   <input id="policyAutoAdd" type="checkbox" ${currentCompanyPolicy.auto_add ? "checked" : ""} />
                   <span>${escapeHtml(t("ui.settings.auto_add_label", {}, "Save AI decisions to lists automatically"))}</span>
                 </label>
@@ -2281,7 +2739,7 @@
             </summary>
             <div class="ai-accordion-body">
               ${desc ? `<p class="muted" style="margin: 0 0 12px;">${escapeHtml(desc)}</p>` : ""}
-              <div class="grid-3">
+              <div class="${wsType ? "grid-4" : "grid-3"}">
                 <div class="field">
                   <label>${escapeHtml(t("ui.prefs.api_select_label", {}, "API Selection"))}</label>
                   <select onchange="updateFeatureField('${feat}', 'api_id', this.value)">
@@ -2325,19 +2783,22 @@
                     <option value="high" ${fc.thinking_level === "high" ? "selected" : ""}>${escapeHtml(t("ui.prefs.thinking_high", {}, "High"))}</option>
                   </select>
                 </div>
-              </div>
-
-              <div class="row" style="margin-top: 10px; justify-content: space-between;">
                 ${wsType ? `
-                  <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; color: var(--text);">
-                    <input type="checkbox" ${fc.web_search ? "checked" : ""} onchange="updateFeatureField('${feat}', 'web_search', this.checked)" />
-                    <span>${escapeHtml(wsLabel)}</span>
-                  </label>
-                ` : `<span></span>`}
-                ${!hasFallback ? `
-                  <button type="button" class="ghost sm add-fallback-btn" onclick="openFeatureFallback('${feat}')">${escapeHtml(t("ui.prefs.add_fallback_btn", {}, "+ Add Fallback Model"))}</button>
+                  <div class="field">
+                    <label>${escapeHtml(wsLabel)}</label>
+                    <label class="control-box">
+                      <input type="checkbox" ${fc.web_search ? "checked" : ""} onchange="updateFeatureField('${feat}', 'web_search', this.checked)" />
+                      <span>${escapeHtml(wsLabel)}</span>
+                    </label>
+                  </div>
                 ` : ""}
               </div>
+
+              ${!hasFallback ? `
+                <div class="row" style="margin-top: 10px; justify-content: flex-end;">
+                  <button type="button" class="ghost sm add-fallback-btn" onclick="openFeatureFallback('${feat}')">${escapeHtml(t("ui.prefs.add_fallback_btn", {}, "+ Add Fallback Model"))}</button>
+                </div>
+              ` : ""}
 
               ${hasFallback ? `
                 <div class="kv-box fallback-subrow" style="margin-top: 10px;">
@@ -2456,41 +2917,34 @@
       `).join("");
     }
 
-    function toggleCompanyInfo(companyId) {
-      const el = document.getElementById(`companyInfo-${companyId}`);
-      if (el) el.classList.toggle("hidden");
-    }
-
     function companyRowHtml(c, actionBtnHtml) {
       const hasInfo = Boolean((c.notes && c.notes.trim()) || (c.company_profile_json && Object.keys(c.company_profile_json).length));
       const infoText = c.notes && c.notes.trim() ? escapeHtml(c.notes.trim()) : "";
       const profileHtml = renderCompanyProfileSummary(c.company_profile_json);
+      const isEnriching = c.enrichment_status === "pending" || c.enrichment_status === "enriching";
       return `
-        <div class="list-row" style="flex-direction: column; align-items: stretch; gap: 6px;">
-          <div class="row" style="justify-content: space-between; align-items: center;">
-            <div class="row" style="gap: 6px; min-width: 0; flex: 1 1 140px;">
-              <strong>${escapeHtml(c.name)}</strong>
-              ${hasInfo ? `
+        <div class="list-row">
+          <div class="row" style="gap: 6px; min-width: 0; flex: 1 1 140px;">
+            <strong>${escapeHtml(c.name)}</strong>
+            ${isEnriching ? `<span class="badge badge-blue" title="${escapeHtml(t("ui.companies.gathering_info", {}, "Gathering company info..."))}"><span class="spinner"></span></span>` : ""}
+            ${hasInfo ? `
+              <span class="tooltip-wrap">
                 <button
                   type="button"
                   class="ghost sm company-info-btn"
-                  onclick="toggleCompanyInfo(${c.id})"
-                  title="${escapeHtml(t("ui.companies.info_btn_title", {}, "Why added"))}"
                   aria-label="${escapeHtml(t("ui.companies.info_btn_title", {}, "Why added"))}"
                   style="padding: 2px 6px; border: none; font-size: 13px;"
                 >ⓘ</button>
-              ` : ""}
-            </div>
-            <div class="row" style="gap: 6px;">
-              ${actionBtnHtml}
-            </div>
+                <span class="tooltip-bubble" role="tooltip">
+                  ${infoText ? `<div>${infoText}</div>` : ""}
+                  ${profileHtml}
+                </span>
+              </span>
+            ` : ""}
           </div>
-          ${hasInfo ? `
-            <div id="companyInfo-${c.id}" class="company-info-note muted hidden" style="font-size: 12px; border-top: 1px solid var(--border); padding-top: 6px;">
-              ${infoText ? `<div>${infoText}</div>` : ""}
-              ${profileHtml}
-            </div>
-          ` : ""}
+          <div class="row" style="gap: 6px;">
+            ${actionBtnHtml}
+          </div>
         </div>
       `;
     }
@@ -2532,8 +2986,10 @@
       if (pRes.ok) {
         const p = await pRes.json();
         currentCompanyPolicy = p;
-        const modeEl = document.getElementById("policyFilterMode");
-        if (modeEl) modeEl.value = p.filter_mode || "blacklist_only";
+        const genEl = document.getElementById("companyGeneralRule");
+        if (genEl && p.filter_mode !== "auto_qualify") genEl.value = p.filter_mode || "blacklist_only";
+        const aiToggleEl = document.getElementById("companyAiAutoToggle");
+        if (aiToggleEl) aiToggleEl.checked = p.filter_mode === "auto_qualify";
         const wlPromptEl = document.getElementById("policyWhitelistPrompt");
         if (wlPromptEl) wlPromptEl.value = p.whitelist_prompt || "";
         const blPromptEl = document.getElementById("policyBlacklistPrompt");
@@ -2552,8 +3008,10 @@
       const btn = document.getElementById("savePolicyBtn");
       if (btn) btn.disabled = true;
       try {
+        const aiAuto = document.getElementById("companyAiAutoToggle")?.checked;
+        const generalRule = document.getElementById("companyGeneralRule")?.value || "blacklist_only";
         const payload = {
-          filter_mode: document.getElementById("policyFilterMode").value,
+          filter_mode: aiAuto ? "auto_qualify" : generalRule,
           whitelist_prompt: document.getElementById("policyWhitelistPrompt").value.trim(),
           blacklist_prompt: document.getElementById("policyBlacklistPrompt").value.trim(),
           auto_add: document.getElementById("policyAutoAdd").checked
@@ -2659,6 +3117,9 @@
       btn.disabled = true;
       btn.innerHTML = `<span class="spinner"></span> ${escapeHtml(t("ui.scan.running", {}, "Scanning..."))}`;
       try {
+        const workTypes = Array.from(document.querySelectorAll('input[name="scanWorkType"]:checked')).map(el => el.value);
+        const expLevels = Array.from(document.querySelectorAll('input[name="scanExpLevel"]:checked')).map(el => el.value);
+        const jobTypes = Array.from(document.querySelectorAll('input[name="scanJobType"]:checked')).map(el => el.value);
         const res = await api("/api/scan/trigger", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -2668,7 +3129,12 @@
             limit: Number(document.getElementById("scanLimit").value) || 10,
             min_score: Number(document.getElementById("scanMinScore").value) || 60,
             easy_apply_only: document.getElementById("scanEasyApply").checked,
-            remote_only: document.getElementById("scanRemoteOnly").checked
+            remote_only: workTypes.includes("remote"),
+            date_posted: document.getElementById("scanDatePosted")?.value || "",
+            sort_by: document.getElementById("scanSortBy")?.value || "",
+            work_types: workTypes,
+            experience_levels: expLevels,
+            job_types: jobTypes
           })
         });
         if (res.ok) {

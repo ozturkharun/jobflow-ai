@@ -189,9 +189,32 @@ class ScanOrchestrator:
                 continue
 
             summary.jobs_new += 1
+            company_id: int | None = None
+            comp_name_clean = posting.company.strip()
+            if comp_name_clean:
+                comp_row = self.session.scalars(
+                    select(Company).where(
+                        Company.user_id == self.user_id,
+                        func.lower(Company.name) == comp_name_clean.lower(),
+                    )
+                ).first()
+                if comp_row is None:
+                    comp_row = Company(
+                        user_id=self.user_id,
+                        name=comp_name_clean,
+                        linkedin_url=posting.company_url or None,
+                        enrichment_status="pending",
+                    )
+                    self.session.add(comp_row)
+                    self.session.flush()
+                elif posting.company_url and not comp_row.linkedin_url:
+                    comp_row.linkedin_url = posting.company_url
+                company_id = comp_row.id
+
             apply_type = "easy_apply" if posting.is_easy_apply else "external"
             job = Job(
                 user_id=self.user_id,
+                company_id=company_id,
                 search_profile_id=search_profile_id,
                 source=posting.source,
                 external_job_id=posting.external_job_id,

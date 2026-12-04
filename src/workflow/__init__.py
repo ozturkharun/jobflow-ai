@@ -11,6 +11,7 @@ from src.workflow.state_machine import (
     ALLOWED_TRANSITIONS,
     InvalidTransitionError,
     JobStatus,
+    sync_application_source,
     transition_job_status,
 )
 
@@ -23,5 +24,6 @@ __all__ = [
     "JobStatus",
     "LinkedInEasyApplyHandler",
     "create_default_registry",
+    "sync_application_source",
     "transition_job_status",
 ]
