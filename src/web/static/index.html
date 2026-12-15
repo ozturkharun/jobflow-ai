@@ -1009,6 +1009,16 @@
         <div class="row" style="justify-content: flex-end;">
           <button id="saveSystemSettingsBtn" onclick="saveSystemSettings()" data-i18n="ui.system.save_btn">Save System Settings</button>
         </div>
+
+        <div class="card" style="margin-top: 16px; border-color: rgba(239, 68, 68, 0.35);">
+          <div class="card-header">
+            <h3 class="card-title" data-i18n="ui.system.danger_title">Delete Data</h3>
+          </div>
+          <div class="row" style="align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;">
+            <p class="muted" style="margin: 0; flex: 1 1 280px; font-size: 13px;" data-i18n="ui.system.delete_data_desc">Permanently deletes all scanned jobs, company data, applications, CVs, notifications, and Q&amp;A memory. Your API, AI, company policy, system settings, and LinkedIn session are preserved.</p>
+            <button id="resetDataBtn" type="button" class="danger" style="height: 40px; flex-shrink: 0;" onclick="resetAllData()" data-i18n="ui.system.delete_data_btn">Delete All Data</button>
+          </div>
+        </div>
       </div>
 
       <!-- CATEGORY 3: TESTS -->
@@ -3256,6 +3266,48 @@
         if (btn) {
           btn.disabled = false;
           btn.textContent = t("ui.system.save_btn", {}, "Save System Settings");
+        }
+      }
+    }
+
+    async function resetAllData() {
+      const confirmMsg = t(
+        "ui.system.delete_data_confirm",
+        {},
+        "All scanned jobs, companies, applications, CVs, notifications, and Q&A memory will be permanently deleted. Your settings will be preserved. Are you sure?"
+      );
+      if (!window.confirm(confirmMsg)) return;
+      const btn = document.getElementById("resetDataBtn");
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span> ${escapeHtml(t("ui.system.delete_data_running", {}, "Deleting..."))}`;
+      }
+      try {
+        const res = await api("/api/system/reset-data", { method: "POST" });
+        if (!res.ok) {
+          const errMsg = res._errorMessage || `${t("ui.toast.error_generic", {}, "Operation failed.")} (${res.status})`;
+          showToast(errMsg, "error");
+          return;
+        }
+        seenNotifIds.clear();
+        showToast(t("ui.system.delete_data_success", {}, "All scanned data deleted. Your settings were preserved."), "success");
+        await Promise.all([
+          loadJobs(),
+          loadCVStatus(),
+          loadCVVersions(),
+          loadNotifications(),
+          loadQAMemory(),
+          loadScanRuns(),
+          loadSettingsAndBlacklist(),
+          loadHealth()
+        ]);
+      } catch (err) {
+        const errMsg = (err && err.message) ? err.message : t("ui.toast.error_generic", {}, "Operation failed.");
+        showToast(errMsg, "error");
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = t("ui.system.delete_data_btn", {}, "Delete All Data");
         }
       }
     }

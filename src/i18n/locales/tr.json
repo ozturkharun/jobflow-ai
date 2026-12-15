@@ -394,7 +394,13 @@
       "active_start_label": "Aktif Saat Başlangıcı",
       "active_end_label": "Aktif Saat Bitişi",
       "save_btn": "Sistem Ayarlarını Kaydet",
-      "saved_toast": "Sistem ayarları kaydedildi"
+      "saved_toast": "Sistem ayarları kaydedildi",
+      "danger_title": "Verileri Sil",
+      "delete_data_desc": "Daha önce taranan tüm ilanları, şirket bilgilerini, başvuruları, CV'leri, bildirimleri ve soru-cevap hafızasını kalıcı olarak siler. API, yapay zeka, şirket kuralları, sistem ayarlarınız ve LinkedIn oturumunuz korunur.",
+      "delete_data_btn": "Tüm Verileri Sil",
+      "delete_data_confirm": "Taranan tüm ilanlar, şirketler, başvurular, CV'ler, bildirimler ve soru-cevap hafızası kalıcı olarak silinecek. Ayarlarınız korunacak. Emin misiniz?",
+      "delete_data_running": "Siliniyor...",
+      "delete_data_success": "Tüm taranan veriler silindi. Ayarlarınız korundu."
     }
   }
 }

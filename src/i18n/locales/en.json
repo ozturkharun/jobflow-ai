@@ -394,7 +394,13 @@
       "active_start_label": "Active Hours Start",
       "active_end_label": "Active Hours End",
       "save_btn": "Save System Settings",
-      "saved_toast": "System settings saved"
+      "saved_toast": "System settings saved",
+      "danger_title": "Delete Data",
+      "delete_data_desc": "Permanently deletes all scanned jobs, company data, applications, CVs, notifications, and Q&A memory. Your API, AI, company policy, system settings, and LinkedIn session are preserved.",
+      "delete_data_btn": "Delete All Data",
+      "delete_data_confirm": "All scanned jobs, companies, applications, CVs, notifications, and Q&A memory will be permanently deleted. Your settings will be preserved. Are you sure?",
+      "delete_data_running": "Deleting...",
+      "delete_data_success": "All scanned data deleted. Your settings were preserved."
     }
   }
 }

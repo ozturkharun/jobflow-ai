@@ -18,7 +18,7 @@ import uuid
 from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -44,6 +44,7 @@ from src.db.models import (
     QAMemory,
     ResumeVersion,
     ScanRun,
+    SearchProfile,
     StateTransition,
     UserAccount,
 )
@@ -667,6 +668,105 @@ def create_app() -> FastAPI:
             new_scheduler.start()
             request.app.state.scheduler = new_scheduler
         return saved.model_dump(mode="json")
+
+    @app.post("/api/system/reset-data")
+    async def reset_user_data_endpoint(
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        """Delete all scanned jobs, companies, CVs, applications, notifications, and Q&A memory for `user_id` while preserving settings."""
+        file_paths: list[str] = []
+        for rv in session.scalars(
+            select(ResumeVersion).where(ResumeVersion.user_id == user_id)
+        ).all():
+            if rv.pdf_path:
+                file_paths.append(rv.pdf_path)
+            if rv.source_file_path:
+                file_paths.append(rv.source_file_path)
+        for cp in session.scalars(
+            select(CandidateProfile).where(CandidateProfile.user_id == user_id)
+        ).all():
+            if cp.raw_cv_path:
+                file_paths.append(cp.raw_cv_path)
+
+        for fp in file_paths:
+            try:
+                Path(fp).unlink(missing_ok=True)
+            except Exception:
+                pass
+
+        job_ids = list(
+            session.scalars(select(Job.id).where(Job.user_id == user_id)).all()
+        )
+
+        if job_ids:
+            session.execute(
+                delete(StateTransition).where(
+                    or_(
+                        StateTransition.job_id.in_(job_ids),
+                        StateTransition.user_id == user_id,
+                    )
+                )
+            )
+            session.execute(
+                delete(JobEvaluation).where(
+                    or_(
+                        JobEvaluation.job_id.in_(job_ids),
+                        JobEvaluation.user_id == user_id,
+                    )
+                )
+            )
+            app_res = session.execute(
+                delete(Application).where(
+                    or_(
+                        Application.user_id == user_id,
+                        Application.job_id.in_(job_ids),
+                    )
+                )
+            )
+        else:
+            session.execute(
+                delete(StateTransition).where(StateTransition.user_id == user_id)
+            )
+            session.execute(
+                delete(JobEvaluation).where(JobEvaluation.user_id == user_id)
+            )
+            app_res = session.execute(
+                delete(Application).where(Application.user_id == user_id)
+            )
+
+        notif_res = session.execute(
+            delete(Notification).where(Notification.user_id == user_id)
+        )
+        rv_res = session.execute(
+            delete(ResumeVersion).where(ResumeVersion.user_id == user_id)
+        )
+        cp_res = session.execute(
+            delete(CandidateProfile).where(CandidateProfile.user_id == user_id)
+        )
+        job_res = session.execute(delete(Job).where(Job.user_id == user_id))
+        comp_res = session.execute(delete(Company).where(Company.user_id == user_id))
+        scan_res = session.execute(delete(ScanRun).where(ScanRun.user_id == user_id))
+        qa_res = session.execute(delete(QAMemory).where(QAMemory.user_id == user_id))
+        sp_res = session.execute(
+            delete(SearchProfile).where(SearchProfile.user_id == user_id)
+        )
+        session.commit()
+
+        return {
+            "status": "ok",
+            "deleted": {
+                "jobs": int(job_res.rowcount or 0),
+                "companies": int(comp_res.rowcount or 0),
+                "applications": int(app_res.rowcount or 0),
+                "notifications": int(notif_res.rowcount or 0),
+                "resume_versions": int(rv_res.rowcount or 0),
+                "candidate_profiles": int(cp_res.rowcount or 0),
+                "scan_runs": int(scan_res.rowcount or 0),
+                "qa_memories": int(qa_res.rowcount or 0),
+                "search_profiles": int(sp_res.rowcount or 0),
+            },
+        }
 
     @app.get("/api/settings/llm")
     async def get_llm_settings_endpoint(

@@ -8,7 +8,23 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from sqlalchemy import select
 from src.db.base import Base
+from src.db.models import (
+    Application,
+    CandidateProfile,
+    Company,
+    CompanyPolicy,
+    Job,
+    JobEvaluation,
+    Notification,
+    QAMemory,
+    ResumeVersion,
+    ScanRun,
+    SearchProfile,
+    StateTransition,
+    UserAccount,
+)
 from src.db.session import create_db_engine, get_session_factory
 from src.system_settings import (
     SystemRuntimeSettings,
@@ -110,3 +126,106 @@ class TestSystemRuntimeSettings:
             assert res.status_code == 422, res.text
             assert client.get("/api/settings/system").json()["dry_run"] is True
         assert not (tmp_path / "system_settings.json").exists()
+
+    def test_reset_data_deletes_user_operational_data_and_preserves_settings_and_other_users(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        db_url = f"sqlite:///{(tmp_path / 'reset.db').as_posix()}"
+        sys_path = tmp_path / "system_settings.json"
+        llm_path = tmp_path / "llm_settings.json"
+        monkeypatch.setenv("DATABASE_URL", db_url)
+        monkeypatch.setenv("AUTH_MODE", "none")
+        monkeypatch.setenv("JOBFLOW_SYSTEM_SETTINGS_PATH", str(sys_path))
+        monkeypatch.setenv("JOBFLOW_LLM_SETTINGS_PATH", str(llm_path))
+
+        sys_path.write_text(json.dumps({"dry_run": False, "daily_apply_limit": 22}), encoding="utf-8")
+        llm_path.write_text(json.dumps({"provider": "gemini", "model": "gemini-3.5-flash"}), encoding="utf-8")
+
+        cv_file = tmp_path / "stored_cv.pdf"
+        cv_file.write_bytes(b"%PDF-1.4 dummy")
+
+        engine = create_db_engine(db_url)
+        Base.metadata.create_all(bind=engine)
+        factory = get_session_factory(engine)
+        with factory() as s:
+            comp = Company(user_id="default_user", name="Acme")
+            other_comp = Company(user_id="other_user", name="OtherCo")
+            s.add_all([comp, other_comp])
+            s.flush()
+
+            job = Job(
+                user_id="default_user",
+                company_id=comp.id,
+                source="linkedin",
+                external_job_id="1",
+                title="Dev",
+                company_name="Acme",
+                url="https://linkedin.com/jobs/view/1/",
+            )
+            other_job = Job(
+                user_id="other_user",
+                company_id=other_comp.id,
+                source="linkedin",
+                external_job_id="2",
+                title="OtherDev",
+                company_name="OtherCo",
+                url="https://linkedin.com/jobs/view/2/",
+            )
+            s.add_all([job, other_job])
+            s.flush()
+
+            prof = CandidateProfile(user_id="default_user", full_name="Ada", raw_cv_path=str(cv_file))
+            sp = SearchProfile(user_id="default_user", name="Default", keywords="Python")
+            s.add_all([prof, sp])
+            s.flush()
+
+            s.add_all(
+                [
+                    JobEvaluation(job_id=job.id, score=80, reasoning="ok", decision="AWAITING_APPROVAL"),
+                    StateTransition(user_id="default_user", job_id=job.id, from_status="DISCOVERED", to_status="AWAITING_APPROVAL"),
+                    Application(user_id="default_user", job_id=job.id, status="DRY_RUN"),
+                    Notification(user_id="default_user", job_id=job.id, channel="in_app", message="hi"),
+                    ResumeVersion(user_id="default_user", candidate_profile_id=prof.id, name="Ada_CV", pdf_path=str(cv_file)),
+                    ScanRun(user_id="default_user", search_profile_id=sp.id, status="completed"),
+                    QAMemory(user_id="default_user", question_key="city", question_label="City", answer="Istanbul"),
+                    CompanyPolicy(user_id="default_user", filter_mode="auto_qualify", whitelist_prompt="Product"),
+                    UserAccount(user_id="default_user", email="ada@example.com", password_hash="hash"),
+                ]
+            )
+            s.commit()
+
+        app = create_app()
+
+        def _db():
+            s = factory()
+            try:
+                yield s
+            finally:
+                s.close()
+
+        app.dependency_overrides[get_db_session] = _db
+        with TestClient(app) as client:
+            res = client.post("/api/system/reset-data")
+            assert res.status_code == 200, res.text
+            body = res.json()
+            assert body["status"] == "ok"
+            d = body["deleted"]
+            assert d["jobs"] == 1 and d["companies"] == 1 and d["applications"] == 1
+            assert d["notifications"] == 1 and d["resume_versions"] == 1 and d["candidate_profiles"] == 1
+            assert d["scan_runs"] == 1 and d["qa_memories"] == 1 and d["search_profiles"] == 1
+
+        assert not cv_file.exists()
+        assert sys_path.exists() and json.loads(sys_path.read_text(encoding="utf-8"))["daily_apply_limit"] == 22
+        assert llm_path.exists() and json.loads(llm_path.read_text(encoding="utf-8"))["model"] == "gemini-3.5-flash"
+
+        with factory() as s:
+            for model in (Job, Company, Application, Notification, ResumeVersion, CandidateProfile, ScanRun, QAMemory, SearchProfile):
+                assert s.scalars(select(model).where(model.user_id == "default_user")).all() == []
+            assert s.scalars(select(JobEvaluation)).all() == []
+            assert s.scalars(select(StateTransition)).all() == []
+            # Preserved settings + other_user data
+            pol = s.scalars(select(CompanyPolicy).where(CompanyPolicy.user_id == "default_user")).first()
+            assert pol is not None and pol.whitelist_prompt == "Product"
+            assert s.scalars(select(UserAccount).where(UserAccount.user_id == "default_user")).first() is not None
+            assert len(s.scalars(select(Job).where(Job.user_id == "other_user")).all()) == 1
+            assert len(s.scalars(select(Company).where(Company.user_id == "other_user")).all()) == 1
