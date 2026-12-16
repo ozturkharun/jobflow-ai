@@ -39,8 +39,19 @@ ALLOWED_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
             JobStatus.FAILED,
         }
     ),
-    JobStatus.PRE_FILTERED_OUT: frozenset(),
-    JobStatus.EVALUATED_REJECTED: frozenset(),
+    JobStatus.PRE_FILTERED_OUT: frozenset(
+        {
+            JobStatus.APPLYING,
+            JobStatus.SKIPPED_BY_USER,
+        }
+    ),
+    JobStatus.EVALUATED_REJECTED: frozenset(
+        {
+            JobStatus.APPLYING,
+            JobStatus.AWAITING_APPROVAL,
+            JobStatus.SKIPPED_BY_USER,
+        }
+    ),
     JobStatus.NEEDS_EXTERNAL_APPLY: frozenset(
         {
             JobStatus.NOTIFIED,

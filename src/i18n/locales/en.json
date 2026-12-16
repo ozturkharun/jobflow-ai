@@ -125,11 +125,11 @@
       "filter_applied": "Applied",
       "filter_already_applied": "Already Applied",
       "filter_skipped": "Skipped",
-      "filter_rejected": "Rejected",
+      "filter_rejected": "Low Match",
       "status": {
         "DISCOVERED": "Discovered",
         "PRE_FILTERED_OUT": "Pre-filtered",
-        "EVALUATED_REJECTED": "Rejected",
+        "EVALUATED_REJECTED": "Low Match",
         "NEEDS_EXTERNAL_APPLY": "External Apply",
         "NOTIFIED": "Notified",
         "PREPARING_FORM": "Preparing Form",

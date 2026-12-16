@@ -1576,8 +1576,8 @@
       const clsMap = {
         DISCOVERED: "badge-blue",
         EVALUATED: "badge-blue",
-        EVALUATED_REJECTED: "badge-red",
-        REJECTED_BY_AI: "badge-red",
+        EVALUATED_REJECTED: "badge",
+        REJECTED_BY_AI: "badge",
         NEEDS_HUMAN_INPUT: "badge-amber",
         AWAITING_APPROVAL: "badge-amber",
         APPLYING: "badge-blue",
@@ -1681,7 +1681,7 @@
       const comp = j.company;
       if (!comp) return "";
       const status = comp.enrichment_status || "completed";
-      if (status === "pending" || status === "enriching") {
+      if (status === "enriching") {
         return `
           <div class="row" style="margin-top: 8px; gap: 6px;">
             <span class="badge badge-blue"><span class="spinner"></span> ${escapeHtml(t("ui.companies.gathering_info", {}, "Gathering company info..."))}</span>
@@ -1749,7 +1749,7 @@
                 </div>
               </div>
               <div class="row">
-                ${j.status === "AWAITING_APPROVAL" ? `<button class="success sm" onclick="openApplyModal(${j.id})">${escapeHtml(t("ui.jobs.choose_cv_apply_btn", {}, "Choose CV & Apply"))}</button>` : ""}
+                ${["AWAITING_APPROVAL", "EVALUATED_REJECTED", "PRE_FILTERED_OUT"].includes(j.status) ? `<button class="success sm" onclick="openApplyModal(${j.id})">${escapeHtml(t("ui.jobs.choose_cv_apply_btn", {}, "Choose CV & Apply"))}</button>` : ""}
                 ${j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED" && j.status !== "ALREADY_APPLIED" ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>` : ""}
                 <button class="ghost sm" onclick="toggleTransitions(${j.id})">${escapeHtml(t("ui.jobs.history_btn", {}, "History"))}</button>
               </div>
@@ -1778,7 +1778,7 @@
       renderJobFilters();
       renderJobs();
 
-      const hasPending = allJobs.some(j => j.company && (j.company.enrichment_status === "pending" || j.company.enrichment_status === "enriching"));
+      const hasPending = allJobs.some(j => j.company && j.company.enrichment_status === "enriching");
       if (hasPending && !enrichmentPollTimer) {
         enrichmentPollTimer = setTimeout(() => {
           enrichmentPollTimer = null;
@@ -3316,7 +3316,7 @@
       const hasInfo = Boolean((c.notes && c.notes.trim()) || (c.company_profile_json && Object.keys(c.company_profile_json).length));
       const infoText = c.notes && c.notes.trim() ? escapeHtml(c.notes.trim()) : "";
       const profileHtml = renderCompanyProfileSummary(c.company_profile_json);
-      const isEnriching = c.enrichment_status === "pending" || c.enrichment_status === "enriching";
+      const isEnriching = c.enrichment_status === "enriching";
       const hasScore = c.ai_score !== null && c.ai_score !== undefined;
       const scoreBadge = hasScore
         ? `<span class="badge ${companyScoreBadgeClass(c.ai_score)}">${escapeHtml(t("ui.companies.ai_score_label", {}, "AI Score"))}: ${Number(c.ai_score)}/100</span>`

@@ -125,11 +125,11 @@
       "filter_applied": "Başvurulanlar",
       "filter_already_applied": "Zaten Başvurulmuş",
       "filter_skipped": "Atlananlar",
-      "filter_rejected": "Reddedilenler",
+      "filter_rejected": "Düşük Eşleşme",
       "status": {
         "DISCOVERED": "Keşfedildi",
         "PRE_FILTERED_OUT": "Ön Elemede Elendi",
-        "EVALUATED_REJECTED": "Reddedildi",
+        "EVALUATED_REJECTED": "Düşük Eşleşme",
         "NEEDS_EXTERNAL_APPLY": "Harici Başvuru",
         "NOTIFIED": "Bildirildi",
         "PREPARING_FORM": "Form Hazırlanıyor",

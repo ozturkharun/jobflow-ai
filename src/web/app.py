@@ -443,6 +443,29 @@ def create_app() -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         settings = get_settings()
+        try:
+            factory = _get_cached_session_factory(settings.database_url)
+            with factory() as startup_session:
+                stale_enriching = startup_session.scalars(
+                    select(Company).where(Company.enrichment_status == "enriching")
+                ).all()
+                for comp in stale_enriching:
+                    comp.enrichment_status = (
+                        "completed" if comp.company_profile_json else "failed"
+                    )
+                legacy_pending = startup_session.scalars(
+                    select(Company).where(
+                        Company.enrichment_status == "pending",
+                        Company.linkedin_url.is_(None),
+                        Company.company_profile_json.is_not(None),
+                    )
+                ).all()
+                for comp in legacy_pending:
+                    comp.enrichment_status = "completed"
+                if stale_enriching or legacy_pending:
+                    startup_session.commit()
+        except Exception as exc:
+            logger.debug("Startup company enrichment recovery skipped: %s", exc)
         scheduler: ScanScheduler | None = None
         if settings.scheduler_enabled:
             scheduler = ScanScheduler(settings)
@@ -1465,10 +1488,18 @@ def create_app() -> FastAPI:
         job = session.get(Job, job_id)
         if job is None or job.user_id != user_id:
             raise HTTPException(status_code=404, detail="Job not found.")
-        if job.status != JobStatus.AWAITING_APPROVAL.value:
+        allowed_approve_statuses = {
+            JobStatus.AWAITING_APPROVAL.value,
+            JobStatus.EVALUATED_REJECTED.value,
+            JobStatus.PRE_FILTERED_OUT.value,
+        }
+        if job.status not in allowed_approve_statuses:
             raise HTTPException(
                 status_code=409,
-                detail=f"Job status is {job.status}, expected AWAITING_APPROVAL.",
+                detail=(
+                    f"Job status is {job.status}, expected one of "
+                    f"{sorted(allowed_approve_statuses)}."
+                ),
             )
 
         chosen_rv_id = payload.resume_version_id if payload else None
@@ -1918,6 +1949,7 @@ def create_app() -> FastAPI:
                 name=payload.name.strip(),
                 is_blacklisted=True,
                 is_whitelisted=False,
+                enrichment_status="completed",
                 notes=payload.notes or "blacklisted",
             )
             session.add(comp)
@@ -2000,6 +2032,7 @@ def create_app() -> FastAPI:
                 name=payload.name.strip(),
                 is_whitelisted=True,
                 is_blacklisted=False,
+                enrichment_status="completed",
                 notes=notes_val or "whitelisted",
             )
             session.add(comp)

@@ -26,6 +26,7 @@ from src.db.models import Company, CompanyPolicy, Job, JobEvaluation
 from src.db.session import create_db_engine, get_session_factory
 from src.matching.pre_filter import PreFilterConfig, pre_filter_job
 from src.web.app import create_app, get_db_session, get_llm_dep
+from src.workflow.state_machine import JobStatus
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -496,3 +497,68 @@ class TestCompanyPolicyWebAPIs:
             qual = client.post("/api/companies/qualify", json={"company_name": "Stripe"}).json()
             assert "company_score" in qual and qual["company_score"] is not None
             assert "confidence" in qual and "score_breakdown" in qual
+
+    def test_approve_low_match_job_and_enrichment_status_defaults_and_lifespan_recovery(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        db_url = f"sqlite:///{(tmp_path / 'low_match_recovery.db').as_posix()}"
+        monkeypatch.setenv("DATABASE_URL", db_url)
+        monkeypatch.setenv("AUTH_MODE", "none")
+        monkeypatch.setenv("DRY_RUN", "true")
+        monkeypatch.setenv("JOBFLOW_LLM_SETTINGS_PATH", str(tmp_path / "llm.json"))
+        monkeypatch.setenv("JOBFLOW_SYSTEM_SETTINGS_PATH", str(tmp_path / "sys.json"))
+
+        engine = create_db_engine(db_url)
+        Base.metadata.create_all(bind=engine)
+        factory = get_session_factory(engine)
+        with factory() as s:
+            # Stale enriching with profile -> completed; without profile -> failed; legacy pending without linkedin_url -> completed
+            c_enrich_ok = Company(user_id="default_user", name="EnrichOk", enrichment_status="enriching", company_profile_json={"industry": "SaaS"})
+            c_enrich_fail = Company(user_id="default_user", name="EnrichFail", enrichment_status="enriching", company_profile_json=None)
+            c_legacy_pending = Company(user_id="default_user", name="LegacyPend", enrichment_status="pending", linkedin_url=None, company_profile_json={"industry": "AI"})
+            job = Job(
+                user_id="default_user",
+                source="linkedin",
+                external_job_id="888",
+                title="Low Match Role",
+                company_name="EnrichOk",
+                url="https://linkedin.com/jobs/view/888/",
+                status=JobStatus.EVALUATED_REJECTED.value,
+            )
+            s.add_all([c_enrich_ok, c_enrich_fail, c_legacy_pending, job])
+            s.commit()
+            job_id = job.id
+
+        app = create_app()
+
+        def _db():
+            s = factory()
+            try:
+                yield s
+            finally:
+                s.close()
+
+        app.dependency_overrides[get_db_session] = _db
+        app.dependency_overrides[get_llm_dep] = lambda: _MockCompanyLLM(decision_map={"QualCo": "whitelist"})
+
+        with TestClient(app) as client:
+            # 1. Approve EVALUATED_REJECTED job -> 200 & APPLIED
+            app_res = client.post(f"/api/jobs/{job_id}/approve")
+            assert app_res.status_code == 200, app_res.text
+            assert app_res.json()["status"] == JobStatus.APPLIED.value
+
+            # 2. Manual whitelist/blacklist & CompanyQualifier set enrichment_status == "completed"
+            wl = client.post("/api/companies/whitelist", json={"name": "ManualWL"})
+            bl = client.post("/api/companies/blacklist", json={"name": "ManualBL"})
+            assert wl.status_code == 200 and bl.status_code == 200
+            client.put("/api/companies/policy", json={"filter_mode": "auto_qualify", "whitelist_prompt": "Tech"})
+            q = client.post("/api/companies/qualify", json={"company_name": "QualCo"})
+            assert q.status_code == 200
+
+            comps = {c["name"]: c for c in client.get("/api/companies").json()["companies"]}
+            assert comps["EnrichOk"]["enrichment_status"] == "completed"
+            assert comps["EnrichFail"]["enrichment_status"] == "failed"
+            assert comps["LegacyPend"]["enrichment_status"] == "completed"
+            assert comps["ManualWL"]["enrichment_status"] == "completed"
+            assert comps["ManualBL"]["enrichment_status"] == "completed"
+            assert comps["QualCo"]["enrichment_status"] == "completed"

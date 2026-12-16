@@ -231,6 +231,7 @@ class CompanyQualifier:
                 name=company_name,
                 is_whitelisted=is_white if apply_flags else False,
                 is_blacklisted=is_black if apply_flags else False,
+                enrichment_status="completed",
                 company_profile_json=result.extracted_profile or None,
                 ai_score=result.company_score,
                 ai_confidence=result.confidence,
@@ -242,6 +243,8 @@ class CompanyQualifier:
             if apply_flags:
                 company.is_whitelisted = is_white
                 company.is_blacklisted = is_black
+            if company.enrichment_status == "pending" and not company.linkedin_url:
+                company.enrichment_status = "completed"
             if result.extracted_profile:
                 company.company_profile_json = result.extracted_profile
             company.ai_score = result.company_score
