@@ -67,13 +67,14 @@ class TestRulesMigrationAndFilters:
         assert sync_application_source(job) == "applied_by_app"
         assert job.application_source == "applied_by_app"
 
-        job.status = JobStatus.ALREADY_APPLIED.value
+        job.status = JobStatus.APPLIED.value
+        job.application_source = "already_applied_external"
         assert sync_application_source(job) == "already_applied_external"
         assert job.application_source == "already_applied_external"
 
         for st in (
             JobStatus.DISCOVERED,
-            JobStatus.AWAITING_APPROVAL,
+            JobStatus.OPEN,
             JobStatus.SKIPPED_BY_USER,
             JobStatus.FAILED,
         ):
@@ -144,7 +145,7 @@ class TestCVDeletePreviewAndApproveVersion:
                 title="Python Dev",
                 company_name="Acme",
                 url="https://linkedin.com/jobs/view/501/",
-                status=JobStatus.AWAITING_APPROVAL.value,
+                status=JobStatus.OPEN.value,
             )
             s.add(job)
             s.flush()

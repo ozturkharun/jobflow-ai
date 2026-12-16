@@ -143,14 +143,14 @@ class TestPhase3PolishWebAPIs:
             session.add(job)
             session.flush()
             transition_job_status(
-                session, job, JobStatus.PREPARING_FORM, reason="Matched", actor="system"
+                session, job, JobStatus.OPEN, reason="Matched", actor="system"
             )
             transition_job_status(
                 session,
                 job,
-                JobStatus.AWAITING_APPROVAL,
-                reason="Form ready",
-                actor="system",
+                JobStatus.APPLYING,
+                reason="Approved",
+                actor="user",
             )
 
             qa = save_qa_memory(session, "default_user", "Notice Period", "2 weeks")
@@ -208,6 +208,6 @@ class TestPhase3PolishWebAPIs:
             assert tr_res.status_code == 200
             transitions = tr_res.json()["transitions"]
             assert [(t["from_status"], t["to_status"]) for t in transitions] == [
-                ("DISCOVERED", "PREPARING_FORM"),
-                ("PREPARING_FORM", "AWAITING_APPROVAL"),
+                ("DISCOVERED", "OPEN"),
+                ("OPEN", "APPLYING"),
             ]

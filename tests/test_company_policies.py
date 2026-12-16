@@ -19,6 +19,7 @@ from src.companies import (
     CompanyScoreBreakdown,
     compute_company_score,
     load_whitelisted_companies,
+    set_company_list_status,
 )
 from src.core.models import RawJobPosting
 from src.db.base import Base
@@ -460,7 +461,7 @@ class TestCompanyPolicyWebAPIs:
             )
             s.add(job)
             s.flush()
-            s.add(JobEvaluation(job_id=job.id, score=84, reasoning="Great fit", decision="AWAITING_APPROVAL"))
+            s.add(JobEvaluation(job_id=job.id, score=84, reasoning="Great fit", decision="match"))
             s.commit()
 
         app = create_app()
@@ -523,7 +524,7 @@ class TestCompanyPolicyWebAPIs:
                 title="Low Match Role",
                 company_name="EnrichOk",
                 url="https://linkedin.com/jobs/view/888/",
-                status=JobStatus.EVALUATED_REJECTED.value,
+                status=JobStatus.OPEN.value,
             )
             s.add_all([c_enrich_ok, c_enrich_fail, c_legacy_pending, job])
             s.commit()
@@ -542,7 +543,7 @@ class TestCompanyPolicyWebAPIs:
         app.dependency_overrides[get_llm_dep] = lambda: _MockCompanyLLM(decision_map={"QualCo": "whitelist"})
 
         with TestClient(app) as client:
-            # 1. Approve EVALUATED_REJECTED job -> 200 & APPLIED
+            # 1. Approve OPEN job -> 200 & APPLIED
             app_res = client.post(f"/api/jobs/{job_id}/approve")
             assert app_res.status_code == 200, app_res.text
             assert app_res.json()["status"] == JobStatus.APPLIED.value
@@ -559,6 +560,58 @@ class TestCompanyPolicyWebAPIs:
             assert comps["EnrichOk"]["enrichment_status"] == "completed"
             assert comps["EnrichFail"]["enrichment_status"] == "failed"
             assert comps["LegacyPend"]["enrichment_status"] == "completed"
-            assert comps["ManualWL"]["enrichment_status"] == "completed"
-            assert comps["ManualBL"]["enrichment_status"] == "completed"
+            assert comps["ManualWL"]["enrichment_status"] == "idle"
+            assert comps["ManualBL"]["enrichment_status"] == "idle"
             assert comps["QualCo"]["enrichment_status"] == "completed"
+
+    def test_set_company_list_status_mutually_exclusive_and_mark_applied_endpoint(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        comp = Company(user_id="default_user", name="ToggleCo", is_whitelisted=True, is_blacklisted=True)
+        set_company_list_status(comp, "whitelist")
+        assert comp.list_status == "whitelist" and comp.is_whitelisted is True and comp.is_blacklisted is False
+        set_company_list_status(comp, "blacklist")
+        assert comp.list_status == "blacklist" and comp.is_whitelisted is False and comp.is_blacklisted is True
+        set_company_list_status(comp, "neutral")
+        assert comp.list_status == "neutral" and comp.is_whitelisted is False and comp.is_blacklisted is False
+
+        db_url = f"sqlite:///{(tmp_path / 'mark_applied.db').as_posix()}"
+        monkeypatch.setenv("DATABASE_URL", db_url)
+        monkeypatch.setenv("AUTH_MODE", "none")
+        monkeypatch.setenv("JOBFLOW_LLM_SETTINGS_PATH", str(tmp_path / "llm.json"))
+        monkeypatch.setenv("JOBFLOW_SYSTEM_SETTINGS_PATH", str(tmp_path / "sys.json"))
+
+        engine = create_db_engine(db_url)
+        Base.metadata.create_all(bind=engine)
+        factory = get_session_factory(engine)
+        with factory() as s:
+            job = Job(
+                user_id="default_user",
+                source="linkedin",
+                external_job_id="ext1",
+                title="External Role",
+                company_name="ToggleCo",
+                url="https://linkedin.com/jobs/view/ext1/",
+                apply_type="external",
+                status=JobStatus.OPEN.value,
+            )
+            s.add(job)
+            s.commit()
+            job_id = job.id
+
+        app = create_app()
+
+        def _db():
+            s = factory()
+            try:
+                yield s
+            finally:
+                s.close()
+
+        app.dependency_overrides[get_db_session] = _db
+        with TestClient(app) as client:
+            res = client.post(f"/api/jobs/{job_id}/mark-applied")
+            assert res.status_code == 200, res.text
+            body = res.json()
+            assert body["status"] == JobStatus.APPLIED.value
+            assert body["application_source"] == "applied_by_user"

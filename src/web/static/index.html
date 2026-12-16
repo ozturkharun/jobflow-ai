@@ -1532,9 +1532,9 @@
 
     function scoreBadgeHtml(score) {
       if (score === null || score === undefined) return "";
-      const n = Number(score);
+      const n = Math.round(Number(score));
       const cls = n >= 75 ? "badge-green" : n >= 50 ? "badge-amber" : "badge-red";
-      return `<span class="badge ${cls}">${escapeHtml(t("ui.jobs.match_score_label", {}, "Job"))}: ${n}</span>`;
+      return `<span class="badge ${cls}">${escapeHtml(t("ui.jobs.match_score_label", {}, "Job Match"))}: ${n}</span>`;
     }
 
     function companyScoreBadgeClass(score) {
@@ -1575,14 +1575,11 @@
     function statusBadgeHtml(statusVal) {
       const clsMap = {
         DISCOVERED: "badge-blue",
-        EVALUATED: "badge-blue",
-        EVALUATED_REJECTED: "badge",
-        REJECTED_BY_AI: "badge",
+        OPEN: "badge",
         NEEDS_HUMAN_INPUT: "badge-amber",
-        AWAITING_APPROVAL: "badge-amber",
         APPLYING: "badge-blue",
         APPLIED: "badge-green",
-        ALREADY_APPLIED: "badge-blue",
+        SKIPPED_BY_USER: "badge",
         FAILED: "badge-red"
       };
       const label = t(`ui.jobs.status.${statusVal}`, {}, statusVal);
@@ -1594,24 +1591,36 @@
       const clsMap = {
         already_applied_external: "badge-blue",
         applied_by_app: "badge-green",
+        applied_by_user: "badge-green",
         not_applied: "badge"
       };
       const label = t(`ui.jobs.source.${key}`, {}, key);
       return `<span class="badge ${clsMap[key] || "badge"}">${escapeHtml(label)}</span>`;
     }
 
+    function getFilteredJobs(filterKey = activeJobFilter) {
+      const minScore = Number(document.getElementById("scanMinScore")?.value || 60);
+      switch (filterKey) {
+        case "RECOMMENDED":
+          return allJobs.filter(j => (j.status === "OPEN" || j.status === "DISCOVERED") && j.passed_prefilter !== false && (j.score == null || j.score >= minScore));
+        case "NEEDS_HUMAN_INPUT":
+          return allJobs.filter(j => j.status === "NEEDS_HUMAN_INPUT");
+        case "APPLIED":
+          return allJobs.filter(j => j.status === "APPLIED" && j.application_source !== "already_applied_external");
+        case "ALREADY_APPLIED":
+          return allJobs.filter(j => j.status === "APPLIED" && j.application_source === "already_applied_external");
+        case "SKIPPED_BY_USER":
+          return allJobs.filter(j => j.status === "SKIPPED_BY_USER");
+        case "ALL":
+        default:
+          return allJobs;
+      }
+    }
+
     function renderJobFilters() {
-      const counts = {
-        ALL: allJobs.length,
-        AWAITING_APPROVAL: allJobs.filter(j => j.status === "AWAITING_APPROVAL").length,
-        NEEDS_HUMAN_INPUT: allJobs.filter(j => j.status === "NEEDS_HUMAN_INPUT").length,
-        APPLIED: allJobs.filter(j => j.status === "APPLIED").length,
-        ALREADY_APPLIED: allJobs.filter(j => j.status === "ALREADY_APPLIED").length,
-        SKIPPED_BY_USER: allJobs.filter(j => j.status === "SKIPPED_BY_USER").length
-      };
       const defs = [
         ["ALL", t("ui.jobs.filter_all", {}, "All")],
-        ["AWAITING_APPROVAL", t("ui.jobs.filter_awaiting", {}, "Awaiting Approval")],
+        ["RECOMMENDED", t("ui.jobs.filter_recommended", {}, "Recommended")],
         ["NEEDS_HUMAN_INPUT", t("ui.jobs.filter_human_input", {}, "Needs Input")],
         ["APPLIED", t("ui.jobs.filter_applied", {}, "Applied")],
         ["ALREADY_APPLIED", t("ui.jobs.filter_already_applied", {}, "Already Applied")],
@@ -1619,7 +1628,7 @@
       ];
       document.getElementById("jobFilters").innerHTML = defs.map(([key, label]) => `
         <button class="filter-pill ${activeJobFilter === key ? "active" : ""}" onclick="setJobFilter('${key}')">
-          ${escapeHtml(label)} (${counts[key] ?? 0})
+          ${escapeHtml(label)} (${getFilteredJobs(key).length})
         </button>
       `).join("");
     }
@@ -1666,15 +1675,29 @@
     let applyModalTailoredVersionId = null;
     let enrichmentPollTimer = null;
 
-    function jobSingleBadgeHtml(j) {
-      const ds = j.display_status || j.status;
-      if (ds === "applied_by_app" || j.status === "APPLIED") {
+    function jobPrimaryStatusBadgeHtml(j) {
+      if (j.status === "OPEN" || j.status === "DISCOVERED") return "";
+      if (j.status === "APPLIED") {
+        const src = j.application_source || (j.display_status === "already_applied_external" ? "already_applied_external" : "applied_by_app");
+        if (src === "already_applied_external") {
+          return `<span class="badge badge-blue">${escapeHtml(t("ui.jobs.source.already_applied_external", {}, "Already Applied"))}</span>`;
+        }
+        if (src === "applied_by_user") {
+          return `<span class="badge badge-green">${escapeHtml(t("ui.jobs.source.applied_by_user", {}, "Applied by You"))}</span>`;
+        }
         return `<span class="badge badge-green">${escapeHtml(t("ui.jobs.source.applied_by_app", {}, "Applied by App"))}</span>`;
       }
-      if (ds === "already_applied_external" || j.status === "ALREADY_APPLIED") {
-        return `<span class="badge badge-blue">${escapeHtml(t("ui.jobs.source.already_applied_external", {}, "Already Applied"))}</span>`;
-      }
       return statusBadgeHtml(j.status);
+    }
+
+    function applyTypeBadgeHtml(applyType) {
+      if (applyType === "external") {
+        return `<span class="badge">${escapeHtml(t("ui.jobs.apply_type_external", {}, "External"))}</span>`;
+      }
+      if (applyType === "easy_apply") {
+        return `<span class="badge badge-blue">${escapeHtml(t("ui.jobs.apply_type_easy", {}, "Easy Apply"))}</span>`;
+      }
+      return "";
     }
 
     function renderJobCompanyPanel(j) {
@@ -1724,7 +1747,7 @@
 
     function renderJobs() {
       const box = document.getElementById("jobsList");
-      const list = activeJobFilter === "ALL" ? allJobs : allJobs.filter(j => j.status === activeJobFilter);
+      const list = getFilteredJobs(activeJobFilter);
       if (!list.length) {
         box.innerHTML = `<div class="card"><p class="muted" style="margin:0;">${escapeHtml(t("ui.jobs.empty", {}, "No jobs found for this filter."))}</p></div>`;
         return;
@@ -1732,25 +1755,36 @@
       box.innerHTML = list.map(j => {
         const matched = Array.isArray(j.matched_skills) ? j.matched_skills : [];
         const missing = Array.isArray(j.missing_skills) ? j.missing_skills : [];
+        const jobUrl = safeUrl(j.url);
+        const isOpen = j.status === "OPEN" || j.status === "DISCOVERED";
+        const primaryActionHtml = isOpen
+          ? (j.apply_type === "external"
+            ? `<a class="btn-link secondary sm" href="${jobUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;height:32px;padding:0 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:12px;font-weight:600;text-decoration:none;">${escapeHtml(t("ui.jobs.open_external_btn", {}, "Apply on Site ↗"))}</a>
+               <button class="success sm" onclick="markJobApplied(${j.id})">${escapeHtml(t("ui.jobs.mark_applied_btn", {}, "Mark Applied"))}</button>`
+            : `<button class="success sm" onclick="openApplyModal(${j.id})">${escapeHtml(t("ui.jobs.choose_cv_apply_btn", {}, "Choose CV & Apply"))}</button>`)
+          : "";
+        const skipBtnHtml = (j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED")
+          ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>`
+          : "";
         return `
           <div class="card">
             <div class="row" style="justify-content: space-between; align-items: flex-start;">
               <div style="flex: 1 1 260px; min-width: 0;">
                 <div class="row" style="gap: 8px; align-items: center;">
-                  <a href="${safeUrl(j.url)}" target="_blank" rel="noopener noreferrer" style="font-size: 16px; font-weight: 700;">${escapeHtml(j.title)} ↗</a>
-                  ${jobSingleBadgeHtml(j)}
+                  <a href="${jobUrl}" target="_blank" rel="noopener noreferrer" style="font-size: 16px; font-weight: 700;">${escapeHtml(j.title)} ↗</a>
                   ${scoreBadgeHtml(j.score)}
-                  ${companyScoreBadgeHtml(j)}
+                  ${jobPrimaryStatusBadgeHtml(j)}
                 </div>
-                <div class="job-meta">
-                  ${escapeHtml(j.company_name)}
-                  ${j.location ? ` • ${escapeHtml(j.location)}` : ""}
-                  ${j.apply_type ? ` • ${escapeHtml(j.apply_type)}` : ""}
+                <div class="row" style="gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; font-size: 13px; color: var(--text-soft);">
+                  <strong>${escapeHtml(j.company_name || "")}</strong>
+                  ${companyScoreBadgeHtml(j)}
+                  ${applyTypeBadgeHtml(j.apply_type)}
+                  ${j.location ? `<span class="muted">• ${escapeHtml(j.location)}</span>` : ""}
                 </div>
               </div>
               <div class="row">
-                ${["AWAITING_APPROVAL", "EVALUATED_REJECTED", "PRE_FILTERED_OUT"].includes(j.status) ? `<button class="success sm" onclick="openApplyModal(${j.id})">${escapeHtml(t("ui.jobs.choose_cv_apply_btn", {}, "Choose CV & Apply"))}</button>` : ""}
-                ${j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED" && j.status !== "ALREADY_APPLIED" ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>` : ""}
+                ${primaryActionHtml}
+                ${skipBtnHtml}
                 <button class="ghost sm" onclick="toggleTransitions(${j.id})">${escapeHtml(t("ui.jobs.history_btn", {}, "History"))}</button>
               </div>
             </div>
@@ -1951,6 +1985,14 @@
       if (res.ok) {
         showToast(t("ui.toast.job_approved", {}, "Application processed."), "success");
         loadJobs();
+      }
+    }
+
+    async function markJobApplied(jobId) {
+      const res = await api(`/api/jobs/${jobId}/mark-applied`, { method: "POST" });
+      if (res.ok) {
+        showToast(t("ui.jobs.source.applied_by_user", {}, "Applied by You"), "success");
+        await loadJobs();
       }
     }
 

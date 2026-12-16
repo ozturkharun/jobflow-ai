@@ -109,7 +109,7 @@ def _build_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Test
             location="Istanbul",
             url="https://www.linkedin.com/jobs/view/99001/",
             description="FastAPI, PostgreSQL, Docker",
-            status=JobStatus.AWAITING_APPROVAL.value,
+            status=JobStatus.OPEN.value,
         )
         s.add(job)
         s.commit()

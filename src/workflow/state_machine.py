@@ -10,102 +10,68 @@ from src.db.models import Job, StateTransition
 
 
 class JobStatus(str, Enum):
-    """Lifecycle states for a discovered job posting."""
+    """Application workflow lifecycle states for a discovered job posting."""
 
     DISCOVERED = "DISCOVERED"
-    PRE_FILTERED_OUT = "PRE_FILTERED_OUT"
-    EVALUATED_REJECTED = "EVALUATED_REJECTED"
-    NEEDS_EXTERNAL_APPLY = "NEEDS_EXTERNAL_APPLY"
-    NOTIFIED = "NOTIFIED"
-    PREPARING_FORM = "PREPARING_FORM"
+    OPEN = "OPEN"
     NEEDS_HUMAN_INPUT = "NEEDS_HUMAN_INPUT"
-    AWAITING_APPROVAL = "AWAITING_APPROVAL"
-    SKIPPED_BY_USER = "SKIPPED_BY_USER"
     APPLYING = "APPLYING"
     APPLIED = "APPLIED"
-    ALREADY_APPLIED = "ALREADY_APPLIED"
+    SKIPPED_BY_USER = "SKIPPED_BY_USER"
     FAILED = "FAILED"
+
+
+class ApplicationSource(str, Enum):
+    """Origin of a job's application state."""
+
+    NOT_APPLIED = "not_applied"
+    APPLIED_BY_APP = "applied_by_app"
+    APPLIED_BY_USER = "applied_by_user"
+    ALREADY_APPLIED_EXTERNAL = "already_applied_external"
 
 
 ALLOWED_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
     JobStatus.DISCOVERED: frozenset(
         {
-            JobStatus.PRE_FILTERED_OUT,
-            JobStatus.EVALUATED_REJECTED,
-            JobStatus.NEEDS_EXTERNAL_APPLY,
-            JobStatus.PREPARING_FORM,
-            JobStatus.SKIPPED_BY_USER,
-            JobStatus.ALREADY_APPLIED,
-            JobStatus.FAILED,
-        }
-    ),
-    JobStatus.PRE_FILTERED_OUT: frozenset(
-        {
+            JobStatus.OPEN,
+            JobStatus.NEEDS_HUMAN_INPUT,
             JobStatus.APPLYING,
-            JobStatus.SKIPPED_BY_USER,
-        }
-    ),
-    JobStatus.EVALUATED_REJECTED: frozenset(
-        {
-            JobStatus.APPLYING,
-            JobStatus.AWAITING_APPROVAL,
-            JobStatus.SKIPPED_BY_USER,
-        }
-    ),
-    JobStatus.NEEDS_EXTERNAL_APPLY: frozenset(
-        {
-            JobStatus.NOTIFIED,
-            JobStatus.SKIPPED_BY_USER,
-            JobStatus.FAILED,
-        }
-    ),
-    JobStatus.NOTIFIED: frozenset(
-        {
             JobStatus.APPLIED,
             JobStatus.SKIPPED_BY_USER,
             JobStatus.FAILED,
         }
     ),
-    JobStatus.PREPARING_FORM: frozenset(
+    JobStatus.OPEN: frozenset(
         {
             JobStatus.NEEDS_HUMAN_INPUT,
-            JobStatus.AWAITING_APPROVAL,
             JobStatus.APPLYING,
+            JobStatus.APPLIED,
             JobStatus.SKIPPED_BY_USER,
-            JobStatus.ALREADY_APPLIED,
             JobStatus.FAILED,
         }
     ),
     JobStatus.NEEDS_HUMAN_INPUT: frozenset(
         {
-            JobStatus.PREPARING_FORM,
-            JobStatus.AWAITING_APPROVAL,
-            JobStatus.SKIPPED_BY_USER,
-            JobStatus.FAILED,
-        }
-    ),
-    JobStatus.AWAITING_APPROVAL: frozenset(
-        {
+            JobStatus.OPEN,
             JobStatus.APPLYING,
+            JobStatus.APPLIED,
             JobStatus.SKIPPED_BY_USER,
-            JobStatus.ALREADY_APPLIED,
             JobStatus.FAILED,
         }
     ),
-    JobStatus.SKIPPED_BY_USER: frozenset(),
     JobStatus.APPLYING: frozenset(
         {
             JobStatus.APPLIED,
             JobStatus.NEEDS_HUMAN_INPUT,
+            JobStatus.OPEN,
             JobStatus.FAILED,
         }
     ),
     JobStatus.APPLIED: frozenset(),
-    JobStatus.ALREADY_APPLIED: frozenset(),
+    JobStatus.SKIPPED_BY_USER: frozenset({JobStatus.OPEN}),
     JobStatus.FAILED: frozenset(
         {
-            JobStatus.PREPARING_FORM,
-            JobStatus.NEEDS_EXTERNAL_APPLY,
+            JobStatus.OPEN,
             JobStatus.APPLYING,
             JobStatus.SKIPPED_BY_USER,
         }
@@ -121,11 +87,13 @@ def sync_application_source(job: Job) -> str:
     """Enforce Single Source of Truth between `job.status` and `job.application_source`."""
     status_val = str(job.status or "")
     if status_val == JobStatus.APPLIED.value:
-        job.application_source = "applied_by_app"
-    elif status_val == JobStatus.ALREADY_APPLIED.value:
-        job.application_source = "already_applied_external"
+        if job.application_source not in {
+            ApplicationSource.ALREADY_APPLIED_EXTERNAL.value,
+            ApplicationSource.APPLIED_BY_USER.value,
+        }:
+            job.application_source = ApplicationSource.APPLIED_BY_APP.value
     else:
-        job.application_source = "not_applied"
+        job.application_source = ApplicationSource.NOT_APPLIED.value
     return job.application_source
 
 

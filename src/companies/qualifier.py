@@ -85,6 +85,48 @@ def compute_company_score(
     return final_score, breakdown_dict
 
 
+def set_company_list_status(company: Company, list_status: str) -> None:
+    """Set `company.list_status` and keep `is_whitelisted`/`is_blacklisted` mutually exclusive."""
+    normalized = (list_status or "neutral").strip().lower()
+    if normalized not in {"neutral", "whitelist", "blacklist"}:
+        raise ValueError(
+            f"Invalid company list_status {list_status!r}; expected 'neutral', 'whitelist', or 'blacklist'."
+        )
+    company.list_status = normalized
+    company.is_whitelisted = normalized == "whitelist"
+    company.is_blacklisted = normalized == "blacklist"
+
+
+def get_or_create_company(
+    session: Session,
+    user_id: str,
+    name: str,
+    *,
+    linkedin_url: str | None = None,
+) -> Company:
+    """Look up a Company by `(user_id, name)` case-insensitively or create one in `idle` state."""
+    cleaned = name.strip()
+    comp = session.scalars(
+        select(Company).where(
+            Company.user_id == user_id,
+            func.lower(Company.name) == cleaned.lower(),
+        )
+    ).first()
+    if comp is None:
+        comp = Company(
+            user_id=user_id,
+            name=cleaned,
+            linkedin_url=linkedin_url or None,
+            list_status="neutral",
+            enrichment_status="idle",
+        )
+        session.add(comp)
+        session.flush()
+    elif linkedin_url and not comp.linkedin_url:
+        comp.linkedin_url = linkedin_url
+    return comp
+
+
 def load_whitelisted_companies(
     session: Session, user_id: str = "default_user"
 ) -> set[str]:
@@ -216,42 +258,20 @@ class CompanyQualifier:
         apply_flags: bool = True,
         commit: bool = False,
     ) -> Company:
-        stmt = select(Company).where(
-            Company.user_id == user_id,
-            func.lower(Company.name) == company_name.lower(),
-        )
-        company = session.scalars(stmt).first()
-        is_white = result.decision == "whitelist"
-        is_black = result.decision == "blacklist"
+        company = get_or_create_company(session, user_id, company_name)
         stored_breakdown = breakdown_dict or result.score_breakdown.model_dump()
 
-        if company is None:
-            company = Company(
-                user_id=user_id,
-                name=company_name,
-                is_whitelisted=is_white if apply_flags else False,
-                is_blacklisted=is_black if apply_flags else False,
-                enrichment_status="completed",
-                company_profile_json=result.extracted_profile or None,
-                ai_score=result.company_score,
-                ai_confidence=result.confidence,
-                ai_score_breakdown_json=stored_breakdown,
-                notes=result.reasoning or None,
-            )
-            session.add(company)
-        else:
-            if apply_flags:
-                company.is_whitelisted = is_white
-                company.is_blacklisted = is_black
-            if company.enrichment_status == "pending" and not company.linkedin_url:
-                company.enrichment_status = "completed"
-            if result.extracted_profile:
-                company.company_profile_json = result.extracted_profile
-            company.ai_score = result.company_score
-            company.ai_confidence = result.confidence
-            company.ai_score_breakdown_json = stored_breakdown
-            if result.reasoning:
-                company.notes = result.reasoning
+        if apply_flags:
+            set_company_list_status(company, result.decision)
+        if company.enrichment_status in {"idle", "pending"} and not company.linkedin_url:
+            company.enrichment_status = "completed"
+        if result.extracted_profile:
+            company.company_profile_json = result.extracted_profile
+        company.ai_score = result.company_score
+        company.ai_confidence = result.confidence
+        company.ai_score_breakdown_json = stored_breakdown
+        if result.reasoning:
+            company.notes = result.reasoning
 
         session.flush()
         if commit:

@@ -126,9 +126,8 @@ def _cmd_scan(args: argparse.Namespace) -> int:
 
 def _cmd_list_pending(args: argparse.Namespace) -> int:
     pending_statuses = (
-        JobStatus.AWAITING_APPROVAL.value,
+        JobStatus.OPEN.value,
         JobStatus.NEEDS_HUMAN_INPUT.value,
-        JobStatus.NOTIFIED.value,
     )
     with _get_session(args.database_url) as session:
         jobs = session.scalars(
@@ -161,10 +160,10 @@ def _cmd_approve(args: argparse.Namespace) -> int:
         if job is None:
             print(json.dumps({"error": f"Job {args.job_id} not found."}))
             return 1
-        if job.status != JobStatus.AWAITING_APPROVAL.value:
+        if job.status != JobStatus.OPEN.value:
             print(
                 json.dumps(
-                    {"error": f"Job {args.job_id} is in status {job.status}, expected AWAITING_APPROVAL."}
+                    {"error": f"Job {args.job_id} is in status {job.status}, expected OPEN."}
                 )
             )
             return 1
@@ -268,7 +267,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_list = sub.add_parser("list-pending", help="List jobs awaiting approval/input/notification")
     p_list.set_defaults(func=_cmd_list_pending)
 
-    p_approve = sub.add_parser("approve", help="Approve an AWAITING_APPROVAL job")
+    p_approve = sub.add_parser("approve", help="Approve an OPEN job")
     p_approve.add_argument("job_id", type=int)
     p_approve.add_argument("--live", action="store_true")
     p_approve.add_argument("--headed", action="store_true")

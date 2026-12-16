@@ -119,6 +119,7 @@
     },
     "jobs": {
       "filter_all": "All",
+      "filter_recommended": "Recommended",
       "filter_awaiting": "Awaiting Approval",
       "filter_human_input": "Needs Input",
       "filter_notified": "External / Notified",
@@ -128,6 +129,7 @@
       "filter_rejected": "Low Match",
       "status": {
         "DISCOVERED": "Discovered",
+        "OPEN": "Open",
         "PRE_FILTERED_OUT": "Pre-filtered",
         "EVALUATED_REJECTED": "Low Match",
         "NEEDS_EXTERNAL_APPLY": "External Apply",
@@ -144,11 +146,16 @@
       "source": {
         "not_applied": "Not Applied",
         "already_applied_external": "Already Applied",
-        "applied_by_app": "Applied by App"
+        "applied_by_app": "Applied by App",
+        "applied_by_user": "Applied by You"
       },
+      "apply_type_easy": "Easy Apply",
+      "apply_type_external": "External",
+      "open_external_btn": "Apply on Site ↗",
+      "mark_applied_btn": "Mark Applied",
       "matched_skills": "Matched",
       "missing_skills": "Missing",
-      "match_score_label": "Job",
+      "match_score_label": "Job Match",
       "company_score_label": "Company",
       "company_low_conf_hint": "Limited data · Confidence: {confidence}%",
       "tailor_btn": "Tailor CV",

@@ -9,6 +9,7 @@ from src.workflow.handlers import (
 )
 from src.workflow.state_machine import (
     ALLOWED_TRANSITIONS,
+    ApplicationSource,
     InvalidTransitionError,
     JobStatus,
     sync_application_source,
@@ -17,6 +18,7 @@ from src.workflow.state_machine import (
 
 __all__ = [
     "ALLOWED_TRANSITIONS",
+    "ApplicationSource",
     "ApplyHandler",
     "ExternalNotifyHandler",
     "HandlerRegistry",

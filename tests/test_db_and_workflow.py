@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect, select
+from sqlalchemy import inspect, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -145,7 +145,7 @@ class TestWorkflowStateMachine:
         t1 = transition_job_status(
             migrated_session,
             job,
-            JobStatus.PREPARING_FORM,
+            JobStatus.OPEN,
             reason="Passed evaluation",
             actor="evaluator",
         )
@@ -167,7 +167,7 @@ class TestWorkflowStateMachine:
 
         assert job.status == JobStatus.APPLIED.value
         assert [t1.to_status, t2.to_status, t3.to_status] == [
-            "PREPARING_FORM",
+            "OPEN",
             "APPLYING",
             "APPLIED",
         ]
@@ -179,8 +179,8 @@ class TestWorkflowStateMachine:
         ).all()
         assert len(audit_rows) == 3
         assert [(r.from_status, r.to_status, r.actor) for r in audit_rows] == [
-            ("DISCOVERED", "PREPARING_FORM", "evaluator"),
-            ("PREPARING_FORM", "APPLYING", "user"),
+            ("DISCOVERED", "OPEN", "evaluator"),
+            ("OPEN", "APPLYING", "user"),
             ("APPLYING", "APPLIED", "engine"),
         ]
 
@@ -247,3 +247,56 @@ class TestHandlerRegistry:
 
         with pytest.raises(KeyError):
             registry.resolve("indeed", "easy_apply")
+
+
+class TestSchemaCleanupMigration:
+    """Verify Alembic 7b8c9d0e1f2a data migration from legacy statuses and booleans."""
+
+    def test_7b8c9d0e1f2a_migrates_legacy_statuses_list_status_and_company_id(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        db_url = f"sqlite:///{(tmp_path / 'mig_cleanup.db').as_posix()}"
+        monkeypatch.setenv("DATABASE_URL", db_url)
+        alembic_ini = Path(__file__).resolve().parent.parent / "alembic.ini"
+        cfg = Config(str(alembic_ini))
+        cfg.set_main_option("sqlalchemy.url", db_url)
+
+        command.upgrade(cfg, "6fd0b0cad686")
+        engine = create_db_engine(db_url)
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO companies (id, user_id, name, is_blacklisted, is_whitelisted, enrichment_status, created_at, updated_at) "
+                    "VALUES (1, 'default_user', 'ConflictCo', 1, 1, 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+                )
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO jobs (id, user_id, source, external_job_id, title, company_name, location, url, apply_type, description, metadata_json, status, application_source, created_at, updated_at) "
+                    "VALUES "
+                    "(1, 'default_user', 'linkedin', 'j1', 'Role 1', 'conflictco', 'Remote', 'https://x/1', 'easy_apply', '', '{}', 'AWAITING_APPROVAL', 'not_applied', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),"
+                    "(2, 'default_user', 'linkedin', 'j2', 'Role 2', 'ConflictCo', 'Remote', 'https://x/2', 'easy_apply', '', '{}', 'EVALUATED_REJECTED', 'not_applied', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),"
+                    "(3, 'default_user', 'linkedin', 'j3', 'Role 3', 'ConflictCo', 'Remote', 'https://x/3', 'external', '', '{}', 'NOTIFIED', 'not_applied', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),"
+                    "(4, 'default_user', 'linkedin', 'j4', 'Role 4', 'ConflictCo', 'Remote', 'https://x/4', 'easy_apply', '', '{}', 'ALREADY_APPLIED', 'not_applied', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+                )
+            )
+        engine.dispose()
+
+        command.upgrade(cfg, "head")
+        engine2 = create_db_engine(db_url)
+        with engine2.connect() as conn:
+            comp = conn.execute(
+                text("SELECT list_status, is_blacklisted, is_whitelisted, enrichment_status FROM companies WHERE id = 1")
+            ).fetchone()
+            assert comp == ("blacklist", 1, 0, "idle")
+
+            rows = conn.execute(
+                text("SELECT id, status, application_source, company_id FROM jobs ORDER BY id")
+            ).fetchall()
+            assert rows == [
+                (1, "OPEN", "not_applied", 1),
+                (2, "OPEN", "not_applied", 1),
+                (3, "OPEN", "not_applied", 1),
+                (4, "APPLIED", "already_applied_external", 1),
+            ]
+        engine2.dispose()

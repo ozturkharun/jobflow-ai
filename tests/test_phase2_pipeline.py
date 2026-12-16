@@ -448,10 +448,16 @@ class TestScanOrchestratorEndToEnd:
         assert summary2.jobs_new == 0
 
         jobs = {j.external_job_id: j for j in db_session.scalars(select(Job)).all()}
-        assert jobs["101"].status == JobStatus.AWAITING_APPROVAL.value
-        assert jobs["102"].status == JobStatus.EVALUATED_REJECTED.value
-        assert jobs["103"].status == JobStatus.NOTIFIED.value
-        assert jobs["104"].status == JobStatus.PRE_FILTERED_OUT.value
+        assert jobs["101"].status == JobStatus.OPEN.value
+        assert jobs["102"].status == JobStatus.OPEN.value
+        assert jobs["103"].status == JobStatus.OPEN.value
+        assert jobs["104"].status == JobStatus.OPEN.value
+
+        evals_by_job = {e.job_id: e for e in db_session.scalars(select(JobEvaluation)).all()}
+        assert evals_by_job[jobs["101"].id].decision == "match"
+        assert evals_by_job[jobs["102"].id].decision == "low_match"
+        assert evals_by_job[jobs["103"].id].decision == "match"
+        assert evals_by_job[jobs["104"].id].decision == "filtered_out"
 
         assert len(db_session.scalars(select(ScanRun)).all()) == 2
         assert len(db_session.scalars(select(JobEvaluation)).all()) == 4

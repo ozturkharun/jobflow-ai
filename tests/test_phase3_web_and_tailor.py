@@ -255,7 +255,7 @@ class TestPhase3WebPanel:
                 title="Data Engineer",
                 company_name="SkipCo",
                 url="https://linkedin.com/jobs/view/802/",
-                status=JobStatus.AWAITING_APPROVAL.value,
+                status=JobStatus.OPEN.value,
             )
             session.add_all([job_human, job_skip])
             session.flush()
@@ -285,7 +285,7 @@ class TestPhase3WebPanel:
             assert jobs_res.status_code == 200
             assert len(jobs_res.json()["jobs"]) == 2
 
-            # 4. Answer NEEDS_HUMAN_INPUT -> saves QAMemory & moves to AWAITING_APPROVAL
+            # 4. Answer NEEDS_HUMAN_INPUT -> saves QAMemory & moves to OPEN
             ans_res = client.post(
                 f"/api/jobs/{job_human.id}/answer",
                 json={
@@ -294,7 +294,7 @@ class TestPhase3WebPanel:
                 },
             )
             assert ans_res.status_code == 200
-            assert ans_res.json()["status"] == JobStatus.AWAITING_APPROVAL.value
+            assert ans_res.json()["status"] == JobStatus.OPEN.value
 
             session.expire_all()
             mem = session.scalars(

@@ -35,13 +35,16 @@ class Company(TimestampMixin, Base):
     linkedin_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_blacklisted: Mapped[bool] = mapped_column(
-        Boolean, default=False, server_default="0"
+        Boolean, default=False, server_default=text("false")
     )
     is_whitelisted: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")
     )
+    list_status: Mapped[str] = mapped_column(
+        String(20), default="neutral", server_default="neutral"
+    )
     enrichment_status: Mapped[str] = mapped_column(
-        String(20), default="pending", server_default="pending"
+        String(20), default="idle", server_default="idle"
     )
     company_profile_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON, nullable=True
@@ -59,6 +62,9 @@ class CandidateProfile(TimestampMixin, Base):
     """Candidate profile and parsed CV state."""
 
     __tablename__ = "candidate_profiles"
+    __table_args__ = (
+        UniqueConstraint("user_id", name="uq_candidate_profiles_user_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     user_id: Mapped[str] = mapped_column(String(64), default="default_user", index=True)
@@ -206,7 +212,7 @@ class Application(TimestampMixin, Base):
         ForeignKey("resume_versions.id", ondelete="SET NULL"), nullable=True
     )
     apply_channel: Mapped[str] = mapped_column(
-        String(64), default="linkedin_easy_apply"
+        String(64), default="in_platform"
     )
     status: Mapped[str] = mapped_column(String(64), default="pending")
     form_snapshot: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -239,7 +245,9 @@ class Notification(TimestampMixin, Base):
     sent_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    is_read: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    is_read: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=text("false")
+    )
     read_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

@@ -119,6 +119,7 @@
     },
     "jobs": {
       "filter_all": "Tümü",
+      "filter_recommended": "Önerilen",
       "filter_awaiting": "Onay Bekleyenler",
       "filter_human_input": "Cevap Bekleyenler",
       "filter_notified": "Harici / Bildirilenler",
@@ -128,6 +129,7 @@
       "filter_rejected": "Düşük Eşleşme",
       "status": {
         "DISCOVERED": "Keşfedildi",
+        "OPEN": "Açık",
         "PRE_FILTERED_OUT": "Ön Elemede Elendi",
         "EVALUATED_REJECTED": "Düşük Eşleşme",
         "NEEDS_EXTERNAL_APPLY": "Harici Başvuru",
@@ -144,11 +146,16 @@
       "source": {
         "not_applied": "Başvurulmadı",
         "already_applied_external": "Zaten Başvurulmuş",
-        "applied_by_app": "Programla Başvuruldu"
+        "applied_by_app": "Programla Başvuruldu",
+        "applied_by_user": "Kendim Başvurdum"
       },
+      "apply_type_easy": "Kolay Başvuru",
+      "apply_type_external": "Şirket Sitesi",
+      "open_external_btn": "Siteye Git ↗",
+      "mark_applied_btn": "Başvurdum",
       "matched_skills": "Eşleşen",
       "missing_skills": "Eksik",
-      "match_score_label": "İlan",
+      "match_score_label": "İlan Uyumu",
       "company_score_label": "Şirket",
       "company_low_conf_hint": "Veri sınırlı · Güven: %{confidence}",
       "tailor_btn": "CV'yi İlana Uyarla",

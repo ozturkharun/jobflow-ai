@@ -26,7 +26,11 @@ from src.apply.qa_memory import save_qa_memory
 from src.auth.dependencies import get_current_user
 from src.auth.security import create_access_token, hash_password, verify_password
 from src.companies.enricher import enrich_pending_companies
-from src.companies.qualifier import CompanyQualifier
+from src.companies.qualifier import (
+    CompanyQualifier,
+    get_or_create_company,
+    set_company_list_status,
+)
 from src.config import get_settings
 from src.core.engine import JobSourceEngine
 
@@ -76,7 +80,11 @@ from src.scheduler import ScanScheduler
 from src.storage import get_storage_backend
 from src.storage.base import StorageBackend
 from src.system_settings import SystemRuntimeSettings, save_system_runtime_settings
-from src.workflow.state_machine import JobStatus, transition_job_status
+from src.workflow.state_machine import (
+    ApplicationSource,
+    JobStatus,
+    transition_job_status,
+)
 
 _STATIC_INDEX = Path(__file__).resolve().parent / "static" / "index.html"
 _DB_CACHE_LOCK = threading.Lock()
@@ -191,6 +199,7 @@ class BlacklistRequest(BaseModel):
 
 
 class CompanyUpdateRequest(BaseModel):
+    list_status: Literal["neutral", "whitelist", "blacklist"] | None = None
     is_blacklisted: bool | None = None
     is_whitelisted: bool | None = None
     notes: str | None = None
@@ -457,11 +466,12 @@ def create_app() -> FastAPI:
                     select(Company).where(
                         Company.enrichment_status == "pending",
                         Company.linkedin_url.is_(None),
-                        Company.company_profile_json.is_not(None),
                     )
                 ).all()
                 for comp in legacy_pending:
-                    comp.enrichment_status = "completed"
+                    comp.enrichment_status = (
+                        "completed" if comp.company_profile_json else "idle"
+                    )
                 if stale_enriching or legacy_pending:
                     startup_session.commit()
         except Exception as exc:
@@ -1430,9 +1440,7 @@ def create_app() -> FastAPI:
                 ).first()
             )
             if job.status == JobStatus.APPLIED.value:
-                display_status = "applied_by_app"
-            elif job.status == JobStatus.ALREADY_APPLIED.value:
-                display_status = "already_applied_external"
+                display_status = job.application_source
             else:
                 display_status = job.status
 
@@ -1450,12 +1458,15 @@ def create_app() -> FastAPI:
                     "application_source": job.application_source,
                     "display_status": display_status,
                     "score": latest_eval.score if latest_eval else None,
+                    "passed_prefilter": bool(latest_eval.passed_prefilter) if latest_eval else True,
+                    "eval_decision": latest_eval.decision if latest_eval else None,
                     "reasoning": latest_eval.reasoning if latest_eval else "",
                     "form_snapshot": latest_app.form_snapshot if latest_app else None,
                     "company": (
                         {
                             "id": comp_obj.id,
                             "name": comp_obj.name,
+                            "list_status": comp_obj.list_status,
                             "enrichment_status": comp_obj.enrichment_status,
                             "is_whitelisted": comp_obj.is_whitelisted,
                             "is_blacklisted": comp_obj.is_blacklisted,
@@ -1489,9 +1500,9 @@ def create_app() -> FastAPI:
         if job is None or job.user_id != user_id:
             raise HTTPException(status_code=404, detail="Job not found.")
         allowed_approve_statuses = {
-            JobStatus.AWAITING_APPROVAL.value,
-            JobStatus.EVALUATED_REJECTED.value,
-            JobStatus.PRE_FILTERED_OUT.value,
+            JobStatus.OPEN.value,
+            JobStatus.DISCOVERED.value,
+            JobStatus.NEEDS_HUMAN_INPUT.value,
         }
         if job.status not in allowed_approve_statuses:
             raise HTTPException(
@@ -1523,7 +1534,7 @@ def create_app() -> FastAPI:
                     user_id=user_id,
                     job_id=job.id,
                     resume_version_id=chosen_rv_id,
-                    apply_channel="linkedin_easy_apply",
+                    apply_channel=f"{job.source}_{job.apply_type}",
                     status="dry_run" if settings.dry_run else "submitted",
                     dry_run=settings.dry_run,
                     submitted_at=utcnow(),
@@ -1532,9 +1543,11 @@ def create_app() -> FastAPI:
             else:
                 if chosen_rv_id is not None:
                     app_row.resume_version_id = chosen_rv_id
+                app_row.apply_channel = f"{job.source}_{job.apply_type}"
                 app_row.status = "dry_run" if settings.dry_run else "submitted"
                 app_row.dry_run = settings.dry_run
                 app_row.submitted_at = utcnow()
+            job.application_source = ApplicationSource.APPLIED_BY_APP.value
             transition_job_status(
                 session,
                 job,
@@ -1557,6 +1570,52 @@ def create_app() -> FastAPI:
             raise HTTPException(
                 status_code=500, detail=t("backend.scan.failed", get_request_lang(request), error=str(exc))
             ) from exc
+
+    @app.post("/api/jobs/{job_id}/mark-applied")
+    async def mark_job_applied(
+        job_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        job = session.get(Job, job_id)
+        if job is None or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        allowed_statuses = {
+            JobStatus.OPEN.value,
+            JobStatus.DISCOVERED.value,
+            JobStatus.NEEDS_HUMAN_INPUT.value,
+        }
+        if job.status not in allowed_statuses:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Job status is {job.status}, expected one of "
+                    f"{sorted(allowed_statuses)}."
+                ),
+            )
+        job.application_source = ApplicationSource.APPLIED_BY_USER.value
+        app_row = Application(
+            user_id=user_id,
+            job_id=job.id,
+            apply_channel=f"{job.source}_external_manual",
+            status="submitted",
+            dry_run=False,
+            submitted_at=utcnow(),
+        )
+        session.add(app_row)
+        transition_job_status(
+            session,
+            job,
+            JobStatus.APPLIED,
+            reason="Marked applied by user",
+            actor=user_id,
+            commit=True,
+        )
+        return {
+            "job_id": job.id,
+            "status": job.status,
+            "application_source": job.application_source,
+        }
 
     @app.post("/api/jobs/apply-url")
     async def apply_single_url(
@@ -1586,20 +1645,23 @@ def create_app() -> FastAPI:
             )
             session.add(job)
             session.flush()
+        if job.company_id is None and (job.company_name or "").strip():
+            comp = get_or_create_company(session, user_id, job.company_name)
+            job.company_id = comp.id
 
         try:
             spec = await engine.inspect_apply_flow(payload.url)
             if spec.already_applied:
-                job.application_source = "already_applied_external"
+                job.application_source = ApplicationSource.ALREADY_APPLIED_EXTERNAL.value
                 if job.status in (
                     JobStatus.DISCOVERED.value,
-                    JobStatus.PREPARING_FORM.value,
-                    JobStatus.AWAITING_APPROVAL.value,
+                    JobStatus.OPEN.value,
+                    JobStatus.NEEDS_HUMAN_INPUT.value,
                 ):
                     transition_job_status(
                         session,
                         job,
-                        JobStatus.ALREADY_APPLIED,
+                        JobStatus.APPLIED,
                         reason=spec.notes or "Already applied on LinkedIn",
                         actor=user_id,
                     )
@@ -1616,6 +1678,15 @@ def create_app() -> FastAPI:
                 }
 
             if not spec.is_easy_apply:
+                job.apply_type = "external"
+                if job.status == JobStatus.DISCOVERED.value:
+                    transition_job_status(
+                        session,
+                        job,
+                        JobStatus.OPEN,
+                        reason="External application detected via single URL",
+                        actor=user_id,
+                    )
                 session.commit()
                 return {
                     "job_id": job.id,
@@ -1632,20 +1703,12 @@ def create_app() -> FastAPI:
                 transition_job_status(
                     session,
                     job,
-                    JobStatus.PREPARING_FORM,
+                    JobStatus.OPEN,
                     reason="Single URL inspection",
                     actor=user_id,
                 )
 
             if payload.dry_run:
-                if job.status == JobStatus.PREPARING_FORM.value:
-                    transition_job_status(
-                        session,
-                        job,
-                        JobStatus.AWAITING_APPROVAL,
-                        reason="Dry-run URL inspection complete",
-                        actor=user_id,
-                    )
                 session.commit()
                 return {
                     "job_id": job.id,
@@ -1659,8 +1722,9 @@ def create_app() -> FastAPI:
                 }
 
             if job.status in (
-                JobStatus.PREPARING_FORM.value,
-                JobStatus.AWAITING_APPROVAL.value,
+                JobStatus.DISCOVERED.value,
+                JobStatus.OPEN.value,
+                JobStatus.NEEDS_HUMAN_INPUT.value,
             ):
                 transition_job_status(
                     session,
@@ -1673,7 +1737,7 @@ def create_app() -> FastAPI:
                 payload.url, FormAnswers(job_url=payload.url, answers={}, dry_run=False)
             )
             if apply_res.status in ("submitted", "dry_run"):
-                job.application_source = "applied_by_app"
+                job.application_source = ApplicationSource.APPLIED_BY_APP.value
                 if job.status == JobStatus.APPLYING.value:
                     transition_job_status(
                         session,
@@ -1772,7 +1836,7 @@ def create_app() -> FastAPI:
             transition_job_status(
                 session,
                 job,
-                JobStatus.AWAITING_APPROVAL,
+                JobStatus.OPEN,
                 reason="Human input provided via Web Panel",
                 actor=user_id,
             )
@@ -1937,30 +2001,14 @@ def create_app() -> FastAPI:
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
-        comp = session.scalars(
-            select(Company).where(
-                Company.user_id == user_id,
-                func.lower(Company.name) == payload.name.strip().lower(),
-            )
-        ).first()
-        if comp is None:
-            comp = Company(
-                user_id=user_id,
-                name=payload.name.strip(),
-                is_blacklisted=True,
-                is_whitelisted=False,
-                enrichment_status="completed",
-                notes=payload.notes or "blacklisted",
-            )
-            session.add(comp)
-        else:
-            comp.is_blacklisted = True
-            comp.is_whitelisted = False
-            comp.notes = payload.notes or "blacklisted"
+        comp = get_or_create_company(session, user_id, payload.name)
+        set_company_list_status(comp, "blacklist")
+        comp.notes = payload.notes or "blacklisted"
         session.commit()
         return {
             "id": comp.id,
             "name": comp.name,
+            "list_status": comp.list_status,
             "is_blacklisted": comp.is_blacklisted,
             "is_whitelisted": comp.is_whitelisted,
         }
@@ -1980,6 +2028,7 @@ def create_app() -> FastAPI:
                 {
                     "id": c.id,
                     "name": c.name,
+                    "list_status": c.list_status,
                     "is_blacklisted": c.is_blacklisted,
                     "is_whitelisted": c.is_whitelisted,
                     "enrichment_status": c.enrichment_status,
@@ -2019,32 +2068,18 @@ def create_app() -> FastAPI:
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
-        comp = session.scalars(
-            select(Company).where(
-                Company.user_id == user_id,
-                func.lower(Company.name) == payload.name.strip().lower(),
-            )
-        ).first()
+        comp = get_or_create_company(session, user_id, payload.name)
+        set_company_list_status(comp, "whitelist")
         notes_val = "" if payload.notes == "blacklisted" else payload.notes
-        if comp is None:
-            comp = Company(
-                user_id=user_id,
-                name=payload.name.strip(),
-                is_whitelisted=True,
-                is_blacklisted=False,
-                enrichment_status="completed",
-                notes=notes_val or "whitelisted",
-            )
-            session.add(comp)
-        else:
-            comp.is_whitelisted = True
-            comp.is_blacklisted = False
-            if notes_val:
-                comp.notes = notes_val
+        if notes_val:
+            comp.notes = notes_val
+        elif not comp.notes:
+            comp.notes = "whitelisted"
         session.commit()
         return {
             "id": comp.id,
             "name": comp.name,
+            "list_status": comp.list_status,
             "is_blacklisted": comp.is_blacklisted,
             "is_whitelisted": comp.is_whitelisted,
         }
@@ -2059,20 +2094,30 @@ def create_app() -> FastAPI:
         comp = session.get(Company, company_id)
         if comp is None or comp.user_id != user_id:
             raise HTTPException(status_code=404, detail="Company not found.")
-        if payload.is_blacklisted is not None:
-            comp.is_blacklisted = payload.is_blacklisted
-            if payload.is_blacklisted and payload.is_whitelisted is None:
-                comp.is_whitelisted = False
-        if payload.is_whitelisted is not None:
-            comp.is_whitelisted = payload.is_whitelisted
-            if payload.is_whitelisted and payload.is_blacklisted is None:
-                comp.is_blacklisted = False
+        if payload.list_status is not None:
+            set_company_list_status(comp, payload.list_status)
+        elif payload.is_blacklisted is not None or payload.is_whitelisted is not None:
+            if payload.is_blacklisted is True:
+                set_company_list_status(comp, "blacklist")
+            elif payload.is_whitelisted is True:
+                set_company_list_status(comp, "whitelist")
+            elif (
+                payload.is_blacklisted is False
+                and comp.is_blacklisted
+                and payload.is_whitelisted is not True
+            ) or (
+                payload.is_whitelisted is False
+                and comp.is_whitelisted
+                and payload.is_blacklisted is not True
+            ):
+                set_company_list_status(comp, "neutral")
         if payload.notes is not None:
             comp.notes = payload.notes
         session.commit()
         return {
             "id": comp.id,
             "name": comp.name,
+            "list_status": comp.list_status,
             "is_blacklisted": comp.is_blacklisted,
             "is_whitelisted": comp.is_whitelisted,
             "company_profile_json": comp.company_profile_json,

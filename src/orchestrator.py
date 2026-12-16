@@ -10,7 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.apply.form_filler import FormFiller
-from src.companies.qualifier import CompanyQualifier
+from src.companies.qualifier import CompanyQualifier, get_or_create_company
 from src.core.engine import JobSourceEngine
 from src.core.models import FormAnswers, SearchCriteria
 from src.db.base import utcnow
@@ -30,7 +30,7 @@ from src.matching.evaluator import JobEvaluator
 from src.matching.pre_filter import PreFilterConfig, pre_filter_job
 from src.resume.schemas import CanonicalResume
 from src.workflow.handlers import HandlerRegistry, create_default_registry
-from src.workflow.state_machine import JobStatus, transition_job_status
+from src.workflow.state_machine import ApplicationSource, JobStatus, transition_job_status
 
 logger = logging.getLogger(__name__)
 
@@ -194,23 +194,12 @@ class ScanOrchestrator:
             company_id: int | None = None
             comp_name_clean = posting.company.strip()
             if comp_name_clean:
-                comp_row = self.session.scalars(
-                    select(Company).where(
-                        Company.user_id == self.user_id,
-                        func.lower(Company.name) == comp_name_clean.lower(),
-                    )
-                ).first()
-                if comp_row is None:
-                    comp_row = Company(
-                        user_id=self.user_id,
-                        name=comp_name_clean,
-                        linkedin_url=posting.company_url or None,
-                        enrichment_status="pending",
-                    )
-                    self.session.add(comp_row)
-                    self.session.flush()
-                elif posting.company_url and not comp_row.linkedin_url:
-                    comp_row.linkedin_url = posting.company_url
+                comp_row = get_or_create_company(
+                    self.session,
+                    self.user_id,
+                    comp_name_clean,
+                    linkedin_url=posting.company_url or None,
+                )
                 company_id = comp_row.id
 
             apply_type = "easy_apply" if posting.is_easy_apply else "external"
@@ -264,42 +253,38 @@ class ScanOrchestrator:
                         user_id=self.user_id,
                         job_id=job.id,
                         passed_prefilter=False,
-                        decision="prefiltered_out",
+                        decision="filtered_out",
                         reasoning=reason,
                     )
                 )
                 transition_job_status(
                     self.session,
                     job,
-                    JobStatus.PRE_FILTERED_OUT,
+                    JobStatus.OPEN,
                     reason=reason,
                     actor="pre_filter",
                 )
                 summary.pre_filtered_out += 1
                 continue
 
-            eval_res, _ = await evaluator.evaluate_and_save(
+            eval_res, eval_row = await evaluator.evaluate_and_save(
                 self.session, job, canonical
             )
             if eval_res.match_score < self.min_match_score:
+                eval_row.decision = "low_match"
                 transition_job_status(
                     self.session,
                     job,
-                    JobStatus.EVALUATED_REJECTED,
+                    JobStatus.OPEN,
                     reason=f"Score {eval_res.match_score} < {self.min_match_score}",
                     actor="evaluator",
                 )
                 summary.evaluated_rejected += 1
                 continue
 
+            eval_row.decision = "match"
+
             if apply_type == "external":
-                transition_job_status(
-                    self.session,
-                    job,
-                    JobStatus.NEEDS_EXTERNAL_APPLY,
-                    reason="External application posting",
-                    actor="orchestrator",
-                )
                 if self.registry.has_handler(job.source, "external"):
                     handler = self.registry.resolve(job.source, "external")
                     await handler.handle(job)
@@ -317,7 +302,7 @@ class ScanOrchestrator:
                 transition_job_status(
                     self.session,
                     job,
-                    JobStatus.NOTIFIED,
+                    JobStatus.OPEN,
                     reason="External apply notification created",
                     actor="orchestrator",
                 )
@@ -325,20 +310,13 @@ class ScanOrchestrator:
                 continue
 
             # Easy Apply flow
-            transition_job_status(
-                self.session,
-                job,
-                JobStatus.PREPARING_FORM,
-                reason="Inspecting Easy Apply modal",
-                actor="orchestrator",
-            )
             spec = await self.engine.inspect_apply_flow(job.url)
             if spec.already_applied:
-                job.application_source = "already_applied_external"
+                job.application_source = ApplicationSource.ALREADY_APPLIED_EXTERNAL.value
                 transition_job_status(
                     self.session,
                     job,
-                    JobStatus.ALREADY_APPLIED,
+                    JobStatus.APPLIED,
                     reason=spec.notes or "Already applied on LinkedIn",
                     actor="engine",
                 )
@@ -355,7 +333,7 @@ class ScanOrchestrator:
                 user_id=self.user_id,
                 job_id=job.id,
                 resume_version_id=resume_ver_id,
-                apply_channel="linkedin_easy_apply",
+                apply_channel=f"{job.source}_{job.apply_type}",
                 status="pending",
                 form_snapshot=plan.model_dump(mode="json"),
                 dry_run=self.dry_run,
@@ -376,7 +354,7 @@ class ScanOrchestrator:
                 transition_job_status(
                     self.session,
                     job,
-                    JobStatus.AWAITING_APPROVAL,
+                    JobStatus.OPEN,
                     reason="Form prepared; awaiting user approval",
                     actor="orchestrator",
                 )

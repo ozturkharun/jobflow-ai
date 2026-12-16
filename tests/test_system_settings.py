@@ -181,8 +181,8 @@ class TestSystemRuntimeSettings:
 
             s.add_all(
                 [
-                    JobEvaluation(job_id=job.id, score=80, reasoning="ok", decision="AWAITING_APPROVAL"),
-                    StateTransition(user_id="default_user", job_id=job.id, from_status="DISCOVERED", to_status="AWAITING_APPROVAL"),
+                    JobEvaluation(job_id=job.id, score=80, reasoning="ok", decision="match"),
+                    StateTransition(user_id="default_user", job_id=job.id, from_status="DISCOVERED", to_status="OPEN"),
                     Application(user_id="default_user", job_id=job.id, status="DRY_RUN"),
                     Notification(user_id="default_user", job_id=job.id, channel="in_app", message="hi"),
                     ResumeVersion(user_id="default_user", candidate_profile_id=prof.id, name="Ada_CV", pdf_path=str(cv_file)),

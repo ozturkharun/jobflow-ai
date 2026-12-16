@@ -172,7 +172,7 @@ class TestAlreadyAppliedAndApplicationSource:
                 select(Job).where(Job.external_job_id == "9901")
             ).first()
             assert job is not None
-            assert job.status == JobStatus.ALREADY_APPLIED.value
+            assert job.status == JobStatus.APPLIED.value
             assert job.application_source == "already_applied_external"
         finally:
             session.close()
@@ -214,7 +214,7 @@ class TestAlreadyAppliedAndApplicationSource:
         assert res_already.status_code == 200
         d1 = res_already.json()
         assert d1["already_applied"] is True
-        assert d1["status"] == JobStatus.ALREADY_APPLIED.value
+        assert d1["status"] == JobStatus.APPLIED.value
         assert d1["application_source"] == "already_applied_external"
 
         # 2. easy_apply via /api/jobs/apply-url
