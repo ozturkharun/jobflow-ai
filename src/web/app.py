@@ -58,6 +58,7 @@ from src.i18n import get_supported_locales, load_locale, t
 from src.llm.base import LLMError, LLMProvider
 from src.llm.discovery import list_available_models
 from src.llm.factory import get_llm_provider
+from src.scan_tracker import get_scan_tracker, load_run_events
 from src.llm.settings_store import (
     AI_FEATURE_PIPELINE_ORDER,
     AIFeatureConfig,
@@ -413,6 +414,7 @@ class ScanTriggerRequest(BaseModel):
     sort_by: str = ""
     mode: str | None = None
     min_score: int = Field(default=60, ge=0, le=100)
+    async_mode: bool = False
 
 
 class SystemSettingsUpdateRequest(BaseModel):
@@ -1941,6 +1943,46 @@ def create_app() -> FastAPI:
             ]
         }
 
+    @app.get("/api/scan/live")
+    async def get_scan_live(
+        user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        return get_scan_tracker().get_live_dict(user_id)
+
+    @app.get("/api/scan/runs/{run_id}/events")
+    async def get_scan_run_events(
+        run_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        run_row = session.scalars(
+            select(ScanRun).where(
+                ScanRun.id == run_id,
+                ScanRun.user_id == user_id,
+            )
+        ).first()
+        if run_row is None:
+            raise HTTPException(status_code=404, detail="Scan run not found.")
+
+        live = get_scan_tracker().get_live_dict(user_id)
+        if live.get("run_id") == run_id and live.get("status") == "running":
+            return live
+
+        persisted = load_run_events(run_id)
+        if persisted is not None:
+            return persisted
+
+        return {
+            "user_id": user_id,
+            "run_id": run_id,
+            "status": run_row.status,
+            "stage": run_row.status,
+            "error_message": run_row.error_message,
+            "started_at": run_row.started_at.isoformat() if run_row.started_at else None,
+            "finished_at": run_row.finished_at.isoformat() if run_row.finished_at else None,
+            "events": [],
+        }
+
     @app.get("/api/notifications")
     async def list_notifications(
         user_id: str = Depends(get_current_user),
@@ -2223,6 +2265,8 @@ def create_app() -> FastAPI:
         }
         return {**result.model_dump(mode="json"), "used_config": used_config}
 
+    _bg_scan_tasks: set[asyncio.Task[Any]] = set()
+
     @app.post("/api/scan/trigger")
     async def trigger_scan(
         payload: ScanTriggerRequest,
@@ -2232,6 +2276,17 @@ def create_app() -> FastAPI:
         session: Session = Depends(get_db_session),
         engine: JobSourceEngine = Depends(get_engine_dep),
     ) -> dict[str, Any]:
+        tracker = get_scan_tracker()
+        if payload.async_mode and tracker.is_running(user_id):
+            if hasattr(engine, "close"):
+                try:
+                    await engine.close()
+                except Exception:
+                    pass
+            raise HTTPException(
+                status_code=409, detail="A scan is already running."
+            )
+
         llm = _resolve_task_llm(request, "match")
         try:
             company_llm = _resolve_task_llm(request, "company_qualifier")
@@ -2250,12 +2305,71 @@ def create_app() -> FastAPI:
             experience_levels=payload.experience_levels,
             sort_by=payload.sort_by,
         )
+        scan_mode = (
+            payload.mode
+            if payload.mode in {"semi_auto", "full_auto"}
+            else settings.application_mode
+        )
+
+        if payload.async_mode:
+            factory = _get_cached_session_factory(settings.database_url)
+            tracker.start_run(user_id, step="Starting background scan...")
+            has_engine_override = get_engine_dep in request.app.dependency_overrides
+
+            async def _run_bg_scan() -> None:
+                try:
+                    with factory() as bg_session:
+                        orch = ScanOrchestrator(
+                            bg_session,
+                            engine,
+                            llm,
+                            company_llm=company_llm,
+                            min_match_score=payload.min_score,
+                            mode=scan_mode,  # type: ignore[arg-type]
+                            dry_run=settings.dry_run,
+                            user_id=user_id,
+                            tracker=tracker,
+                        )
+                        await orch.run_scan(criteria)
+                    if not has_engine_override:
+                        try:
+                            await enrich_pending_companies(
+                                factory,
+                                user_id,
+                                get_engine_dep,
+                                lambda: _resolve_task_llm(request, "company_qualifier"),
+                            )
+                        except Exception:
+                            logger.exception("Post-scan company enrichment failed")
+                except Exception as exc:
+                    logger.exception("Background scan failed for user %s", user_id)
+                    if tracker.is_running(user_id):
+                        tracker.finish(
+                            user_id, status="failed", error_message=str(exc)
+                        )
+                finally:
+                    if tracker.is_running(user_id):
+                        tracker.finish(
+                            user_id,
+                            status="failed",
+                            error_message="Background scan terminated unexpectedly.",
+                        )
+                    if hasattr(engine, "close"):
+                        try:
+                            await engine.close()
+                        except Exception:
+                            pass
+
+            task = asyncio.create_task(_run_bg_scan())
+            _bg_scan_tasks.add(task)
+            task.add_done_callback(_bg_scan_tasks.discard)
+            return {
+                "status": "started",
+                "async": True,
+                "run_id": tracker.get_live_dict(user_id).get("run_id"),
+            }
+
         try:
-            scan_mode = (
-                payload.mode
-                if payload.mode in {"semi_auto", "full_auto"}
-                else settings.application_mode
-            )
             orch = ScanOrchestrator(
                 session,
                 engine,
@@ -2265,6 +2379,7 @@ def create_app() -> FastAPI:
                 mode=scan_mode,  # type: ignore[arg-type]
                 dry_run=settings.dry_run,
                 user_id=user_id,
+                tracker=tracker,
             )
             summary = await orch.run_scan(criteria)
             if get_engine_dep not in request.app.dependency_overrides:
@@ -2281,6 +2396,8 @@ def create_app() -> FastAPI:
             raise
         except Exception as exc:
             session.rollback()
+            if tracker.is_running(user_id):
+                tracker.finish(user_id, status="failed", error_message=str(exc))
             raise HTTPException(
                 status_code=500, detail=t("backend.scan.failed", get_request_lang(request), error=str(exc))
             ) from exc

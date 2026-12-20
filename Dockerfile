@@ -31,7 +31,8 @@ RUN pip install --no-cache-dir --ignore-installed typing-extensions -e ".[dev]" 
 # Copy remaining project files
 COPY . .
 RUN chmod +x /app/docker/entrypoint.sh \
-    && mkdir -p /app/data /app/browser_profile /app/output
+    && mkdir -p /app/data /app/browser_profile /app/output \
+    && printf '<!doctype html><html><head><meta http-equiv="refresh" content="0; url=vnc.html?resize=scale&autoconnect=1"></head><body></body></html>\n' > /usr/share/novnc/index.html
 
 EXPOSE 8000 6080
 

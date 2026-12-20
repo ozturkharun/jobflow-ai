@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, Literal
 
@@ -29,6 +30,7 @@ from src.llm.base import LLMProvider
 from src.matching.evaluator import JobEvaluator
 from src.matching.pre_filter import PreFilterConfig, pre_filter_job
 from src.resume.schemas import CanonicalResume
+from src.scan_tracker import ScanRunTracker
 from src.workflow.handlers import HandlerRegistry, create_default_registry
 from src.workflow.state_machine import ApplicationSource, JobStatus, transition_job_status
 
@@ -70,6 +72,8 @@ class ScanOrchestrator:
         mode: Literal["semi_auto", "full_auto"] = "semi_auto",
         dry_run: bool = True,
         user_id: str = "default_user",
+        tracker: ScanRunTracker | None = None,
+        run_id: int | None = None,
     ) -> None:
         self.session = session
         self.engine = engine
@@ -81,6 +85,65 @@ class ScanOrchestrator:
         self.mode = mode
         self.dry_run = dry_run
         self.user_id = user_id
+        self.tracker = tracker
+        self.run_id = run_id
+        if self.tracker is not None and hasattr(self.engine, "set_progress_callback"):
+            try:
+                self.engine.set_progress_callback(self._on_engine_progress)
+            except Exception:
+                pass
+
+    def _on_engine_progress(
+        self,
+        level: str,
+        stage: str,
+        message: str,
+        *,
+        url: str = "",
+        job_title: str = "",
+        company: str = "",
+        duration_ms: int | None = None,
+    ) -> None:
+        self._emit(
+            level,
+            stage,
+            message,
+            url=url,
+            job_title=job_title,
+            company=company,
+            duration_ms=duration_ms,
+        )
+
+    def _emit(
+        self,
+        level: str,
+        stage: str,
+        message: str,
+        *,
+        url: str = "",
+        job_title: str = "",
+        company: str = "",
+        duration_ms: int | None = None,
+    ) -> None:
+        if self.tracker is not None:
+            self.tracker.emit(
+                self.user_id,
+                level,
+                stage,
+                message,
+                url=url,
+                job_title=job_title,
+                company=company,
+                duration_ms=duration_ms,
+            )
+
+    def _progress(self, **counts: int) -> None:
+        if self.tracker is not None:
+            self.tracker.update_progress(self.user_id, **counts)
+
+    def _inc_progress(self, **deltas: int) -> None:
+        if self.tracker is not None:
+            self.tracker.increment_progress(self.user_id, **deltas)
 
     def _load_confirmed_profile(self) -> tuple[CanonicalResume, int | None, str | None]:
         """Load the confirmed CandidateProfile and latest base ResumeVersion."""
@@ -129,271 +192,424 @@ class ScanOrchestrator:
         )
         self.session.add(scan_run)
         self.session.flush()
+        if self.tracker is not None:
+            if not self.tracker.is_running(self.user_id):
+                self.tracker.start_run(
+                    self.user_id,
+                    run_id=scan_run.id,
+                    step="Checking browser session...",
+                )
+            else:
+                self.tracker.set_run_id(self.user_id, scan_run.id)
 
         summary = ScanSummary(scan_run_id=scan_run.id, healthy=True, dry_run=self.dry_run)
 
-        status = await self.engine.health_check()
-        if not status.healthy or status.requires_captcha:
-            scan_run.status = "failed"
-            scan_run.error_message = status.message
-            scan_run.finished_at = utcnow()
-            self.session.commit()
-            summary.healthy = False
-            summary.error = status.message
-            return summary
-
-        existing_ids = set(
-            self.session.scalars(
-                select(Job.external_job_id).where(
-                    Job.user_id == self.user_id,
-                    Job.source == "linkedin",
+        try:
+            self._emit("info", "starting", "Checking LinkedIn session health...")
+            status = await self.engine.health_check()
+            if not status.healthy or status.requires_captcha:
+                scan_run.status = "failed"
+                scan_run.error_message = status.message
+                scan_run.finished_at = utcnow()
+                self.session.commit()
+                summary.healthy = False
+                summary.error = status.message
+                self._emit(
+                    "error",
+                    "failed",
+                    f"Session health check failed: {status.message}",
                 )
-            ).all()
-        )
-        effective_criteria = criteria.model_copy(
-            update={
-                "exclude_external_ids": existing_ids | set(criteria.exclude_external_ids)
-            }
-        )
-        postings = await self.engine.search_jobs(effective_criteria)
-        summary.jobs_found = len(postings)
-        scan_run.jobs_found = len(postings)
+                if self.tracker is not None:
+                    self.tracker.finish(
+                        self.user_id,
+                        status="failed",
+                        error_message=status.message,
+                    )
+                return summary
 
-        evaluator = JobEvaluator(self.llm, min_match_score=self.min_match_score)
-        filler = FormFiller(self.llm, dry_run=self.dry_run)
-        policy = self.session.scalars(
-            select(CompanyPolicy).where(CompanyPolicy.user_id == self.user_id)
-        ).first()
-        effective_pf_config = (
-            self.pre_filter_config.model_copy(
-                update={"filter_mode": policy.filter_mode}
+            existing_ids = set(
+                self.session.scalars(
+                    select(Job.external_job_id).where(
+                        Job.user_id == self.user_id,
+                        Job.source == "linkedin",
+                    )
+                ).all()
             )
-            if policy is not None
-            else self.pre_filter_config
-        )
-        company_qualifier = (
-            CompanyQualifier(self.company_llm)
-            if policy is not None
-            and ((policy.whitelist_prompt or "").strip() or (policy.blacklist_prompt or "").strip())
-            else None
-        )
+            effective_criteria = criteria.model_copy(
+                update={
+                    "exclude_external_ids": existing_ids | set(criteria.exclude_external_ids)
+                }
+            )
+            self._emit(
+                "info",
+                "searching",
+                f"Searching jobs for '{criteria.keywords}'"
+                + (f" in '{criteria.location}'" if criteria.location else "")
+                + "...",
+            )
+            postings = await self.engine.search_jobs(effective_criteria)
+            summary.jobs_found = len(postings)
+            scan_run.jobs_found = len(postings)
+            self._progress(found=len(postings))
+            self._emit(
+                "info",
+                "searching",
+                f"Found {len(postings)} job postings",
+            )
 
-        for posting in postings:
-            existing = self.session.scalars(
-                select(Job).where(
-                    Job.user_id == self.user_id,
-                    Job.source == posting.source,
-                    Job.external_job_id == posting.external_job_id,
-                )
+            evaluator = JobEvaluator(self.llm, min_match_score=self.min_match_score)
+            filler = FormFiller(self.llm, dry_run=self.dry_run)
+            policy = self.session.scalars(
+                select(CompanyPolicy).where(CompanyPolicy.user_id == self.user_id)
             ).first()
-            if existing is not None:
-                summary.jobs_skipped_duplicate += 1
-                continue
-
-            summary.jobs_new += 1
-            company_id: int | None = None
-            comp_name_clean = posting.company.strip()
-            if comp_name_clean:
-                comp_row = get_or_create_company(
-                    self.session,
-                    self.user_id,
-                    comp_name_clean,
-                    linkedin_url=posting.company_url or None,
+            effective_pf_config = (
+                self.pre_filter_config.model_copy(
+                    update={"filter_mode": policy.filter_mode}
                 )
-                company_id = comp_row.id
-
-            apply_type = "easy_apply" if posting.is_easy_apply else "external"
-            job = Job(
-                user_id=self.user_id,
-                company_id=company_id,
-                search_profile_id=search_profile_id,
-                source=posting.source,
-                external_job_id=posting.external_job_id,
-                title=posting.title,
-                company_name=posting.company,
-                location=posting.location,
-                url=posting.url,
-                apply_type=apply_type,
-                description=posting.description,
-                metadata_json=posting.raw_metadata,
-                status=JobStatus.DISCOVERED.value,
+                if policy is not None
+                else self.pre_filter_config
             )
-            self.session.add(job)
-            self.session.flush()
+            company_qualifier = (
+                CompanyQualifier(self.company_llm)
+                if policy is not None
+                and ((policy.whitelist_prompt or "").strip() or (policy.blacklist_prompt or "").strip())
+                else None
+            )
 
-            if company_qualifier is not None and posting.company.strip():
-                existing_comp = self.session.scalars(
-                    select(Company).where(
-                        Company.user_id == self.user_id,
-                        func.lower(Company.name) == posting.company.strip().lower(),
+            for idx, posting in enumerate(postings, start=1):
+                self._progress(processed=idx)
+                existing = self.session.scalars(
+                    select(Job).where(
+                        Job.user_id == self.user_id,
+                        Job.source == posting.source,
+                        Job.external_job_id == posting.external_job_id,
                     )
                 ).first()
-                already_decided = existing_comp is not None and (
-                    existing_comp.is_blacklisted or existing_comp.is_whitelisted
+                if existing is not None:
+                    summary.jobs_skipped_duplicate += 1
+                    self._inc_progress(duplicates=1)
+                    continue
+
+                summary.jobs_new += 1
+                self._inc_progress(new_jobs=1)
+                self._emit(
+                    "info",
+                    "fetching_detail",
+                    f"[{idx}/{len(postings)}] Processing {posting.title} @ {posting.company}",
+                    url=posting.url,
+                    job_title=posting.title,
+                    company=posting.company,
                 )
-                if not already_decided:
-                    await company_qualifier.qualify_company(
+                company_id: int | None = None
+                comp_name_clean = posting.company.strip()
+                if comp_name_clean:
+                    comp_row = get_or_create_company(
                         self.session,
-                        posting.company,
-                        f"{posting.title}\n{posting.location}\n{posting.description}",
-                        policy=policy,
-                        user_id=self.user_id,
+                        self.user_id,
+                        comp_name_clean,
+                        linkedin_url=posting.company_url or None,
                     )
+                    company_id = comp_row.id
 
-            pf = pre_filter_job(
-                posting,
-                effective_pf_config,
-                session=self.session,
-                user_id=self.user_id,
-            )
-            if not pf.passed:
-                reason = "; ".join(pf.reasons)
-                self.session.add(
-                    JobEvaluation(
-                        user_id=self.user_id,
-                        job_id=job.id,
-                        passed_prefilter=False,
-                        decision="filtered_out",
-                        reasoning=reason,
+                apply_type = "easy_apply" if posting.is_easy_apply else "external"
+                job = Job(
+                    user_id=self.user_id,
+                    company_id=company_id,
+                    search_profile_id=search_profile_id,
+                    source=posting.source,
+                    external_job_id=posting.external_job_id,
+                    title=posting.title,
+                    company_name=posting.company,
+                    location=posting.location,
+                    url=posting.url,
+                    apply_type=apply_type,
+                    description=posting.description,
+                    metadata_json=posting.raw_metadata,
+                    status=JobStatus.DISCOVERED.value,
+                )
+                self.session.add(job)
+                self.session.flush()
+
+                if company_qualifier is not None and posting.company.strip():
+                    existing_comp = self.session.scalars(
+                        select(Company).where(
+                            Company.user_id == self.user_id,
+                            func.lower(Company.name) == posting.company.strip().lower(),
+                        )
+                    ).first()
+                    already_decided = existing_comp is not None and (
+                        existing_comp.is_blacklisted or existing_comp.is_whitelisted
                     )
-                )
-                transition_job_status(
-                    self.session,
-                    job,
-                    JobStatus.OPEN,
-                    reason=reason,
-                    actor="pre_filter",
-                )
-                summary.pre_filtered_out += 1
-                continue
+                    if not already_decided:
+                        self._emit(
+                            "info",
+                            "qualifying_company",
+                            f"Qualifying company: {posting.company}",
+                            url=posting.url,
+                            job_title=posting.title,
+                            company=posting.company,
+                        )
+                        await company_qualifier.qualify_company(
+                            self.session,
+                            posting.company,
+                            f"{posting.title}\n{posting.location}\n{posting.description}",
+                            policy=policy,
+                            user_id=self.user_id,
+                        )
 
-            eval_res, eval_row = await evaluator.evaluate_and_save(
-                self.session, job, canonical
-            )
-            if eval_res.match_score < self.min_match_score:
-                eval_row.decision = "low_match"
-                transition_job_status(
-                    self.session,
-                    job,
-                    JobStatus.OPEN,
-                    reason=f"Score {eval_res.match_score} < {self.min_match_score}",
-                    actor="evaluator",
+                pf = pre_filter_job(
+                    posting,
+                    effective_pf_config,
+                    session=self.session,
+                    user_id=self.user_id,
                 )
-                summary.evaluated_rejected += 1
-                continue
-
-            eval_row.decision = "match"
-
-            if apply_type == "external":
-                if self.registry.has_handler(job.source, "external"):
-                    handler = self.registry.resolve(job.source, "external")
-                    await handler.handle(job)
-                self.session.add(
-                    Notification(
-                        user_id=self.user_id,
-                        job_id=job.id,
-                        channel="console",
-                        title=f"External Apply: {job.title}",
-                        message=f"{job.company_name} — {job.url}",
-                        is_sent=True,
-                        sent_at=utcnow(),
+                if not pf.passed:
+                    reason = "; ".join(pf.reasons)
+                    self.session.add(
+                        JobEvaluation(
+                            user_id=self.user_id,
+                            job_id=job.id,
+                            passed_prefilter=False,
+                            decision="filtered_out",
+                            reasoning=reason,
+                        )
                     )
-                )
-                transition_job_status(
-                    self.session,
-                    job,
-                    JobStatus.OPEN,
-                    reason="External apply notification created",
-                    actor="orchestrator",
-                )
-                summary.notified_external += 1
-                continue
+                    transition_job_status(
+                        self.session,
+                        job,
+                        JobStatus.OPEN,
+                        reason=reason,
+                        actor="pre_filter",
+                    )
+                    summary.pre_filtered_out += 1
+                    self._emit(
+                        "info",
+                        "evaluating",
+                        f"Pre-filtered out ({posting.title}): {reason}",
+                        url=posting.url,
+                        job_title=posting.title,
+                        company=posting.company,
+                    )
+                    continue
 
-            # Easy Apply flow
-            spec = await self.engine.inspect_apply_flow(job.url)
-            if spec.already_applied:
-                job.application_source = ApplicationSource.ALREADY_APPLIED_EXTERNAL.value
-                transition_job_status(
-                    self.session,
-                    job,
-                    JobStatus.APPLIED,
-                    reason=spec.notes or "Already applied on LinkedIn",
-                    actor="engine",
+                self._emit(
+                    "info",
+                    "evaluating",
+                    f"Evaluating match with AI: {posting.title}",
+                    url=posting.url,
+                    job_title=posting.title,
+                    company=posting.company,
                 )
-                continue
-            plan = await filler.fill_form(
-                spec,
-                canonical,
-                preferences_json=preferences_json,
-                resume_path=resume_pdf,
-                job_title=job.title,
-                job_description=job.description,
-            )
-            app_row = Application(
-                user_id=self.user_id,
-                job_id=job.id,
-                resume_version_id=resume_ver_id,
-                apply_channel=f"{job.source}_{job.apply_type}",
-                status="pending",
-                form_snapshot=plan.model_dump(mode="json"),
-                dry_run=self.dry_run,
-            )
-            self.session.add(app_row)
-            self.session.flush()
+                eval_res, eval_row = await evaluator.evaluate_and_save(
+                    self.session, job, canonical
+                )
+                if eval_res.match_score < self.min_match_score:
+                    eval_row.decision = "low_match"
+                    transition_job_status(
+                        self.session,
+                        job,
+                        JobStatus.OPEN,
+                        reason=f"Score {eval_res.match_score} < {self.min_match_score}",
+                        actor="evaluator",
+                    )
+                    summary.evaluated_rejected += 1
+                    self._inc_progress(low_match=1)
+                    self._emit(
+                        "info",
+                        "evaluating",
+                        f"Low match ({eval_res.match_score}% < {self.min_match_score}%): {posting.title}",
+                        url=posting.url,
+                        job_title=posting.title,
+                        company=posting.company,
+                    )
+                    continue
 
-            if plan.needs_human_input:
-                transition_job_status(
-                    self.session,
-                    job,
-                    JobStatus.NEEDS_HUMAN_INPUT,
-                    reason=f"Unanswered required fields: {plan.unanswered_fields}",
-                    actor="form_filler",
+                eval_row.decision = "match"
+                self._inc_progress(recommended=1)
+                self._emit(
+                    "info",
+                    "evaluating",
+                    f"Matched ({eval_res.match_score}%): {posting.title}",
+                    url=posting.url,
+                    job_title=posting.title,
+                    company=posting.company,
                 )
-                summary.needs_human_input += 1
-            elif self.mode == "semi_auto":
-                transition_job_status(
-                    self.session,
-                    job,
-                    JobStatus.OPEN,
-                    reason="Form prepared; awaiting user approval",
-                    actor="orchestrator",
+
+                if apply_type == "external":
+                    if self.registry.has_handler(job.source, "external"):
+                        handler = self.registry.resolve(job.source, "external")
+                        await handler.handle(job)
+                    self.session.add(
+                        Notification(
+                            user_id=self.user_id,
+                            job_id=job.id,
+                            channel="console",
+                            title=f"External Apply: {job.title}",
+                            message=f"{job.company_name} — {job.url}",
+                            is_sent=True,
+                            sent_at=utcnow(),
+                        )
+                    )
+                    transition_job_status(
+                        self.session,
+                        job,
+                        JobStatus.OPEN,
+                        reason="External apply notification created",
+                        actor="orchestrator",
+                    )
+                    summary.notified_external += 1
+                    continue
+
+                # Easy Apply flow
+                self._emit(
+                    "info",
+                    "inspecting_form",
+                    f"Inspecting Easy Apply form: {posting.title}",
+                    url=job.url,
+                    job_title=job.title,
+                    company=job.company_name,
                 )
-                summary.awaiting_approval += 1
-            else:
-                transition_job_status(
-                    self.session,
-                    job,
-                    JobStatus.APPLYING,
-                    reason="Full-auto application dispatch",
-                    actor="orchestrator",
-                )
-                apply_res = await self.engine.submit_easy_apply(job.url, plan.answers)
-                app_row.status = apply_res.status
-                app_row.dry_run = apply_res.dry_run
-                app_row.submitted_at = apply_res.submitted_at
-                if apply_res.status in ("submitted", "dry_run"):
-                    job.application_source = "applied_by_app"
+                try:
+                    spec = await asyncio.wait_for(
+                        self.engine.inspect_apply_flow(job.url),
+                        timeout=60.0,
+                    )
+                except asyncio.TimeoutError:
+                    self._emit(
+                        "stall",
+                        "inspecting_form",
+                        f"Easy Apply form inspection timed out after 60s for {posting.title}; continuing.",
+                        url=job.url,
+                        job_title=job.title,
+                        company=job.company_name,
+                    )
+                    transition_job_status(
+                        self.session,
+                        job,
+                        JobStatus.OPEN,
+                        reason="Easy Apply form inspection timed out after 60s",
+                        actor="orchestrator",
+                    )
+                    continue
+
+                if spec.already_applied:
+                    job.application_source = ApplicationSource.ALREADY_APPLIED_EXTERNAL.value
                     transition_job_status(
                         self.session,
                         job,
                         JobStatus.APPLIED,
-                        reason=apply_res.message,
-                        actor="orchestrator",
+                        reason=spec.notes or "Already applied on LinkedIn",
+                        actor="engine",
                     )
-                    summary.applied += 1
-                else:
-                    app_row.error_message = apply_res.message
+                    self._emit(
+                        "info",
+                        "inspecting_form",
+                        f"Already applied on LinkedIn: {posting.title}",
+                        url=job.url,
+                        job_title=job.title,
+                        company=job.company_name,
+                    )
+                    continue
+                plan = await filler.fill_form(
+                    spec,
+                    canonical,
+                    preferences_json=preferences_json,
+                    resume_path=resume_pdf,
+                    job_title=job.title,
+                    job_description=job.description,
+                )
+                app_row = Application(
+                    user_id=self.user_id,
+                    job_id=job.id,
+                    resume_version_id=resume_ver_id,
+                    apply_channel=f"{job.source}_{job.apply_type}",
+                    status="pending",
+                    form_snapshot=plan.model_dump(mode="json"),
+                    dry_run=self.dry_run,
+                )
+                self.session.add(app_row)
+                self.session.flush()
+
+                if plan.needs_human_input:
                     transition_job_status(
                         self.session,
                         job,
-                        JobStatus.FAILED,
-                        reason=apply_res.message,
+                        JobStatus.NEEDS_HUMAN_INPUT,
+                        reason=f"Unanswered required fields: {plan.unanswered_fields}",
+                        actor="form_filler",
+                    )
+                    summary.needs_human_input += 1
+                    self._emit(
+                        "warn",
+                        "inspecting_form",
+                        f"Needs human input ({len(plan.unanswered_fields)} fields): {posting.title}",
+                        url=job.url,
+                        job_title=job.title,
+                        company=job.company_name,
+                    )
+                elif self.mode == "semi_auto":
+                    transition_job_status(
+                        self.session,
+                        job,
+                        JobStatus.OPEN,
+                        reason="Form prepared; awaiting user approval",
                         actor="orchestrator",
                     )
-                    summary.failed += 1
+                    summary.awaiting_approval += 1
+                else:
+                    transition_job_status(
+                        self.session,
+                        job,
+                        JobStatus.APPLYING,
+                        reason="Full-auto application dispatch",
+                        actor="orchestrator",
+                    )
+                    apply_res = await self.engine.submit_easy_apply(job.url, plan.answers)
+                    app_row.status = apply_res.status
+                    app_row.dry_run = apply_res.dry_run
+                    app_row.submitted_at = apply_res.submitted_at
+                    if apply_res.status in ("submitted", "dry_run"):
+                        job.application_source = "applied_by_app"
+                        transition_job_status(
+                            self.session,
+                            job,
+                            JobStatus.APPLIED,
+                            reason=apply_res.message,
+                            actor="orchestrator",
+                        )
+                        summary.applied += 1
+                    else:
+                        app_row.error_message = apply_res.message
+                        transition_job_status(
+                            self.session,
+                            job,
+                            JobStatus.FAILED,
+                            reason=apply_res.message,
+                            actor="orchestrator",
+                        )
+                        summary.failed += 1
 
-        scan_run.jobs_new = summary.jobs_new
-        scan_run.status = "completed"
-        scan_run.finished_at = utcnow()
-        self.session.commit()
-        return summary
+            self._emit("info", "saving", "Saving scan results...")
+            scan_run.jobs_new = summary.jobs_new
+            scan_run.status = "completed"
+            scan_run.finished_at = utcnow()
+            self.session.commit()
+            if self.tracker is not None:
+                self.tracker.finish(
+                    self.user_id,
+                    status="completed",
+                    message=(
+                        f"Scan completed: {summary.jobs_found} found, "
+                        f"{summary.jobs_new} new"
+                    ),
+                )
+            return summary
+        except Exception as exc:
+            self._emit("error", "failed", f"Scan failed: {exc}")
+            if self.tracker is not None:
+                self.tracker.finish(
+                    self.user_id,
+                    status="failed",
+                    error_message=str(exc),
+                )
+            raise

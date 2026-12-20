@@ -115,7 +115,21 @@
       "job_internship": "Internship",
       "sort_by_label": "Sort By",
       "sort_relevance": "Most Relevant",
-      "sort_recent": "Most Recent"
+      "sort_recent": "Most Recent",
+      "live_title": "Live Scan Progress",
+      "live_running": "Scanning...",
+      "live_completed": "Completed",
+      "live_failed": "Failed",
+      "live_stall_warning": "Waiting on same page ({seconds}s)",
+      "live_copy_report": "Copy Report",
+      "live_report_copied": "Diagnostic report copied.",
+      "live_found": "Found",
+      "live_processed": "Processed",
+      "live_new": "New",
+      "live_recommended": "Recommended",
+      "live_issues": "Warnings/Errors",
+      "live_elapsed": "Elapsed",
+      "live_no_events": "Starting scan..."
     },
     "jobs": {
       "filter_all": "All",

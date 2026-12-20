@@ -876,6 +876,24 @@
         </details>
       </div>
 
+      <div id="scanLivePanel" class="card hidden">
+        <div class="card-header">
+          <h3 class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span data-i18n="ui.scan.live_title">Live Scan Progress</span>
+            <span id="scanLiveStatusBadge" class="badge badge-blue">...</span>
+          </h3>
+          <div class="row" style="gap: 6px; align-items: center;">
+            <span id="scanLiveElapsed" class="badge">00:00</span>
+            <span id="scanLiveStallBadge" class="badge badge-amber hidden"></span>
+            <button id="copyScanReportBtn" type="button" class="secondary sm" onclick="copyScanLiveReport()" data-i18n="ui.scan.live_copy_report">Copy Report</button>
+            <button type="button" class="ghost sm" onclick="closeScanLivePanel()" title="Close" aria-label="Close">✕</button>
+          </div>
+        </div>
+        <div id="scanLiveMetrics" class="row" style="gap: 8px; flex-wrap: wrap; margin-bottom: 10px;"></div>
+        <div id="scanLiveCurrentStep" style="font-size: 13px; color: var(--text-soft); margin-bottom: 10px; word-break: break-word;"></div>
+        <div id="scanLiveEvents" style="max-height: 220px; overflow-y: auto; font-family: monospace; font-size: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;"></div>
+      </div>
+
       <div id="jobFilters" class="filter-bar"></div>
       <div id="jobsList"></div>
     </section>
@@ -1331,6 +1349,9 @@
       syncSystemToggleLabels();
       renderCompaniesLists();
       updateNotifPermBadge();
+      if (lastScanLiveData && !document.getElementById("scanLivePanel")?.classList.contains("hidden")) {
+        renderScanLivePanel(lastScanLiveData);
+      }
     }
 
     async function changeLanguage(lang) {
@@ -3626,12 +3647,185 @@
       }
     }
 
+    let scanLivePollTimer = null;
+    let lastScanLiveData = null;
+    let scanLiveWasRunning = false;
+
+    function formatDurationMMSS(secs) {
+      const total = Math.max(0, Math.floor(Number(secs) || 0));
+      const m = String(Math.floor(total / 60)).padStart(2, "0");
+      const s = String(total % 60).padStart(2, "0");
+      return `${m}:${s}`;
+    }
+
+    function setScanTriggerRunning(isRunning) {
+      const btn = document.getElementById("scanTriggerBtn");
+      if (!btn) return;
+      if (isRunning) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span> ${escapeHtml(t("ui.scan.running", {}, "Scanning..."))}`;
+      } else {
+        btn.disabled = false;
+        btn.textContent = t("ui.scan.run_btn", {}, "Run Scan");
+      }
+    }
+
+    function closeScanLivePanel() {
+      document.getElementById("scanLivePanel")?.classList.add("hidden");
+    }
+
+    async function copyScanLiveReport() {
+      const text = JSON.stringify(lastScanLiveData || {}, null, 2);
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = text;
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+        }
+        showToast(t("ui.scan.live_report_copied", {}, "Diagnostic report copied."), "success");
+      } catch (_) {
+        showToast(t("ui.toast.error_generic", {}, "Operation failed."), "error");
+      }
+    }
+
+    function renderScanLivePanel(data) {
+      if (!data) return;
+      lastScanLiveData = data;
+      const badgeEl = document.getElementById("scanLiveStatusBadge");
+      const elapsedEl = document.getElementById("scanLiveElapsed");
+      const stallEl = document.getElementById("scanLiveStallBadge");
+      const metricsEl = document.getElementById("scanLiveMetrics");
+      const stepEl = document.getElementById("scanLiveCurrentStep");
+      const eventsEl = document.getElementById("scanLiveEvents");
+      if (!badgeEl || !metricsEl || !stepEl || !eventsEl) return;
+
+      const statusMap = {
+        running: { cls: "badge-blue", label: t("ui.scan.live_running", {}, "Scanning...") },
+        completed: { cls: "badge-green", label: t("ui.scan.live_completed", {}, "Completed") },
+        failed: { cls: "badge-red", label: t("ui.scan.live_failed", {}, "Failed") }
+      };
+      const st = statusMap[data.status] || { cls: "badge", label: data.status || "idle" };
+      badgeEl.className = `badge ${st.cls}`;
+      badgeEl.textContent = st.label;
+
+      if (elapsedEl) {
+        elapsedEl.textContent = `${t("ui.scan.live_elapsed", {}, "Elapsed")}: ${formatDurationMMSS(data.elapsed_seconds)}`;
+      }
+      if (stallEl) {
+        if (data.status === "running" && data.stall_warning) {
+          const dwell = Math.floor(Number(data.page_dwell_seconds || 0));
+          stallEl.textContent = t("ui.scan.live_stall_warning", { seconds: dwell }, `Waiting on same page (${dwell}s)`);
+          stallEl.classList.remove("hidden");
+        } else {
+          stallEl.classList.add("hidden");
+        }
+      }
+
+      const p = data.progress || {};
+      const issues = Number(p.warnings || 0) + Number(p.errors || 0) + Number(p.stalls || 0);
+      const issuesCls = Number(p.errors || 0) > 0 ? "badge-red" : issues > 0 ? "badge-amber" : "badge";
+      metricsEl.innerHTML = `
+        <span class="badge">${escapeHtml(t("ui.scan.live_found", {}, "Found"))}: ${Number(p.found ?? 0)}</span>
+        <span class="badge">${escapeHtml(t("ui.scan.live_processed", {}, "Processed"))}: ${Number(p.processed ?? 0)}</span>
+        <span class="badge badge-blue">${escapeHtml(t("ui.scan.live_new", {}, "New"))}: ${Number(p.new_jobs ?? 0)}</span>
+        <span class="badge badge-green">${escapeHtml(t("ui.scan.live_recommended", {}, "Recommended"))}: ${Number(p.recommended ?? 0)}</span>
+        <span class="badge ${issuesCls}">${escapeHtml(t("ui.scan.live_issues", {}, "Warnings/Errors"))}: ${issues}</span>
+      `;
+
+      const stepMsg = data.current_step || t("ui.scan.live_no_events", {}, "Starting scan...");
+      const jobInfo = (data.current_job_title || data.current_company)
+        ? ` — <strong>${escapeHtml(data.current_job_title || "")}</strong>${data.current_company ? ` (${escapeHtml(data.current_company)})` : ""}`
+        : "";
+      const urlHtml = data.current_url
+        ? ` <a href="${safeUrl(data.current_url)}" target="_blank" rel="noopener noreferrer" style="margin-left:4px;">${escapeHtml(data.current_url.length > 64 ? data.current_url.slice(0, 61) + "..." : data.current_url)} ↗</a>`
+        : "";
+      stepEl.innerHTML = `${escapeHtml(stepMsg)}${jobInfo}${urlHtml}`;
+
+      const events = Array.isArray(data.events) ? data.events : [];
+      if (!events.length) {
+        eventsEl.innerHTML = `<span class="muted">${escapeHtml(t("ui.scan.live_no_events", {}, "Starting scan..."))}</span>`;
+      } else {
+        const levelColor = {
+          info: "var(--text-soft)",
+          warn: "var(--amber)",
+          stall: "var(--amber)",
+          error: "var(--danger)"
+        };
+        eventsEl.innerHTML = events.map(ev => {
+          const tsRaw = String(ev.ts || "");
+          const hhmmss = tsRaw.includes("T") ? tsRaw.split("T")[1].slice(0, 8) : tsRaw.slice(0, 8);
+          const lvl = String(ev.level || "info").toLowerCase();
+          const clr = levelColor[lvl] || "var(--text-soft)";
+          const jobPart = ev.job_title ? ` (${escapeHtml(ev.job_title)})` : "";
+          return `<div style="padding: 2px 0; border-bottom: 1px solid rgba(128,128,128,0.12);">
+            <span class="muted">[${escapeHtml(hhmmss || "--:--:--")}]</span>
+            <span style="color:${clr}; font-weight:700;">[${escapeHtml(lvl.toUpperCase())}]</span>
+            <span class="muted">[${escapeHtml(ev.stage || "")}]</span>
+            <span>${escapeHtml(ev.message || "")}${jobPart}</span>
+          </div>`;
+        }).join("");
+        eventsEl.scrollTop = eventsEl.scrollHeight;
+      }
+    }
+
+    async function pollScanLive() {
+      if (scanLivePollTimer) {
+        clearTimeout(scanLivePollTimer);
+        scanLivePollTimer = null;
+      }
+      const res = await api("/api/scan/live");
+      if (!res.ok) {
+        setScanTriggerRunning(false);
+        return;
+      }
+      const data = await res.json();
+      if (data.status && data.status !== "idle") {
+        document.getElementById("scanLivePanel")?.classList.remove("hidden");
+        renderScanLivePanel(data);
+      }
+      if (data.status === "running") {
+        scanLiveWasRunning = true;
+        setScanTriggerRunning(true);
+        scanLivePollTimer = setTimeout(pollScanLive, 1500);
+      } else {
+        setScanTriggerRunning(false);
+        if (scanLiveWasRunning) {
+          scanLiveWasRunning = false;
+          if (data.status === "completed") {
+            showToast(t("ui.toast.scan_done", {}, "Scan completed."), "success");
+          } else if (data.status === "failed") {
+            showToast(data.current_step || t("ui.scan.live_failed", {}, "Failed"), "error");
+          }
+          await Promise.all([loadJobs(), loadNotifications(), loadScanRuns()]);
+        }
+      }
+    }
+
+    async function checkActiveScanLive() {
+      const res = await api("/api/scan/live");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data.status === "running") {
+        scanLiveWasRunning = true;
+        document.getElementById("scanLivePanel")?.classList.remove("hidden");
+        renderScanLivePanel(data);
+        setScanTriggerRunning(true);
+        if (scanLivePollTimer) clearTimeout(scanLivePollTimer);
+        scanLivePollTimer = setTimeout(pollScanLive, 1500);
+      }
+    }
+
     async function triggerScan() {
       const keywords = document.getElementById("scanKeywords").value.trim();
       if (!keywords) return;
-      const btn = document.getElementById("scanTriggerBtn");
-      btn.disabled = true;
-      btn.innerHTML = `<span class="spinner"></span> ${escapeHtml(t("ui.scan.running", {}, "Scanning..."))}`;
+      setScanTriggerRunning(true);
       try {
         const workTypes = Array.from(document.querySelectorAll('input[name="scanWorkType"]:checked')).map(el => el.value);
         const expLevels = Array.from(document.querySelectorAll('input[name="scanExpLevel"]:checked')).map(el => el.value);
@@ -3650,16 +3844,19 @@
             sort_by: document.getElementById("scanSortBy")?.value || "",
             work_types: workTypes,
             experience_levels: expLevels,
-            job_types: jobTypes
+            job_types: jobTypes,
+            async_mode: true
           })
         });
         if (res.ok) {
-          showToast(t("ui.toast.scan_done", {}, "Scan completed."), "success");
-          await Promise.all([loadJobs(), loadNotifications(), loadScanRuns()]);
+          scanLiveWasRunning = true;
+          document.getElementById("scanLivePanel")?.classList.remove("hidden");
+          await pollScanLive();
+        } else {
+          setScanTriggerRunning(false);
         }
-      } finally {
-        btn.disabled = false;
-        btn.textContent = t("ui.scan.run_btn", {}, "Run Scan");
+      } catch (_) {
+        setScanTriggerRunning(false);
       }
     }
 
@@ -3782,6 +3979,7 @@
         loadScanRuns(),
         loadSettingsAndBlacklist()
       ]);
+      await checkActiveScanLive();
       hasInitialized = true;
     }
 

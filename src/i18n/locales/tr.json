@@ -115,7 +115,21 @@
       "job_internship": "Staj",
       "sort_by_label": "Sıralama",
       "sort_relevance": "En İlgili",
-      "sort_recent": "En Yeni"
+      "sort_recent": "En Yeni",
+      "live_title": "Canlı Tarama Takibi",
+      "live_running": "Taranıyor...",
+      "live_completed": "Tamamlandı",
+      "live_failed": "Hata",
+      "live_stall_warning": "Aynı sayfada bekliyor ({seconds}sn)",
+      "live_copy_report": "Raporu Kopyala",
+      "live_report_copied": "Hata/takip raporu kopyalandı.",
+      "live_found": "Bulunan",
+      "live_processed": "İşlenen",
+      "live_new": "Yeni",
+      "live_recommended": "Önerilen",
+      "live_issues": "Uyarı/Hata",
+      "live_elapsed": "Süre",
+      "live_no_events": "Tarama başlatılıyor..."
     },
     "jobs": {
       "filter_all": "Tümü",

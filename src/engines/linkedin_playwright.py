@@ -7,7 +7,7 @@ import logging
 import random
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import urlencode
 
 from playwright.async_api import (
@@ -168,6 +168,34 @@ class LinkedInPlaywrightEngine:
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
         self._last_company_url: str = ""
+        self._progress_cb: Callable[..., None] | None = None
+
+    def set_progress_callback(self, cb: Callable[..., None] | None) -> None:
+        """Attach an optional callback `(level, stage, message, url=..., job_title=...)`."""
+        self._progress_cb = cb
+
+    def _emit(
+        self,
+        level: str,
+        stage: str,
+        message: str,
+        *,
+        url: str = "",
+        job_title: str = "",
+    ) -> None:
+        cb = getattr(self, "_progress_cb", None)
+        if cb is None:
+            return
+        try:
+            cb(
+                level=level,
+                stage=stage,
+                message=message,
+                url=url,
+                job_title=job_title,
+            )
+        except Exception:
+            pass
 
     async def __aenter__(self) -> LinkedInPlaywrightEngine:
         await self.start()
@@ -186,8 +214,12 @@ class LinkedInPlaywrightEngine:
             user_data_dir=str(self.profile_dir),
             headless=self.headless,
             slow_mo=self.slow_mo_ms,
-            viewport={"width": 1366, "height": 900},
-            args=["--disable-blink-features=AutomationControlled"],
+            viewport={"width": 1280, "height": 720},
+            args=[
+                "--disable-blink-features=AutomationControlled",
+                "--window-position=0,0",
+                "--window-size=1280,800",
+            ],
         )
         self._context.set_default_timeout(self.timeout_ms)
 
@@ -292,6 +324,8 @@ class LinkedInPlaywrightEngine:
             "div.base-card"
         )
 
+        await self._clear_blocking_dialogs(page)
+
         for page_idx in range(max_pages):
             if len(postings) >= criteria.limit:
                 break
@@ -299,12 +333,24 @@ class LinkedInPlaywrightEngine:
             start = page_idx * 25
             search_url = _build_search_url(criteria, start=start)
             logger.info("Searching LinkedIn jobs (page %d): %s", page_idx + 1, search_url)
+            self._emit(
+                "info",
+                "searching",
+                f"Opening LinkedIn search page {page_idx + 1}...",
+                url=search_url,
+            )
 
             await page.goto(search_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
             await page.wait_for_timeout(1500)
 
             requires_captcha, _ = await self._detect_gate(page)
             if requires_captcha:
+                self._emit(
+                    "error",
+                    "searching",
+                    "LinkedIn CAPTCHA or security challenge encountered during search.",
+                    url=page.url,
+                )
                 raise RuntimeError(
                     "LinkedIn CAPTCHA or security challenge encountered during search."
                 )
@@ -313,6 +359,12 @@ class LinkedInPlaywrightEngine:
                 await page.wait_for_selector(card_selector, timeout=12_000)
             except PlaywrightTimeoutError:
                 logger.warning("No job cards found on page: %s", page.url)
+                self._emit(
+                    "warn",
+                    "searching",
+                    f"No job cards found on search page {page_idx + 1}.",
+                    url=page.url,
+                )
                 break
 
             # Scroll to ensure lazy-loaded cards populate
@@ -342,6 +394,12 @@ class LinkedInPlaywrightEngine:
                 )
 
             postings.extend(page_postings)
+            self._emit(
+                "info",
+                "searching",
+                f"Page {page_idx + 1}: parsed {len(page_postings)} new job card(s) (total {len(postings)}).",
+                url=page.url,
+            )
             if await page.locator(card_selector).count() == 0:
                 break
 
@@ -551,11 +609,19 @@ class LinkedInPlaywrightEngine:
     ) -> tuple[str, bool, str]:
         """Navigate to a job posting, expand description, and also return company_url."""
         page = await self._get_page()
+        await self._clear_blocking_dialogs(page)
+        self._emit("info", "fetching_detail", "Navigating to job posting...", url=job_url)
         await page.goto(job_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
         await page.wait_for_timeout(1200)
 
         requires_captcha, _ = await self._detect_gate(page)
         if requires_captcha:
+            self._emit(
+                "error",
+                "fetching_detail",
+                "LinkedIn CAPTCHA or security challenge encountered while fetching job details.",
+                url=page.url,
+            )
             raise RuntimeError(
                 "LinkedIn CAPTCHA or security challenge encountered while fetching job details."
             )
@@ -720,12 +786,15 @@ class LinkedInPlaywrightEngine:
         """Open the Easy Apply modal without submitting and extract form fields."""
         page = await self._get_page()
         job_id = extract_job_id(job_url)
+        await self._clear_blocking_dialogs(page)
+        self._emit("info", "inspecting_form", "Opening job page for Easy Apply inspection...", url=job_url)
 
         await page.goto(job_url, wait_until="domcontentloaded", timeout=self.timeout_ms)
         await page.wait_for_timeout(1200)
 
         requires_captcha, requires_login = await self._detect_gate(page)
         if requires_captcha:
+            self._emit("error", "inspecting_form", "Blocked by LinkedIn CAPTCHA / security challenge.", url=page.url)
             return ApplyFlowSpec(
                 job_url=job_url,
                 external_job_id=job_id,
@@ -733,6 +802,7 @@ class LinkedInPlaywrightEngine:
                 notes="Blocked by LinkedIn CAPTCHA / security challenge.",
             )
         if requires_login:
+            self._emit("warn", "inspecting_form", "Authentication required to inspect Easy Apply flow.", url=page.url)
             return ApplyFlowSpec(
                 job_url=job_url,
                 external_job_id=job_id,
@@ -741,6 +811,7 @@ class LinkedInPlaywrightEngine:
             )
 
         if await self._is_already_applied(page):
+            self._emit("info", "inspecting_form", "Already applied on LinkedIn.", url=page.url)
             return ApplyFlowSpec(
                 job_url=job_url,
                 external_job_id=job_id,
@@ -750,6 +821,7 @@ class LinkedInPlaywrightEngine:
             )
 
         if await self._is_closed_job(page):
+            self._emit("info", "inspecting_form", "Job is no longer accepting applications.", url=page.url)
             return ApplyFlowSpec(
                 job_url=job_url,
                 external_job_id=job_id,
@@ -818,6 +890,12 @@ class LinkedInPlaywrightEngine:
                     detected_total_steps = max(
                         detected_total_steps, int(step_match.group(2))
                     )
+                self._emit(
+                    "info",
+                    "inspecting_form",
+                    f"Inspecting Easy Apply modal step {steps_visited}/{detected_total_steps}...",
+                    url=page.url,
+                )
 
                 step_fields = await self._extract_modal_fields(modal, step_index=step_idx)
                 all_fields.extend(step_fields)
@@ -872,6 +950,7 @@ class LinkedInPlaywrightEngine:
                         f"Step {step_idx} did not advance"
                         + (f": {err_msg}" if err_msg else " (validation or missing required field)")
                     )
+                    self._emit("warn", "inspecting_form", blocker, url=page.url)
                     break
         finally:
             # Always dismiss and discard the modal without submitting
@@ -1055,28 +1134,123 @@ class LinkedInPlaywrightEngine:
 
         return filled
 
-    async def _dismiss_modal(self, page: Page, modal: Locator) -> None:
-        """Close the Easy Apply modal and discard draft if prompted."""
+    _DISCARD_CONFIRM_SELECTOR = (
+        'button[data-control-name="discard_application_confirm_btn"], '
+        'button:has-text("Discard application"), '
+        'button:has-text("Discard"), '
+        'button:has-text("Başvuruyu iptal et"), '
+        'button:has-text("Başvuruyu sil"), '
+        'button:has-text("Kaydetmeden çık"), '
+        'button:has-text("İptal et"), '
+        'button:has-text("Vazgeç"), '
+        'button:has-text("Sil"), '
+        'button:has-text("At"), '
+        'button:has-text("Çık")'
+    )
+    _MODAL_CONTAINER_SELECTOR = (
+        'dialog[open], dialog[data-testid="dialog"], '
+        'div.jobs-easy-apply-modal, div[role="dialog"], div.artdeco-modal'
+    )
+    _MODAL_DISMISS_SELECTOR = (
+        'button[aria-label="Dismiss"], button[aria-label="Kapat"], '
+        'button[data-testid="dialog-close-button"], button.artdeco-modal__dismiss'
+    )
+
+    async def _any_dialog_visible(self, page: Page) -> bool:
         try:
-            dismiss_btn = modal.locator(
-                'button[aria-label="Dismiss"], button[aria-label="Kapat"], button[data-testid="dialog-close-button"]'
-            ).first
-            if await dismiss_btn.count() > 0:
-                await dismiss_btn.click(timeout=2000)
-            else:
-                await page.keyboard.press("Escape")
-            await page.wait_for_timeout(400)
-            discard_btn = page.locator(
-                'button[data-control-name="discard_application_confirm_btn"], '
-                'button:text-is("Discard"), '
-                'button:text-is("At"), '
-                'button:text-is("Sil"), '
-                'button:text-is("Vazgeç")'
-            ).first
-            if await discard_btn.count() > 0:
-                await discard_btn.click(timeout=2000)
+            dialogs = page.locator(self._MODAL_CONTAINER_SELECTOR)
+            count = await dialogs.count()
+            for idx in range(min(count, 5)):
+                if await dialogs.nth(idx).is_visible():
+                    return True
         except Exception:
             pass
+        return False
+
+    async def _click_discard_if_visible(self, page: Page) -> bool:
+        try:
+            discard_btn = page.locator(self._DISCARD_CONFIRM_SELECTOR).first
+            if await discard_btn.count() > 0 and await discard_btn.is_visible():
+                self._emit(
+                    "info",
+                    "inspecting_form",
+                    "Discard confirmation dialog detected; clicking discard.",
+                    url=page.url,
+                )
+                await discard_btn.click(timeout=2000)
+                await page.wait_for_timeout(500)
+                return True
+        except Exception:
+            pass
+        return False
+
+    async def _clear_blocking_dialogs(self, page: Page) -> bool:
+        """Dismiss any leftover Easy Apply or discard confirmation dialogs before navigating."""
+        for _attempt in range(3):
+            if not await self._any_dialog_visible(page):
+                return True
+            if await self._click_discard_if_visible(page):
+                continue
+            try:
+                dismiss_btn = page.locator(self._MODAL_DISMISS_SELECTOR).first
+                if await dismiss_btn.count() > 0 and await dismiss_btn.is_visible():
+                    await dismiss_btn.click(timeout=2000)
+                else:
+                    await page.keyboard.press("Escape")
+                await page.wait_for_timeout(800)
+                await self._click_discard_if_visible(page)
+            except Exception:
+                pass
+        if await self._any_dialog_visible(page):
+            self._emit(
+                "warn",
+                "inspecting_form",
+                "Blocking dialog remained visible after 3 clear attempts; pressing Escape.",
+                url=page.url,
+            )
+            try:
+                await page.keyboard.press("Escape")
+                await page.wait_for_timeout(400)
+            except Exception:
+                pass
+            return not await self._any_dialog_visible(page)
+        return True
+
+    async def _dismiss_modal(self, page: Page, modal: Locator) -> None:
+        """Close the Easy Apply modal and discard draft if prompted (up to 3 retries)."""
+        for _attempt in range(3):
+            try:
+                if await self._click_discard_if_visible(page):
+                    if not await self._any_dialog_visible(page):
+                        self._emit("info", "inspecting_form", "Easy Apply modal dismissed.", url=page.url)
+                        return
+                    continue
+                dismiss_btn = modal.locator(self._MODAL_DISMISS_SELECTOR).first
+                if await dismiss_btn.count() == 0 or not await dismiss_btn.is_visible():
+                    dismiss_btn = page.locator(self._MODAL_DISMISS_SELECTOR).first
+                if await dismiss_btn.count() > 0 and await dismiss_btn.is_visible():
+                    await dismiss_btn.click(timeout=2000)
+                else:
+                    await page.keyboard.press("Escape")
+                await page.wait_for_timeout(800)
+                await self._click_discard_if_visible(page)
+                if not await self._any_dialog_visible(page):
+                    self._emit("info", "inspecting_form", "Easy Apply modal dismissed.", url=page.url)
+                    return
+            except Exception:
+                pass
+        if await self._any_dialog_visible(page):
+            self._emit(
+                "warn",
+                "inspecting_form",
+                "Easy Apply modal still visible after 3 dismiss attempts; pressing Escape.",
+                url=page.url,
+            )
+            try:
+                await page.keyboard.press("Escape")
+                await page.wait_for_timeout(400)
+            except Exception:
+                pass
 
     async def submit_easy_apply(
         self, job_url: str, answers: FormAnswers
