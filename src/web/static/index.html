@@ -1260,6 +1260,7 @@
     let currentLang = localStorage.getItem("jobflow_lang") || "en";
     let i18nMessages = {};
     let seenNotifIds = new Set();
+    let notificationsHydrated = false;
     let allJobs = [];
     let activeJobFilter = "ALL";
     let cvVersionsByJob = {};
@@ -2550,17 +2551,33 @@
       const data = await res.json();
       currentNotifications = data.notifications || [];
       const unread = currentNotifications.filter(n => !n.is_read);
-      unread.forEach(n => {
-        if (!seenNotifIds.has(n.id)) {
-          seenNotifIds.add(n.id);
-          if (window.isSecureContext && window.Notification && Notification.permission === "granted" && browserNotifsEnabled) {
-            new Notification(n.title, { body: n.message });
-          } else if (inAppAlertsEnabled && (!window.isSecureContext || !window.Notification || Notification.permission !== "granted")) {
-            showToast(`${n.title}: ${n.message}`, "info");
+      if (!notificationsHydrated) {
+        currentNotifications.forEach(n => seenNotifIds.add(n.id));
+        notificationsHydrated = true;
+      } else {
+        const newlyArrived = [];
+        unread.forEach(n => {
+          if (!seenNotifIds.has(n.id)) {
+            seenNotifIds.add(n.id);
+            newlyArrived.push(n);
+          }
+        });
+        if (newlyArrived.length > 0) {
+          const useNative = window.isSecureContext && window.Notification && Notification.permission === "granted" && browserNotifsEnabled;
+          const useInApp = inAppAlertsEnabled && (!window.isSecureContext || !window.Notification || Notification.permission !== "granted");
+          const toShow = newlyArrived.slice(0, 2);
+          toShow.forEach(n => {
+            if (useNative) {
+              new Notification(n.title, { body: n.message });
+            } else if (useInApp) {
+              showToast(`${n.title}: ${n.message}`, "info");
+            }
+          });
+          if (useInApp) {
             playInAppChime();
           }
         }
-      });
+      }
       renderNotifications();
     }
 
@@ -3418,6 +3435,7 @@
           return;
         }
         seenNotifIds.clear();
+        notificationsHydrated = false;
         showToast(t("ui.system.delete_data_success", {}, "All scanned data deleted. Your settings were preserved."), "success");
         await Promise.all([
           loadJobs(),
