@@ -614,6 +614,11 @@
       box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
     }
 
+    .api-status-dot.partial {
+      background: #f59e0b;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+    }
+
     .api-status-dot.checking {
       background: #f59e0b;
       box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
@@ -1046,7 +1051,10 @@
       <div id="pref-ai">
         <details class="ai-accordion" id="apiPoolAccordion">
           <summary>
-            <span data-i18n="ui.prefs.api_pool_title">API Connections</span>
+            <span class="row" style="gap: 8px; align-items: center;">
+              <span data-i18n="ui.prefs.api_pool_title">API Connections</span>
+              <span id="apiPoolSummaryDot" class="api-status-dot idle" title="" aria-label=""></span>
+            </span>
             <span id="apiPoolCountBadge" class="badge badge-blue">1 API</span>
           </summary>
           <div class="ai-accordion-body">
@@ -2983,6 +2991,7 @@
           </div>
         `;
       }).join("");
+      updateAPIPoolSummaryDot();
     }
 
     let apiHealthStatus = {};
@@ -2998,6 +3007,45 @@
       return { state: "idle", title: currentLang === "tr" ? "Henüz kontrol edilmedi" : "Not checked yet" };
     }
 
+    function updateAPIPoolSummaryDot() {
+      const el = document.getElementById("apiPoolSummaryDot");
+      if (!el) return;
+      const apis = aiSettingsState.apis || [];
+      const total = apis.length;
+      if (total === 0) {
+        const title = currentLang === "tr" ? "Çalışan API yok (0/0)" : "No working APIs (0/0)";
+        el.className = "api-status-dot error";
+        el.title = title;
+        el.setAttribute("aria-label", title);
+        return;
+      }
+      let okCount = 0;
+      let checkingCount = 0;
+      apis.forEach(apiObj => {
+        const st = getAPIStatusInfo(apiObj).state;
+        if (st === "ok") okCount += 1;
+        else if (st === "checking") checkingCount += 1;
+      });
+      let state = "error";
+      let title = "";
+      if (checkingCount > 0 && okCount < total) {
+        state = "checking";
+        title = currentLang === "tr" ? "API bağlantıları kontrol ediliyor..." : "Checking API connections...";
+      } else if (okCount === total) {
+        state = "ok";
+        title = currentLang === "tr" ? `Tüm API'ler çalışıyor (${okCount}/${total})` : `All APIs working (${okCount}/${total})`;
+      } else if (okCount > 0) {
+        state = "partial";
+        title = currentLang === "tr" ? `Bazı API'ler çalışıyor (${okCount}/${total})` : `Some APIs working (${okCount}/${total})`;
+      } else {
+        state = "error";
+        title = currentLang === "tr" ? `Çalışan API yok (0/${total})` : `No working APIs (0/${total})`;
+      }
+      el.className = `api-status-dot ${state}`;
+      el.title = title;
+      el.setAttribute("aria-label", title);
+    }
+
     function updateAPIDotDOM(idx) {
       const apiObj = (aiSettingsState.apis || [])[idx];
       const el = document.getElementById(`apiStatusDot-${idx}`);
@@ -3006,6 +3054,7 @@
       el.className = `api-status-dot ${st.state}`;
       el.title = st.title || "";
       el.setAttribute("aria-label", st.title || "");
+      updateAPIPoolSummaryDot();
     }
 
     async function checkAPIConnectionHealth(idx) {
