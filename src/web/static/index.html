@@ -593,6 +593,43 @@
       margin-bottom: 10px;
     }
 
+    .api-status-dot {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: #64748b;
+      transition: background-color 0.2s ease, box-shadow 0.2s ease;
+      cursor: help;
+    }
+
+    .api-status-dot.ok {
+      background: #22c55e;
+      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.25);
+    }
+
+    .api-status-dot.error {
+      background: #ef4444;
+      box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
+    }
+
+    .api-status-dot.checking {
+      background: #f59e0b;
+      box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.25);
+      animation: apiDotPulse 1s ease-in-out infinite;
+    }
+
+    .api-status-dot.idle {
+      background: #64748b;
+      box-shadow: 0 0 0 2px rgba(100, 116, 139, 0.2);
+    }
+
+    @keyframes apiDotPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
     details.ai-accordion {
       background: var(--surface);
       border: 1px solid var(--border);
@@ -2886,6 +2923,7 @@
 
       container.innerHTML = apis.map((apiObj, idx) => {
         const needsUrl = apiObj.provider === "ollama" || apiObj.provider === "other";
+        const st = getAPIStatusInfo(apiObj);
         const keyBadge = apiObj.has_api_key
           ? `<span class="badge badge-green">${escapeHtml(t("ui.settings.key_saved_badge", {}, "Key Saved"))} (${escapeHtml(apiObj.api_key_masked || "***")})</span>`
           : (apiObj.provider === "ollama"
@@ -2895,8 +2933,9 @@
         return `
           <div class="api-row" data-api-index="${idx}">
             <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
-              <div class="row" style="gap: 8px;">
+              <div class="row" style="gap: 8px; align-items: center;">
                 <span class="badge badge-blue">#${idx + 1}</span>
+                <span id="apiStatusDot-${idx}" class="api-status-dot ${st.state}" title="${escapeHtml(st.title)}" aria-label="${escapeHtml(st.title)}"></span>
                 ${keyBadge}
               </div>
               ${apis.length > 1 ? `<button type="button" class="danger sm" onclick="removeAPIRow(${idx})">${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}</button>` : ""}
@@ -2946,14 +2985,124 @@
       }).join("");
     }
 
+    let apiHealthStatus = {};
+    let apiHealthTimers = {};
+
+    function getAPIStatusInfo(apiObj) {
+      const id = apiObj && apiObj.id;
+      if (id && apiHealthStatus[id]) return apiHealthStatus[id];
+      const hasAnyKey = Boolean((apiObj && (apiObj._draft_api_key || "").trim()) || (apiObj && apiObj.has_api_key));
+      if (!hasAnyKey && apiObj && apiObj.provider !== "ollama") {
+        return { state: "idle", title: currentLang === "tr" ? "API anahtarı girilmedi" : "No API key entered" };
+      }
+      return { state: "idle", title: currentLang === "tr" ? "Henüz kontrol edilmedi" : "Not checked yet" };
+    }
+
+    function updateAPIDotDOM(idx) {
+      const apiObj = (aiSettingsState.apis || [])[idx];
+      const el = document.getElementById(`apiStatusDot-${idx}`);
+      if (!apiObj || !el) return;
+      const st = getAPIStatusInfo(apiObj);
+      el.className = `api-status-dot ${st.state}`;
+      el.title = st.title || "";
+      el.setAttribute("aria-label", st.title || "");
+    }
+
+    async function checkAPIConnectionHealth(idx) {
+      const apiObj = (aiSettingsState.apis || [])[idx];
+      if (!apiObj) return;
+      const apiId = apiObj.id;
+      const draft = (apiObj._draft_api_key || "").trim();
+      const isOllama = apiObj.provider === "ollama";
+      if (!draft && !apiObj.has_api_key && !isOllama) {
+        apiHealthStatus[apiId] = {
+          state: "idle",
+          title: currentLang === "tr" ? "API anahtarı girilmedi" : "No API key entered"
+        };
+        updateAPIDotDOM(idx);
+        return;
+      }
+      apiHealthStatus[apiId] = {
+        state: "checking",
+        title: currentLang === "tr" ? "Bağlantı kontrol ediliyor..." : "Checking connection..."
+      };
+      updateAPIDotDOM(idx);
+      try {
+        const res = await fetch("/api/settings/llm/models", {
+          method: "POST",
+          headers: Object.assign({ "Content-Type": "application/json", "X-Lang": currentLang }, authHeaders()),
+          body: JSON.stringify({
+            api_id: apiId,
+            provider: apiObj.provider,
+            api_key: draft,
+            base_url: (apiObj.base_url || "").trim()
+          })
+        });
+        if (!res.ok) {
+          apiHealthStatus[apiId] = {
+            state: "error",
+            title: `HTTP ${res.status}`
+          };
+          updateAPIDotDOM(idx);
+          return;
+        }
+        const data = await res.json();
+        if (data && data.ok) {
+          const count = Number(data.count || (Array.isArray(data.models) ? data.models.length : 0));
+          apiHealthStatus[apiId] = {
+            state: "ok",
+            title: currentLang === "tr"
+              ? `Çalışıyor (${count} model bulundu)`
+              : `Connected (${count} models found)`
+          };
+        } else {
+          apiHealthStatus[apiId] = {
+            state: "error",
+            title: (data && data.detail) ? String(data.detail) : (currentLang === "tr" ? "Bağlantı başarısız" : "Connection failed")
+          };
+        }
+      } catch (err) {
+        apiHealthStatus[apiId] = {
+          state: "error",
+          title: (err && err.message) ? err.message : (currentLang === "tr" ? "Bağlantı hatası" : "Connection error")
+        };
+      }
+      updateAPIDotDOM(idx);
+    }
+
+    function scheduleAPIConnectionCheck(idx, delayMs = 700) {
+      const apiObj = (aiSettingsState.apis || [])[idx];
+      if (!apiObj) return;
+      const apiId = apiObj.id;
+      if (apiHealthTimers[apiId]) {
+        clearTimeout(apiHealthTimers[apiId]);
+      }
+      apiHealthTimers[apiId] = setTimeout(() => {
+        delete apiHealthTimers[apiId];
+        checkAPIConnectionHealth(idx);
+      }, delayMs);
+    }
+
+    function checkAllSavedAPIs() {
+      const apis = aiSettingsState.apis || [];
+      apis.forEach((apiObj, idx) => {
+        if (apiObj.has_api_key || apiObj.provider === "ollama") {
+          checkAPIConnectionHealth(idx);
+        }
+      });
+    }
+
     function onPoolAPIChange(idx, field, value) {
       if (!aiSettingsState.apis[idx]) return;
       aiSettingsState.apis[idx][field] = value;
       if (field === "provider") {
         renderAPIPool();
         renderAIFeatures();
+        scheduleAPIConnectionCheck(idx, 300);
       } else if (field === "label") {
         renderAIFeatures();
+      } else if (field === "_draft_api_key" || field === "base_url") {
+        scheduleAPIConnectionCheck(idx, 700);
       }
     }
 
@@ -3025,6 +3174,7 @@
         aiSettingsState = data;
         renderAPIPool();
         renderAIFeatures();
+        checkAllSavedAPIs();
         showToast(t("ui.toast.apis_saved", {}, "API connections saved."), "success");
       } finally {
         btn.disabled = false;
@@ -3380,6 +3530,7 @@
       renderPrefCategories();
       renderAPIPool();
       renderAIFeatures();
+      checkAllSavedAPIs();
     }
 
     function syncSystemToggleLabels() {
