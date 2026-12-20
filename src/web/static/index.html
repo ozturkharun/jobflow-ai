@@ -155,6 +155,36 @@
       align-items: center;
     }
 
+    .header-utils {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-left: auto;
+      flex-shrink: 0;
+    }
+
+    .header-utils button.sm {
+      height: 32px;
+      padding: 0 10px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    @media (max-width: 1080px) {
+      .brand {
+        order: 1;
+      }
+      .header-utils {
+        order: 2;
+        margin-left: auto;
+      }
+      .tabs {
+        order: 3;
+        flex: 1 0 100%;
+      }
+    }
+
     .lang-select {
       width: auto;
       padding: 5px 10px;
@@ -744,10 +774,12 @@
           <span data-i18n="ui.tabs.notifications">Notifications &amp; Memory</span> (<span id="notifCount">0</span>)
         </button>
         <button id="nav-settings" class="secondary tab-btn" onclick="showTab('settings')" data-i18n="ui.tabs.settings">Company Rules &amp; Settings</button>
+      </nav>
+      <div class="header-utils">
         <button id="langToggleBtn" type="button" class="secondary sm" onclick="toggleLanguage()" title="Switch language" aria-label="Switch language">EN</button>
         <button id="themeToggleBtn" class="ghost sm" onclick="toggleTheme()">🌙 Dark</button>
         <button id="logoutBtn" class="ghost sm hidden" onclick="logoutUser()" data-i18n="ui.header.logout">Sign Out</button>
-      </nav>
+      </div>
     </div>
   </header>
 
