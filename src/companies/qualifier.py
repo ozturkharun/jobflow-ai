@@ -97,6 +97,30 @@ def set_company_list_status(company: Company, list_status: str) -> None:
     company.is_blacklisted = normalized == "blacklist"
 
 
+def _find_company_by_name(
+    session: Session, user_id: str, name: str
+) -> Company | None:
+    """Case-insensitive company lookup with Unicode/Turkish `.casefold()` fallback for SQLite."""
+    cleaned = name.strip()
+    if not cleaned:
+        return None
+    comp = session.scalars(
+        select(Company).where(
+            Company.user_id == user_id,
+            func.lower(Company.name) == cleaned.lower(),
+        )
+    ).first()
+    if comp is not None:
+        return comp
+    target = cleaned.casefold()
+    for row in session.scalars(
+        select(Company).where(Company.user_id == user_id)
+    ).all():
+        if row.name and row.name.strip().casefold() == target:
+            return row
+    return None
+
+
 def get_or_create_company(
     session: Session,
     user_id: str,
@@ -107,12 +131,7 @@ def get_or_create_company(
 ) -> Company:
     """Look up a Company by `(user_id, name)` case-insensitively or create one in `idle` state."""
     cleaned = name.strip()
-    comp = session.scalars(
-        select(Company).where(
-            Company.user_id == user_id,
-            func.lower(Company.name) == cleaned.lower(),
-        )
-    ).first()
+    comp = _find_company_by_name(session, user_id, cleaned)
     if comp is None:
         comp = Company(
             user_id=user_id,
@@ -136,12 +155,16 @@ def load_whitelisted_companies(
     session: Session, user_id: str = "default_user"
 ) -> set[str]:
     """Load whitelisted company names (lowercased) from the companies table."""
-    stmt = select(Company).where(
-        Company.user_id == user_id,
-        Company.is_whitelisted.is_(True),
-    )
+    stmt = select(Company).where(Company.user_id == user_id)
     companies = session.scalars(stmt).all()
-    return {comp.name.strip().lower() for comp in companies if comp.name}
+    return {
+        comp.name.strip().lower()
+        for comp in companies
+        if comp.name
+        and not comp.is_blacklisted
+        and comp.list_status != "blacklist"
+        and (comp.list_status == "whitelist" or comp.is_whitelisted)
+    }
 
 
 class CompanyQualifier:
@@ -181,12 +204,9 @@ class CompanyQualifier:
 
         effective_context = (context_text or "").strip()
         if not effective_context:
-            existing_company = session.scalars(
-                select(Company).where(
-                    Company.user_id == effective_user,
-                    func.lower(Company.name) == company_name.strip().lower(),
-                )
-            ).first()
+            existing_company = _find_company_by_name(
+                session, effective_user, company_name
+            )
             if existing_company is not None:
                 parts: list[str] = []
                 if existing_company.company_profile_json:

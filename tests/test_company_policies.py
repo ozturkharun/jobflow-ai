@@ -615,3 +615,55 @@ class TestCompanyPolicyWebAPIs:
             body = res.json()
             assert body["status"] == JobStatus.APPLIED.value
             assert body["application_source"] == "applied_by_user"
+
+    def test_whitelisted_company_with_no_blacklist_matches_note_passes_prefilter(
+        self, migrated_company_session: Session
+    ) -> None:
+        comp = Company(
+            user_id="default_user",
+            name="Unilever",
+            list_status="whitelist",
+            is_whitelisted=True,
+            is_blacklisted=False,
+            ai_score=100,
+            notes="Global corporate firm with no blacklist matches.",
+        )
+        migrated_company_session.add(comp)
+        migrated_company_session.commit()
+
+        posting = RawJobPosting(
+            external_job_id="u-1",
+            title="Digital Marketing Manager",
+            company="Unilever",
+            location="Istanbul",
+            url="https://www.linkedin.com/jobs/view/u-1/",
+            description="Great role",
+        )
+        pf = pre_filter_job(
+            posting,
+            PreFilterConfig(filter_mode="auto_qualify"),
+            session=migrated_company_session,
+            user_id="default_user",
+        )
+        assert pf.passed is True
+        assert pf.reasons == []
+
+    def test_get_or_create_company_deduplicates_turkish_unicode_case(
+        self, migrated_company_session: Session
+    ) -> None:
+        from src.companies.qualifier import get_or_create_company
+
+        c1 = get_or_create_company(
+            migrated_company_session, "default_user", "Özak Global Holding"
+        )
+        c2 = get_or_create_company(
+            migrated_company_session, "default_user", "Özak Global Holding"
+        )
+        c3 = get_or_create_company(
+            migrated_company_session, "default_user", "özak global holding"
+        )
+        assert c1.id == c2.id == c3.id
+        rows = migrated_company_session.scalars(
+            select(Company).where(Company.user_id == "default_user")
+        ).all()
+        assert len(rows) == 1

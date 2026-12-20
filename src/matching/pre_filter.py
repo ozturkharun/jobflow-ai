@@ -42,7 +42,7 @@ def load_blacklisted_companies(
     companies = session.scalars(stmt).all()
     blocked: set[str] = set()
     for comp in companies:
-        if comp.is_blacklisted or (comp.notes and "blacklist" in comp.notes.lower()):
+        if comp.list_status == "blacklist" or comp.is_blacklisted:
             blocked.add(comp.name.strip().lower())
     return blocked
 

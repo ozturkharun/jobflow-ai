@@ -309,7 +309,7 @@ class TestResumeAndMatchingPipeline:
     def test_pre_filter_blocks_blacklisted_company_and_excluded_keyword(
         self, db_session: Session
     ) -> None:
-        db_session.add(Company(user_id="default_user", name="SpamCorp", notes="blacklist"))
+        db_session.add(Company(user_id="default_user", name="SpamCorp", list_status="blacklist", is_blacklisted=True, notes="blacklist"))
         db_session.commit()
 
         cfg = PreFilterConfig(excluded_title_keywords=["Intern"])
@@ -378,7 +378,7 @@ class TestScanOrchestratorEndToEnd:
         )
         upsert_candidate_profile(db_session, canonical, is_confirmed=False)
         confirm_candidate_profile(db_session)
-        db_session.add(Company(user_id="default_user", name="BlockedCo", notes="blacklist"))
+        db_session.add(Company(user_id="default_user", name="BlockedCo", list_status="blacklist", is_blacklisted=True, notes="blacklist"))
         db_session.commit()
 
         postings = [
