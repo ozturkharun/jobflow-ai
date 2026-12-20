@@ -87,6 +87,7 @@ class _MockEngine:
                 company="Acme",
                 url="https://www.linkedin.com/jobs/view/9901/",
                 is_easy_apply=True,
+                raw_metadata={"already_applied": self._already_applied},
                 description="Python role",
             )
         ]

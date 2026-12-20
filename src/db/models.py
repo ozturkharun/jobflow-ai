@@ -33,6 +33,7 @@ class Company(TimestampMixin, Base):
     website: Mapped[str | None] = mapped_column(String(500), nullable=True)
     industry: Mapped[str | None] = mapped_column(String(255), nullable=True)
     linkedin_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    logo_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_blacklisted: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=text("false")

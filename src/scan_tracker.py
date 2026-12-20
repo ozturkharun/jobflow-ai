@@ -28,6 +28,8 @@ def _default_progress() -> dict[str, int]:
         "warnings": 0,
         "errors": 0,
         "stalls": 0,
+        "ai_pending": 0,
+        "ai_completed": 0,
     }
 
 
@@ -69,8 +71,9 @@ class ScanLiveState:
 
     user_id: str
     run_id: int | None = None
-    status: Literal["idle", "running", "completed", "failed"] = "idle"
+    status: Literal["idle", "running", "completed", "failed", "cancelled"] = "idle"
     stage: str = "idle"
+    cancel_requested: bool = False
     current_step: str = ""
     current_url: str = ""
     current_job_title: str = ""
@@ -101,6 +104,7 @@ class ScanLiveState:
             "run_id": self.run_id,
             "status": self.status,
             "stage": self.stage,
+            "cancel_requested": self.cancel_requested,
             "current_step": self.current_step,
             "current_url": self.current_url,
             "current_job_title": self.current_job_title,
@@ -133,6 +137,20 @@ class ScanRunTracker:
         with self._lock:
             state = self._states.get(user_id)
             return state is not None and state.status == "running"
+
+    def request_cancel(self, user_id: str) -> bool:
+        with self._lock:
+            state = self._states.get(user_id)
+            if state is None or state.status != "running":
+                return False
+            state.cancel_requested = True
+            state.updated_at = _utcnow()
+            return True
+
+    def is_cancelled(self, user_id: str) -> bool:
+        with self._lock:
+            state = self._states.get(user_id)
+            return state is not None and state.cancel_requested
 
     def start_run(
         self,
@@ -257,7 +275,7 @@ class ScanRunTracker:
         self,
         user_id: str,
         *,
-        status: Literal["completed", "failed"] = "completed",
+        status: Literal["completed", "failed", "cancelled"] = "completed",
         message: str = "",
         error_message: str | None = None,
     ) -> dict[str, Any]:
@@ -273,16 +291,25 @@ class ScanRunTracker:
             state.updated_at = now
             if error_message is not None:
                 state.error_message = error_message
-            final_msg = message or (
-                f"Scan failed: {error_message}"
-                if status == "failed" and error_message
-                else ("Scan completed" if status == "completed" else "Scan failed")
-            )
+            if message:
+                final_msg = message
+            elif status == "failed" and error_message:
+                final_msg = f"Scan failed: {error_message}"
+            elif status == "cancelled":
+                final_msg = "Scan cancelled by user."
+            elif status == "completed":
+                final_msg = "Scan completed"
+            else:
+                final_msg = "Scan failed"
             state.current_step = final_msg
             state.events.append(
                 ScanEvent(
                     ts=now.isoformat(),
-                    level="error" if status == "failed" else "info",
+                    level=(
+                        "error"
+                        if status == "failed"
+                        else ("warn" if status == "cancelled" else "info")
+                    ),
                     stage=status,
                     message=final_msg,
                     url=state.current_url,

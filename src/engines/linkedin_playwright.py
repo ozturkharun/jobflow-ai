@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import random
 import re
@@ -168,11 +169,24 @@ class LinkedInPlaywrightEngine:
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
         self._last_company_url: str = ""
+        self._last_company_logo_url: str = ""
         self._progress_cb: Callable[..., None] | None = None
+        self._on_job_found_cb: Callable[[RawJobPosting], Any] | None = None
+        self._should_stop_cb: Callable[[], bool] | None = None
 
     def set_progress_callback(self, cb: Callable[..., None] | None) -> None:
         """Attach an optional callback `(level, stage, message, url=..., job_title=...)`."""
         self._progress_cb = cb
+
+    def set_stream_callbacks(
+        self,
+        *,
+        on_job_found: Callable[[RawJobPosting], Any] | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> None:
+        """Attach streaming discovery and cancellation callbacks for `search_jobs()`."""
+        self._on_job_found_cb = on_job_found
+        self._should_stop_cb = should_stop
 
     def _emit(
         self,
@@ -310,6 +324,8 @@ class LinkedInPlaywrightEngine:
 
     async def search_jobs(self, criteria: SearchCriteria) -> list[RawJobPosting]:
         """Search LinkedIn for new job postings matching criteria, skipping excluded IDs."""
+        on_job_found = getattr(self, "_on_job_found_cb", None)
+        should_stop = getattr(self, "_should_stop_cb", None)
         page = await self._get_page()
         excluded = set(criteria.exclude_external_ids)
         seen_ids: set[str] = set()
@@ -327,6 +343,9 @@ class LinkedInPlaywrightEngine:
         await self._clear_blocking_dialogs(page)
 
         for page_idx in range(max_pages):
+            if should_stop and should_stop():
+                self._emit("info", "searching", "Scan cancelled by user.", url=page.url)
+                break
             if len(postings) >= criteria.limit:
                 break
 
@@ -405,14 +424,34 @@ class LinkedInPlaywrightEngine:
 
         if self.fetch_descriptions and postings:
             for idx, posting in enumerate(postings):
+                if should_stop and should_stop():
+                    self._emit("info", "fetching_detail", "Scan cancelled by user.", url=page.url)
+                    break
                 if idx > 0:
                     await asyncio.sleep(random.uniform(1.0, 2.0))
                 self._last_company_url = ""
+                self._last_company_logo_url = ""
                 desc, clicked = await self.fetch_job_details(posting.url)
                 posting.description = desc
                 posting.raw_metadata["show_more_clicked"] = clicked
                 if getattr(self, "_last_company_url", ""):
                     posting.company_url = self._last_company_url
+                if not getattr(posting, "company_logo_url", "") and getattr(
+                    self, "_last_company_logo_url", ""
+                ):
+                    self._set_posting_logo(posting, self._last_company_logo_url)
+                if on_job_found is not None:
+                    maybe_coro = on_job_found(posting)
+                    if inspect.isawaitable(maybe_coro):
+                        await maybe_coro
+        elif on_job_found is not None and postings:
+            for posting in postings:
+                if should_stop and should_stop():
+                    self._emit("info", "searching", "Scan cancelled by user.", url=page.url)
+                    break
+                maybe_coro = on_job_found(posting)
+                if inspect.isawaitable(maybe_coro):
+                    await maybe_coro
 
         return postings
 
@@ -457,20 +496,21 @@ class LinkedInPlaywrightEngine:
 
             text_lower = raw_text.lower()
             is_easy_apply = "easy apply" in text_lower or "kolay başvuru" in text_lower
+            logo_url = await self._extract_logo_from_container(card)
 
-            results.append(
-                RawJobPosting(
-                    external_job_id=job_id,
-                    source="linkedin",
-                    title=title,
-                    company=company,
-                    location=location,
-                    url=f"https://www.linkedin.com/jobs/view/{job_id}/",
-                    is_easy_apply=is_easy_apply,
-                    description="",
-                    raw_metadata={"view": "sdui_authenticated"},
-                )
+            posting = RawJobPosting(
+                external_job_id=job_id,
+                source="linkedin",
+                title=title,
+                company=company,
+                location=location,
+                url=f"https://www.linkedin.com/jobs/view/{job_id}/",
+                is_easy_apply=is_easy_apply,
+                description="",
+                raw_metadata={"view": "sdui_authenticated"},
             )
+            self._set_posting_logo(posting, logo_url)
+            results.append(posting)
         return results
 
     async def _parse_public_cards(
@@ -511,21 +551,22 @@ class LinkedInPlaywrightEngine:
                 if href.startswith("/")
                 else (href.split("?")[0] or f"https://www.linkedin.com/jobs/view/{job_id}/")
             )
+            logo_url = await self._extract_logo_from_container(card)
 
-            results.append(
-                RawJobPosting(
-                    external_job_id=job_id,
-                    source="linkedin",
-                    title=title or "Unknown Title",
-                    company=company or "Unknown Company",
-                    location=location,
-                    url=href.split("?")[0] if href else f"https://www.linkedin.com/jobs/view/{job_id}/",
-                    is_easy_apply=is_easy_apply,
-                    description="",
-                    posted_at=posted_at or None,
-                    raw_metadata={"view": "public"},
-                )
+            posting = RawJobPosting(
+                external_job_id=job_id,
+                source="linkedin",
+                title=title or "Unknown Title",
+                company=company or "Unknown Company",
+                location=location,
+                url=href.split("?")[0] if href else f"https://www.linkedin.com/jobs/view/{job_id}/",
+                is_easy_apply=is_easy_apply,
+                description="",
+                posted_at=posted_at or None,
+                raw_metadata={"view": "public"},
             )
+            self._set_posting_logo(posting, logo_url)
+            results.append(posting)
         return results
 
     async def _parse_authenticated_cards(
@@ -574,21 +615,56 @@ class LinkedInPlaywrightEngine:
                 if href.startswith("/")
                 else (href.split("?")[0] or f"https://www.linkedin.com/jobs/view/{job_id}/")
             )
+            logo_url = await self._extract_logo_from_container(card)
 
-            results.append(
-                RawJobPosting(
-                    external_job_id=job_id,
-                    source="linkedin",
-                    title=title or "Unknown Title",
-                    company=company or "Unknown Company",
-                    location=location,
-                    url=full_url,
-                    is_easy_apply=is_easy_apply,
-                    description="",
-                    raw_metadata={"view": "authenticated"},
-                )
+            posting = RawJobPosting(
+                external_job_id=job_id,
+                source="linkedin",
+                title=title or "Unknown Title",
+                company=company or "Unknown Company",
+                location=location,
+                url=full_url,
+                is_easy_apply=is_easy_apply,
+                description="",
+                raw_metadata={"view": "authenticated"},
             )
+            self._set_posting_logo(posting, logo_url)
+            results.append(posting)
         return results
+
+    @staticmethod
+    def _set_posting_logo(posting: RawJobPosting, logo_url: str) -> None:
+        if logo_url and hasattr(posting, "company_logo_url"):
+            posting.company_logo_url = logo_url
+
+    async def _extract_logo_from_container(self, container: Locator | Page) -> str:
+        """Extract a non-placeholder company logo URL from a job card or detail header."""
+        selector = (
+            'img[src*="media.licdn.com/dms/image"], '
+            'img[src*="company-logo"], '
+            'img.ivm-view-attr__img--centered, '
+            'img.artdeco-entity-image, '
+            'img[data-delayed-url*="media.licdn.com"]'
+        )
+        try:
+            imgs = container.locator(selector)
+            count = await imgs.count()
+            for idx in range(min(count, 4)):
+                img = imgs.nth(idx)
+                src = (await img.get_attribute("src")) or (
+                    await img.get_attribute("data-delayed-url")
+                ) or ""
+                src = src.strip()
+                if not src or src.startswith("data:"):
+                    continue
+                lower = src.lower()
+                if any(tok in lower for tok in ("ghost", "placeholder", "default-avatar")):
+                    continue
+                if lower.startswith("http://") or lower.startswith("https://"):
+                    return src
+        except Exception:
+            pass
+        return ""
 
     async def _extract_company_url(self, page: Page) -> str:
         """Extract canonical LinkedIn company URL from the current job page."""
@@ -627,6 +703,15 @@ class LinkedInPlaywrightEngine:
             )
 
         company_url = await self._extract_company_url(page)
+        top_card = page.locator(
+            ".jobs-unified-top-card, "
+            ".job-details-jobs-unified-top-card__container--two-pane, "
+            "main"
+        ).first
+        logo_url = await self._extract_logo_from_container(top_card)
+        if not logo_url:
+            logo_url = await self._extract_logo_from_container(page)
+        self._last_company_logo_url = logo_url
 
         desc_loc = page.locator(
             'span[data-testid="expandable-text-box"], '

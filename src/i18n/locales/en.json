@@ -129,7 +129,11 @@
       "live_recommended": "Recommended",
       "live_issues": "Warnings/Errors",
       "live_elapsed": "Elapsed",
-      "live_no_events": "Starting scan..."
+      "live_no_events": "Starting scan...",
+      "live_stop_btn": "Stop Scan",
+      "live_stopping": "Stopping...",
+      "live_cancelled": "Cancelled",
+      "live_ai_scoring": "Scoring..."
     },
     "jobs": {
       "filter_all": "All",

@@ -103,6 +103,7 @@ def get_or_create_company(
     name: str,
     *,
     linkedin_url: str | None = None,
+    logo_url: str | None = None,
 ) -> Company:
     """Look up a Company by `(user_id, name)` case-insensitively or create one in `idle` state."""
     cleaned = name.strip()
@@ -117,13 +118,17 @@ def get_or_create_company(
             user_id=user_id,
             name=cleaned,
             linkedin_url=linkedin_url or None,
+            logo_url=logo_url or None,
             list_status="neutral",
             enrichment_status="idle",
         )
         session.add(comp)
         session.flush()
-    elif linkedin_url and not comp.linkedin_url:
-        comp.linkedin_url = linkedin_url
+    else:
+        if linkedin_url and not comp.linkedin_url:
+            comp.linkedin_url = linkedin_url
+        if logo_url and not comp.logo_url:
+            comp.logo_url = logo_url
     return comp
 
 

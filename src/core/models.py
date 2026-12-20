@@ -43,6 +43,7 @@ class RawJobPosting(BaseModel):
     title: str
     company: str
     company_url: str = ""
+    company_logo_url: str = ""
     location: str = ""
     url: str
     is_easy_apply: bool = False

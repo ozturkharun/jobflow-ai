@@ -1473,6 +1473,7 @@ def create_app() -> FastAPI:
                             "is_whitelisted": comp_obj.is_whitelisted,
                             "is_blacklisted": comp_obj.is_blacklisted,
                             "linkedin_url": comp_obj.linkedin_url,
+                            "logo_url": comp_obj.logo_url,
                             "company_profile_json": comp_obj.company_profile_json,
                             "notes": comp_obj.notes,
                             "ai_score": comp_obj.ai_score,
@@ -1949,6 +1950,13 @@ def create_app() -> FastAPI:
     ) -> dict[str, Any]:
         return get_scan_tracker().get_live_dict(user_id)
 
+    @app.post("/api/scan/cancel")
+    async def cancel_scan(
+        user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        requested = get_scan_tracker().request_cancel(user_id)
+        return {"status": "cancelling" if requested else "idle"}
+
     @app.get("/api/scan/runs/{run_id}/events")
     async def get_scan_run_events(
         run_id: int,
@@ -2075,6 +2083,7 @@ def create_app() -> FastAPI:
                     "is_whitelisted": c.is_whitelisted,
                     "enrichment_status": c.enrichment_status,
                     "linkedin_url": c.linkedin_url,
+                    "logo_url": c.logo_url,
                     "company_profile_json": c.company_profile_json,
                     "notes": c.notes,
                     "ai_score": c.ai_score,
@@ -2329,6 +2338,7 @@ def create_app() -> FastAPI:
                             dry_run=settings.dry_run,
                             user_id=user_id,
                             tracker=tracker,
+                            session_factory=factory,
                         )
                         await orch.run_scan(criteria)
                     if not has_engine_override:

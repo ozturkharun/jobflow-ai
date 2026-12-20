@@ -709,6 +709,24 @@
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
+
+    @media (max-width: 640px) {
+      header {
+        position: static;
+        padding: 8px 12px;
+      }
+      .header-inner {
+        gap: 8px;
+      }
+      .tabs {
+        gap: 6px;
+      }
+      .tabs .tab-btn,
+      .tabs button.sm {
+        padding: 6px 9px;
+        font-size: 12px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -726,10 +744,7 @@
           <span data-i18n="ui.tabs.notifications">Notifications &amp; Memory</span> (<span id="notifCount">0</span>)
         </button>
         <button id="nav-settings" class="secondary tab-btn" onclick="showTab('settings')" data-i18n="ui.tabs.settings">Company Rules &amp; Settings</button>
-        <select id="langSelect" class="lang-select" onchange="changeLanguage(this.value)" aria-label="Language">
-          <option value="en">English</option>
-          <option value="tr">Türkçe</option>
-        </select>
+        <button id="langToggleBtn" type="button" class="secondary sm" onclick="toggleLanguage()" title="Switch language" aria-label="Switch language">EN</button>
         <button id="themeToggleBtn" class="ghost sm" onclick="toggleTheme()">🌙 Dark</button>
         <button id="logoutBtn" class="ghost sm hidden" onclick="logoutUser()" data-i18n="ui.header.logout">Sign Out</button>
       </nav>
@@ -877,19 +892,23 @@
       </div>
 
       <div id="scanLivePanel" class="card hidden">
-        <div class="card-header">
+        <div class="card-header" style="flex-wrap: wrap; gap: 8px;">
           <h3 class="card-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
             <span data-i18n="ui.scan.live_title">Live Scan Progress</span>
             <span id="scanLiveStatusBadge" class="badge badge-blue">...</span>
           </h3>
-          <div class="row" style="gap: 6px; align-items: center;">
+          <div class="row" style="gap: 6px; align-items: center; flex-wrap: wrap;">
             <span id="scanLiveElapsed" class="badge">00:00</span>
             <span id="scanLiveStallBadge" class="badge badge-amber hidden"></span>
+            <button id="stopScanBtn" type="button" class="danger sm hidden" onclick="cancelLiveScan()" data-i18n="ui.scan.live_stop_btn">Stop Scan</button>
             <button id="copyScanReportBtn" type="button" class="secondary sm" onclick="copyScanLiveReport()" data-i18n="ui.scan.live_copy_report">Copy Report</button>
             <button type="button" class="ghost sm" onclick="closeScanLivePanel()" title="Close" aria-label="Close">✕</button>
           </div>
         </div>
-        <div id="scanLiveMetrics" class="row" style="gap: 8px; flex-wrap: wrap; margin-bottom: 10px;"></div>
+        <div id="scanLiveProgressWrap" style="height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-bottom: 10px;">
+          <div id="scanLiveProgressBar" style="height: 100%; width: 0%; background: var(--primary); border-radius: 999px; transition: width 0.3s ease, background 0.3s ease;"></div>
+        </div>
+        <div id="scanLiveMetrics" class="row" style="gap: 6px; flex-wrap: wrap; margin-bottom: 10px;"></div>
         <div id="scanLiveCurrentStep" style="font-size: 13px; color: var(--text-soft); margin-bottom: 10px; word-break: break-word;"></div>
         <div id="scanLiveEvents" style="max-height: 220px; overflow-y: auto; font-family: monospace; font-size: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;"></div>
       </div>
@@ -1279,16 +1298,20 @@
         const res = await fetch("/api/i18n/locales");
         if (!res.ok) return;
         const data = await res.json();
-        const supported = Array.isArray(data.supported) ? data.supported : [];
-        if (supported.length) {
-          const sel = document.getElementById("langSelect");
-          sel.innerHTML = supported.map(l => `<option value="${escapeHtml(l.code)}">${escapeHtml(l.name)}</option>`).join("");
-        }
         if (!localStorage.getItem("jobflow_lang") && data.default) {
           currentLang = data.default;
         }
-        document.getElementById("langSelect").value = currentLang;
       } catch (_) {}
+    }
+
+    function updateLangToggleButton() {
+      const btn = document.getElementById("langToggleBtn");
+      if (!btn) return;
+      const isTr = currentLang === "tr";
+      btn.textContent = isTr ? "TR" : "EN";
+      const label = isTr ? "Dili değiştir (EN)" : "Switch language (TR)";
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
     }
 
     async function loadLocale(lang) {
@@ -1299,8 +1322,7 @@
         currentLang = data.lang || lang;
         i18nMessages = data.messages || {};
         localStorage.setItem("jobflow_lang", currentLang);
-        const sel = document.getElementById("langSelect");
-        if (sel) sel.value = currentLang;
+        updateLangToggleButton();
         applyTranslations();
       } catch (_) {}
     }
@@ -1356,6 +1378,14 @@
 
     async function changeLanguage(lang) {
       await loadLocale(lang);
+    }
+
+    async function setLanguage(lang) {
+      await loadLocale(lang);
+    }
+
+    async function toggleLanguage() {
+      await setLanguage(currentLang === "tr" ? "en" : "tr");
     }
 
     function escapeHtml(val) {
@@ -1551,8 +1581,34 @@
       document.getElementById("authCard").classList.remove("hidden");
     }
 
+    function isScanCurrentlyRunning() {
+      return Boolean(lastScanLiveData && lastScanLiveData.status === "running");
+    }
+
+    function createLogoFallback(initial, size) {
+      const span = document.createElement("span");
+      span.style.cssText = `width:${size}px;height:${size}px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:${Math.max(11, Math.round(size * 0.42))}px;color:var(--text-soft);flex-shrink:0;`;
+      span.textContent = initial || "?";
+      return span;
+    }
+
+    function companyLogoHtml(name, logoUrl, size = 36) {
+      const cleanName = String(name || "").trim();
+      const initial = cleanName ? cleanName.charAt(0).toUpperCase() : "?";
+      const url = String(logoUrl || "").trim();
+      if (/^https?:\/\//i.test(url)) {
+        return `<img src="${escapeHtml(url)}" alt="${escapeHtml(cleanName)}" loading="lazy" style="width:${size}px;height:${size}px;border-radius:8px;object-fit:contain;background:#fff;border:1px solid var(--border);flex-shrink:0;" onerror="this.replaceWith(createLogoFallback('${escapeHtml(initial)}', ${size}))" />`;
+      }
+      return `<span style="width:${size}px;height:${size}px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:${Math.max(11, Math.round(size * 0.42))}px;color:var(--text-soft);flex-shrink:0;">${escapeHtml(initial)}</span>`;
+    }
+
     function scoreBadgeHtml(score) {
-      if (score === null || score === undefined) return "";
+      if (score === null || score === undefined) {
+        if (isScanCurrentlyRunning()) {
+          return `<span class="badge badge-blue"><span class="spinner"></span> ${escapeHtml(t("ui.scan.live_ai_scoring", {}, "Scoring..."))}</span>`;
+        }
+        return "";
+      }
       const n = Math.round(Number(score));
       const cls = n >= 75 ? "badge-green" : n >= 50 ? "badge-amber" : "badge-red";
       return `<span class="badge ${cls}">${escapeHtml(t("ui.jobs.match_score_label", {}, "Job Match"))}: ${n}</span>`;
@@ -1582,7 +1638,13 @@
 
     function companyScoreBadgeHtml(j) {
       const aiOn = companyAiEnabled || Boolean((currentCompanyPolicy.whitelist_prompt || "").trim() || (currentCompanyPolicy.blacklist_prompt || "").trim());
-      if (!aiOn || !j.company || j.company.ai_score === null || j.company.ai_score === undefined) return "";
+      if (!aiOn || !j.company) return "";
+      if (j.company.ai_score === null || j.company.ai_score === undefined) {
+        if (isScanCurrentlyRunning()) {
+          return `<span class="badge"><span class="spinner"></span></span>`;
+        }
+        return "";
+      }
       const s = Number(j.company.ai_score);
       const cls = companyScoreBadgeClass(s);
       const conf = j.company.ai_confidence;
@@ -1790,17 +1852,20 @@
         return `
           <div class="card">
             <div class="row" style="justify-content: space-between; align-items: flex-start;">
-              <div style="flex: 1 1 260px; min-width: 0;">
-                <div class="row" style="gap: 8px; align-items: center;">
-                  <a href="${jobUrl}" target="_blank" rel="noopener noreferrer" style="font-size: 16px; font-weight: 700;">${escapeHtml(j.title)} ↗</a>
-                  ${scoreBadgeHtml(j.score)}
-                  ${jobPrimaryStatusBadgeHtml(j)}
-                </div>
-                <div class="row" style="gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; font-size: 13px; color: var(--text-soft);">
-                  <strong>${escapeHtml(j.company_name || "")}</strong>
-                  ${companyScoreBadgeHtml(j)}
-                  ${applyTypeBadgeHtml(j.apply_type)}
-                  ${j.location ? `<span class="muted">• ${escapeHtml(j.location)}</span>` : ""}
+              <div class="row" style="gap: 10px; align-items: flex-start; flex: 1 1 260px; min-width: 0; flex-wrap: nowrap;">
+                ${companyLogoHtml(j.company_name, j.company?.logo_url, 36)}
+                <div style="flex: 1; min-width: 0;">
+                  <div class="row" style="gap: 8px; align-items: center;">
+                    <a href="${jobUrl}" target="_blank" rel="noopener noreferrer" style="font-size: 16px; font-weight: 700;">${escapeHtml(j.title)} ↗</a>
+                    ${scoreBadgeHtml(j.score)}
+                    ${jobPrimaryStatusBadgeHtml(j)}
+                  </div>
+                  <div class="row" style="gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; font-size: 13px; color: var(--text-soft);">
+                    <strong>${escapeHtml(j.company_name || "")}</strong>
+                    ${companyScoreBadgeHtml(j)}
+                    ${applyTypeBadgeHtml(j.apply_type)}
+                    ${j.location ? `<span class="muted">• ${escapeHtml(j.location)}</span>` : ""}
+                  </div>
                 </div>
               </div>
               <div class="row">
@@ -3389,7 +3454,8 @@
         : "";
       return `
         <div class="list-row">
-          <div class="row" style="gap: 6px; min-width: 0; flex: 1 1 140px; flex-wrap: wrap;">
+          <div class="row" style="gap: 6px; min-width: 0; flex: 1 1 140px; flex-wrap: wrap; align-items: center;">
+            ${companyLogoHtml(c.name, c.logo_url, 24)}
             <strong>${escapeHtml(c.name)}</strong>
             ${scoreBadge}
             ${confBadge}
@@ -3650,6 +3716,9 @@
     let scanLivePollTimer = null;
     let lastScanLiveData = null;
     let scanLiveWasRunning = false;
+    let lastSeenProcessed = -1;
+    let lastSeenNewJobs = -1;
+    let lastSeenAiCompleted = -1;
 
     function formatDurationMMSS(secs) {
       const total = Math.max(0, Math.floor(Number(secs) || 0));
@@ -3672,6 +3741,15 @@
 
     function closeScanLivePanel() {
       document.getElementById("scanLivePanel")?.classList.add("hidden");
+    }
+
+    async function cancelLiveScan() {
+      const stopBtn = document.getElementById("stopScanBtn");
+      if (stopBtn) {
+        stopBtn.disabled = true;
+        stopBtn.innerHTML = `<span class="spinner"></span> ${escapeHtml(t("ui.scan.live_stopping", {}, "Stopping..."))}`;
+      }
+      await api("/api/scan/cancel", { method: "POST" });
     }
 
     async function copyScanLiveReport() {
@@ -3709,11 +3787,44 @@
       const statusMap = {
         running: { cls: "badge-blue", label: t("ui.scan.live_running", {}, "Scanning...") },
         completed: { cls: "badge-green", label: t("ui.scan.live_completed", {}, "Completed") },
+        cancelled: { cls: "badge-amber", label: t("ui.scan.live_cancelled", {}, "Cancelled") },
         failed: { cls: "badge-red", label: t("ui.scan.live_failed", {}, "Failed") }
       };
       const st = statusMap[data.status] || { cls: "badge", label: data.status || "idle" };
       badgeEl.className = `badge ${st.cls}`;
       badgeEl.textContent = st.label;
+
+      const stopBtn = document.getElementById("stopScanBtn");
+      if (stopBtn) {
+        if (data.status === "running") {
+          stopBtn.classList.remove("hidden");
+          if (data.cancel_requested) {
+            stopBtn.disabled = true;
+            stopBtn.innerHTML = `<span class="spinner"></span> ${escapeHtml(t("ui.scan.live_stopping", {}, "Stopping..."))}`;
+          } else {
+            stopBtn.disabled = false;
+            stopBtn.textContent = t("ui.scan.live_stop_btn", {}, "Stop Scan");
+          }
+        } else {
+          stopBtn.classList.add("hidden");
+        }
+      }
+
+      const p = data.progress || {};
+      const barEl = document.getElementById("scanLiveProgressBar");
+      if (barEl) {
+        const foundCnt = Number(p.found ?? 0);
+        const procCnt = Number(p.processed ?? 0);
+        const pct = foundCnt > 0 ? Math.min(100, Math.round((procCnt / foundCnt) * 100)) : (data.status === "completed" ? 100 : 0);
+        barEl.style.width = `${pct}%`;
+        barEl.style.background = data.status === "completed"
+          ? "var(--success, #22c55e)"
+          : data.status === "failed"
+            ? "var(--danger)"
+            : data.status === "cancelled"
+              ? "var(--amber)"
+              : "var(--primary)";
+      }
 
       if (elapsedEl) {
         elapsedEl.textContent = `${t("ui.scan.live_elapsed", {}, "Elapsed")}: ${formatDurationMMSS(data.elapsed_seconds)}`;
@@ -3728,7 +3839,6 @@
         }
       }
 
-      const p = data.progress || {};
       const issues = Number(p.warnings || 0) + Number(p.errors || 0) + Number(p.stalls || 0);
       const issuesCls = Number(p.errors || 0) > 0 ? "badge-red" : issues > 0 ? "badge-amber" : "badge";
       metricsEl.innerHTML = `
@@ -3764,7 +3874,7 @@
           const lvl = String(ev.level || "info").toLowerCase();
           const clr = levelColor[lvl] || "var(--text-soft)";
           const jobPart = ev.job_title ? ` (${escapeHtml(ev.job_title)})` : "";
-          return `<div style="padding: 2px 0; border-bottom: 1px solid rgba(128,128,128,0.12);">
+          return `<div style="padding: 3px 0 3px 8px; border-left: 2px solid ${clr}; border-bottom: 1px solid rgba(128,128,128,0.12); word-break: break-word;">
             <span class="muted">[${escapeHtml(hhmmss || "--:--:--")}]</span>
             <span style="color:${clr}; font-weight:700;">[${escapeHtml(lvl.toUpperCase())}]</span>
             <span class="muted">[${escapeHtml(ev.stage || "")}]</span>
@@ -3793,13 +3903,32 @@
       if (data.status === "running") {
         scanLiveWasRunning = true;
         setScanTriggerRunning(true);
+        const p = data.progress || {};
+        const curProc = Number(p.processed ?? 0);
+        const curNew = Number(p.new_jobs ?? 0);
+        const curAi = Number(p.ai_completed ?? 0);
+        if (
+          (lastSeenProcessed >= 0 && curProc > lastSeenProcessed) ||
+          (lastSeenNewJobs >= 0 && curNew > lastSeenNewJobs) ||
+          (lastSeenAiCompleted >= 0 && curAi > lastSeenAiCompleted)
+        ) {
+          loadJobs();
+        }
+        lastSeenProcessed = curProc;
+        lastSeenNewJobs = curNew;
+        lastSeenAiCompleted = curAi;
         scanLivePollTimer = setTimeout(pollScanLive, 1500);
       } else {
         setScanTriggerRunning(false);
+        lastSeenProcessed = -1;
+        lastSeenNewJobs = -1;
+        lastSeenAiCompleted = -1;
         if (scanLiveWasRunning) {
           scanLiveWasRunning = false;
           if (data.status === "completed") {
             showToast(t("ui.toast.scan_done", {}, "Scan completed."), "success");
+          } else if (data.status === "cancelled") {
+            showToast(t("ui.scan.live_cancelled", {}, "Cancelled"), "info");
           } else if (data.status === "failed") {
             showToast(data.current_step || t("ui.scan.live_failed", {}, "Failed"), "error");
           }
@@ -3850,6 +3979,9 @@
         });
         if (res.ok) {
           scanLiveWasRunning = true;
+          lastSeenProcessed = -1;
+          lastSeenNewJobs = -1;
+          lastSeenAiCompleted = -1;
           document.getElementById("scanLivePanel")?.classList.remove("hidden");
           await pollScanLive();
         } else {

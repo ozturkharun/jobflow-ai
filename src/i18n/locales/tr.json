@@ -129,7 +129,11 @@
       "live_recommended": "Önerilen",
       "live_issues": "Uyarı/Hata",
       "live_elapsed": "Süre",
-      "live_no_events": "Tarama başlatılıyor..."
+      "live_no_events": "Tarama başlatılıyor...",
+      "live_stop_btn": "Taramayı Durdur",
+      "live_stopping": "Durduruluyor...",
+      "live_cancelled": "Durduruldu",
+      "live_ai_scoring": "Puanlanıyor..."
     },
     "jobs": {
       "filter_all": "Tümü",
