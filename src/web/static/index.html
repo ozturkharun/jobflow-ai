@@ -2538,9 +2538,8 @@
         const isCompEnriching = j.company && j.company.enrichment_status === "enriching";
         const primaryActionHtml = isOpen
           ? (j.apply_type === "external"
-            ? `<a class="btn-link secondary sm" href="${jobUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;height:32px;padding:0 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:12px;font-weight:600;text-decoration:none;">${escapeHtml(t("ui.jobs.open_external_btn", {}, "Apply on Site ↗"))}</a>
-               <button class="success sm" onclick="markJobApplied(${j.id})">${escapeHtml(t("ui.jobs.mark_applied_btn", {}, "Mark Applied"))}</button>`
-            : `<button class="success sm" onclick="openApplyModal(${j.id})">${escapeHtml(t("ui.jobs.choose_cv_apply_btn", {}, "Choose CV & Apply"))}</button>`)
+            ? `<button class="success sm" onclick="markJobApplied(${j.id})">${escapeHtml(t("ui.jobs.mark_applied_btn", {}, "Mark Applied"))}</button>`
+            : `<button class="success sm" onclick="openApplyModal(${j.id})">${escapeHtml(t("ui.jobs.choose_cv_apply_btn", {}, "Easy Apply"))}</button>`)
           : "";
         const skipBtnHtml = (j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED")
           ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>`
