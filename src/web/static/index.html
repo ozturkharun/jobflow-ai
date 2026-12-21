@@ -3345,7 +3345,7 @@
     let aiSettingsState = {
       apis: [],
       max_apis: 10,
-      feature_order: ["cv_parser", "company_qualifier", "job_matcher", "cv_tailor", "form_filler", "translator"],
+      feature_order: ["cv_parser", "company_qualifier", "job_matcher", "translator", "cv_tailor", "form_filler"],
       features: {},
       web_search_providers: { gemini: "google_search", openai: "web_search", anthropic: "web_search" }
     };
@@ -3863,13 +3863,73 @@
       aiSettingsState.features[feat].settings[key] = val;
     }
 
+    const PROVIDER_DEFAULT_MODELS = {
+      gemini: ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.5-pro", "gemini-2.0-flash", "gemini-3.5-flash"],
+      openai: ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "o3-mini"],
+      anthropic: ["claude-3-5-haiku-latest", "claude-3-5-sonnet-latest", "claude-3-7-sonnet-latest"],
+      ollama: ["llama3.1", "llama3.2", "qwen2.5", "mistral"],
+      other: ["gpt-4o-mini"]
+    };
+    const MODEL_MANUAL_VALUE = "__manual__";
+    const apiScannedModels = {};
+    const apiAutoScannedSet = new Set();
+    const featureManualModelMode = {};
+
+    function getAvailableModelsForApi(selectedApi, currentVal) {
+      const apiId = selectedApi?.id || "";
+      const prov = (selectedApi?.provider || "gemini").toLowerCase();
+      const base = (apiId && Array.isArray(apiScannedModels[apiId]) && apiScannedModels[apiId].length)
+        ? apiScannedModels[apiId]
+        : (PROVIDER_DEFAULT_MODELS[prov] || ["gpt-4o-mini"]);
+      const out = [];
+      const seen = new Set();
+      const pushUnique = (m) => {
+        const clean = String(m || "").trim();
+        if (clean && !seen.has(clean)) {
+          seen.add(clean);
+          out.push(clean);
+        }
+      };
+      const cur = String(currentVal || "").trim();
+      if (cur && !base.includes(cur)) pushUnique(cur);
+      base.forEach(pushUnique);
+      return out;
+    }
+
+    function onFeatureModelSelectChange(feat, fieldKey, val) {
+      const modeKey = `${feat}:${fieldKey}`;
+      if (!aiSettingsState.features[feat]) aiSettingsState.features[feat] = { settings: {} };
+      if (val === MODEL_MANUAL_VALUE) {
+        featureManualModelMode[modeKey] = true;
+        renderAIFeatures();
+        setTimeout(() => {
+          const inp = document.getElementById(`manualModel-${feat}-${fieldKey}`);
+          if (inp) inp.focus();
+        }, 0);
+        return;
+      }
+      featureManualModelMode[modeKey] = false;
+      aiSettingsState.features[feat][fieldKey] = val;
+      renderAIFeatures();
+    }
+
     function openFeatureFallback(feat) {
       featureFallbackOpen[feat] = true;
+      if (!aiSettingsState.features[feat]) aiSettingsState.features[feat] = { settings: {} };
+      const fc = aiSettingsState.features[feat];
+      if (!(fc.fallback_model || "").trim()) {
+        const apis = aiSettingsState.apis || [];
+        const selectedApi = apis.find(a => a.id === fc.api_id) || apis[0] || { id: "", provider: "gemini" };
+        const models = getAvailableModelsForApi(selectedApi, "");
+        const preferred = models.find(m => m !== fc.model) || models[0] || "";
+        fc.fallback_model = preferred;
+      }
       renderAIFeatures();
     }
 
     function removeFeatureFallback(feat) {
       featureFallbackOpen[feat] = false;
+      featureManualModelMode[`${feat}:fallback_model`] = false;
       if (!aiSettingsState.features[feat]) aiSettingsState.features[feat] = { settings: {} };
       aiSettingsState.features[feat].fallback_model = "";
       aiSettingsState.features[feat].fallback_thinking_level = "default";
@@ -3886,19 +3946,24 @@
       });
 
       const apis = aiSettingsState.apis || [];
-      const order = aiSettingsState.feature_order || ["cv_parser", "company_qualifier", "job_matcher", "cv_tailor", "form_filler", "translator"];
+      const order = aiSettingsState.feature_order || ["cv_parser", "company_qualifier", "job_matcher", "translator", "cv_tailor", "form_filler"];
       const wsProviders = aiSettingsState.web_search_providers || { gemini: "google_search", openai: "web_search", anthropic: "web_search" };
+      const manualOptLabel = t("ui.prefs.model_manual_option", {}, "Manual (Enter custom model)...");
+      const manualPlaceholder = t("ui.prefs.model_manual_placeholder", {}, "Enter model name (e.g. gemini-2.5-pro)");
 
       container.innerHTML = order.map(feat => {
-        const fc = aiSettingsState.features[feat] || {
-          api_id: apis[0]?.id || "",
-          model: "",
-          fallback_model: "",
-          thinking_level: "default",
-          fallback_thinking_level: "default",
-          web_search: feat === "company_qualifier",
-          settings: {}
-        };
+        if (!aiSettingsState.features[feat]) {
+          aiSettingsState.features[feat] = {
+            api_id: apis[0]?.id || "",
+            model: "",
+            fallback_model: "",
+            thinking_level: "default",
+            fallback_thinking_level: "default",
+            web_search: feat === "company_qualifier",
+            settings: {}
+          };
+        }
+        const fc = aiSettingsState.features[feat];
         const selectedApi = apis.find(a => a.id === fc.api_id) || apis[0] || { id: "", index: 1, provider: "gemini", label: "" };
         const selectedProvider = selectedApi.provider || "gemini";
         const wsType = wsProviders[selectedProvider] || null;
@@ -3906,9 +3971,19 @@
           ? t("ui.prefs.google_search", {}, "Google Search Grounding")
           : t("ui.prefs.web_search", {}, "Web Search");
 
-        const modelsList = featureScannedModels[feat] || [];
+        const isPrimaryManual = Boolean(featureManualModelMode[`${feat}:model`]);
+        const primaryModels = getAvailableModelsForApi(selectedApi, isPrimaryManual ? "" : fc.model);
+        if (!isPrimaryManual && !(fc.model || "").trim() && primaryModels.length) {
+          fc.model = primaryModels[0];
+        }
+        const isFallbackManual = Boolean(featureManualModelMode[`${feat}:fallback_model`]);
+        const hasFallback = Boolean((fc.fallback_model || "").trim()) || Boolean(featureFallbackOpen[feat]) || isFallbackManual;
+        const fallbackModels = hasFallback ? getAvailableModelsForApi(selectedApi, isFallbackManual ? "" : fc.fallback_model) : [];
+        if (hasFallback && !isFallbackManual && !(fc.fallback_model || "").trim() && fallbackModels.length) {
+          fc.fallback_model = fallbackModels[0];
+        }
+
         const isOpen = openSet.has(feat);
-        const hasFallback = Boolean((fc.fallback_model || "").trim()) || Boolean(featureFallbackOpen[feat]);
         const title = t(`ui.prefs.feature_${feat}_title`, {}, feat);
         const desc = t(`ui.prefs.feature_${feat}_desc`, {}, "");
         const summaryPill = `${formatApiDisplayName(selectedApi, Math.max(0, apis.indexOf(selectedApi)))}${fc.model ? ` • ${fc.model}` : ""}`;
@@ -3934,27 +4009,30 @@
                 </div>
                 <div class="field">
                   <label>${escapeHtml(t("ui.settings.model_label", {}, "Model"))}</label>
-                  <div style="position: relative; display: flex; align-items: center;">
-                    <input
-                      type="text"
-                      list="aiModels-${escapeHtml(feat)}"
-                      value="${escapeHtml(fc.model || "")}"
-                      oninput="updateFeatureField('${feat}', 'model', this.value)"
-                      placeholder="gemini-3.5-flash, gpt-4o-mini..."
-                      style="padding-right: 36px;"
-                    />
+                  <div style="display: flex; gap: 6px; align-items: center;">
+                    <select style="flex: 1; min-width: 0;" onchange="onFeatureModelSelectChange('${feat}', 'model', this.value)">
+                      ${primaryModels.map(m => `<option value="${escapeHtml(m)}" ${!isPrimaryManual && fc.model === m ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}
+                      <option value="${MODEL_MANUAL_VALUE}" ${isPrimaryManual ? "selected" : ""}>${escapeHtml(manualOptLabel)}</option>
+                    </select>
                     <button
                       type="button"
-                      class="ghost sm"
+                      class="secondary sm"
                       onclick="scanFeatureModels('${feat}')"
                       title="${escapeHtml(t("ui.settings.scan_models_btn", {}, "Scan Models"))}"
                       aria-label="${escapeHtml(t("ui.settings.scan_models_btn", {}, "Scan Models"))}"
-                      style="position: absolute; right: 4px; top: 50%; transform: translateY(-50%); padding: 4px 8px; border: none; background: transparent; color: var(--text-muted);"
+                      style="height: 40px; padding: 0 10px; flex-shrink: 0;"
                     >↻</button>
                   </div>
-                  <datalist id="aiModels-${escapeHtml(feat)}">
-                    ${modelsList.map(m => `<option value="${escapeHtml(m)}"></option>`).join("")}
-                  </datalist>
+                  ${isPrimaryManual ? `
+                    <input
+                      id="manualModel-${escapeHtml(feat)}-model"
+                      type="text"
+                      style="margin-top: 6px;"
+                      value="${escapeHtml(fc.model || "")}"
+                      oninput="updateFeatureField('${feat}', 'model', this.value)"
+                      placeholder="${escapeHtml(manualPlaceholder)}"
+                    />
+                  ` : ""}
                 </div>
                 <div class="field">
                   <label>${escapeHtml(t("ui.prefs.thinking_label", {}, "Thinking Level"))}</label>
@@ -3988,13 +4066,20 @@
                   <div class="row" style="align-items: flex-end;">
                     <div class="field" style="flex: 2 1 180px;">
                       <label>${escapeHtml(t("ui.settings.fallback_label", {}, "Fallback Model (Optional)"))}</label>
-                      <input
-                        type="text"
-                        list="aiModels-${escapeHtml(feat)}"
-                        value="${escapeHtml(fc.fallback_model || "")}"
-                        oninput="updateFeatureField('${feat}', 'fallback_model', this.value)"
-                        placeholder="gemini-flash-lite-latest"
-                      />
+                      <select onchange="onFeatureModelSelectChange('${feat}', 'fallback_model', this.value)">
+                        ${fallbackModels.map(m => `<option value="${escapeHtml(m)}" ${!isFallbackManual && fc.fallback_model === m ? "selected" : ""}>${escapeHtml(m)}</option>`).join("")}
+                        <option value="${MODEL_MANUAL_VALUE}" ${isFallbackManual ? "selected" : ""}>${escapeHtml(manualOptLabel)}</option>
+                      </select>
+                      ${isFallbackManual ? `
+                        <input
+                          id="manualModel-${escapeHtml(feat)}-fallback_model"
+                          type="text"
+                          style="margin-top: 6px;"
+                          value="${escapeHtml(fc.fallback_model || "")}"
+                          oninput="updateFeatureField('${feat}', 'fallback_model', this.value)"
+                          placeholder="${escapeHtml(manualPlaceholder)}"
+                        />
+                      ` : ""}
                     </div>
                     <div class="field" style="flex: 1 1 140px;">
                       <label>${escapeHtml(t("ui.prefs.fallback_thinking_label", {}, "Fallback Thinking Level"))}</label>
@@ -4027,35 +4112,46 @@
       updateQualifyConfigHint();
     }
 
+    async function scanModelsForApi(selectedApi, statusFeat = null) {
+      if (!selectedApi || !selectedApi.id) return [];
+      const statusEl = statusFeat ? document.getElementById(`featScanStatus-${statusFeat}`) : null;
+      if (statusEl) statusEl.textContent = "...";
+      try {
+        const res = await api("/api/settings/llm/models", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            api_id: selectedApi.id || "",
+            provider: selectedApi.provider || "gemini",
+            api_key: (selectedApi._draft_api_key || "").trim(),
+            base_url: (selectedApi.base_url || "").trim()
+          })
+        });
+        if (!res.ok) return [];
+        const data = await res.json();
+        const models = Array.isArray(data.models) ? data.models : [];
+        if (models.length) {
+          apiScannedModels[selectedApi.id] = models;
+          if (statusFeat) featureScannedModels[statusFeat] = models;
+          renderAIFeatures();
+        }
+        const postStatusEl = statusFeat ? document.getElementById(`featScanStatus-${statusFeat}`) : null;
+        if (postStatusEl) {
+          postStatusEl.textContent = data.ok && models.length
+            ? t("ui.settings.models_found_status", { count: models.length }, `${models.length} models found`)
+            : (data.detail || "");
+        }
+        return models;
+      } catch (_err) {
+        return [];
+      }
+    }
+
     async function scanFeatureModels(feat) {
       const fc = aiSettingsState.features[feat] || {};
       const apis = aiSettingsState.apis || [];
       const selectedApi = apis.find(a => a.id === fc.api_id) || apis[0] || {};
-      const statusEl = document.getElementById(`featScanStatus-${feat}`);
-      if (statusEl) statusEl.textContent = "...";
-      const res = await api("/api/settings/llm/models", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          api_id: selectedApi.id || "",
-          provider: selectedApi.provider || "gemini",
-          api_key: (selectedApi._draft_api_key || "").trim(),
-          base_url: (selectedApi.base_url || "").trim()
-        })
-      });
-      if (!res.ok) return;
-      const data = await res.json();
-      const models = Array.isArray(data.models) ? data.models : [];
-      featureScannedModels[feat] = models;
-      const dl = document.getElementById(`aiModels-${feat}`);
-      if (dl) {
-        dl.innerHTML = models.map(m => `<option value="${escapeHtml(m)}"></option>`).join("");
-      }
-      if (statusEl) {
-        statusEl.textContent = data.ok && models.length
-          ? t("ui.settings.models_found_status", { count: models.length }, `${models.length} models found`)
-          : (data.detail || "");
-      }
+      await scanModelsForApi(selectedApi, feat);
     }
 
     async function saveAIFeature(_feat) {
@@ -4078,6 +4174,13 @@
       renderAPIPool();
       renderAIFeatures();
       checkAllSavedAPIs();
+      // Background auto-scan models once per saved API that has a key
+      (aiSettingsState.apis || []).forEach(a => {
+        if (a && a.id && (a.has_api_key || a.provider === "ollama") && !apiAutoScannedSet.has(a.id)) {
+          apiAutoScannedSet.add(a.id);
+          scanModelsForApi(a);
+        }
+      });
     }
 
     function syncSystemToggleLabels() {

@@ -15,9 +15,9 @@ AI_FEATURE_PIPELINE_ORDER: list[str] = [
     "cv_parser",
     "company_qualifier",
     "job_matcher",
+    "translator",
     "cv_tailor",
     "form_filler",
-    "translator",
 ]
 
 DEFAULT_FEATURE_WEB_SEARCH: dict[str, bool] = {
