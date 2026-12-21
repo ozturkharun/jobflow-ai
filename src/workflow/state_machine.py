@@ -67,7 +67,7 @@ ALLOWED_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
             JobStatus.FAILED,
         }
     ),
-    JobStatus.APPLIED: frozenset(),
+    JobStatus.APPLIED: frozenset({JobStatus.OPEN}),
     JobStatus.SKIPPED_BY_USER: frozenset({JobStatus.OPEN}),
     JobStatus.FAILED: frozenset(
         {

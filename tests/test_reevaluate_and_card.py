@@ -584,6 +584,55 @@ def test_docx_preview_libreoffice_missing_is_localized(
     assert "non-Docker" in r_en.json()["detail"]
 
 
+def test_mark_and_unmark_job_applied_toggle(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _llm, session_factory = _make_client_and_db(tmp_path, monkeypatch)
+    with session_factory() as session:
+        j_ext = Job(
+            user_id="default_user",
+            source="linkedin",
+            external_job_id="9901",
+            title="External Role",
+            company_name="Acme",
+            location="Istanbul",
+            url="https://www.linkedin.com/jobs/view/9901/",
+            apply_type="external",
+            status=JobStatus.OPEN.value,
+        )
+        j_app = Job(
+            user_id="default_user",
+            source="linkedin",
+            external_job_id="9902",
+            title="App Applied Role",
+            company_name="Acme",
+            location="Istanbul",
+            url="https://www.linkedin.com/jobs/view/9902/",
+            apply_type="easy_apply",
+            status=JobStatus.APPLIED.value,
+            application_source="applied_by_app",
+        )
+        session.add_all([j_ext, j_app])
+        session.flush()
+        ext_id, app_id = j_ext.id, j_app.id
+        session.commit()
+
+    r_mark = client.post(f"/api/jobs/{ext_id}/mark-applied")
+    assert r_mark.status_code == 200
+    assert r_mark.json()["status"] == "APPLIED"
+    assert r_mark.json()["application_source"] == "applied_by_user"
+
+    r_unmark = client.post(f"/api/jobs/{ext_id}/unmark-applied")
+    assert r_unmark.status_code == 200
+    assert r_unmark.json()["status"] == "OPEN"
+    assert r_unmark.json()["application_source"] == "not_applied"
+
+    # Non-manual applied job must NOT be undone via unmark-applied
+    r_forbidden = client.post(f"/api/jobs/{app_id}/unmark-applied")
+    assert r_forbidden.status_code == 409
+
+
+
 
 
 

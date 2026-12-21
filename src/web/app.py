@@ -2083,6 +2083,49 @@ def create_app() -> FastAPI:
             "application_source": job.application_source,
         }
 
+    @app.post("/api/jobs/{job_id}/unmark-applied")
+    async def unmark_job_applied(
+        job_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        job = session.get(Job, job_id)
+        if job is None or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if (
+            job.status != JobStatus.APPLIED.value
+            or job.application_source != ApplicationSource.APPLIED_BY_USER.value
+        ):
+            raise HTTPException(
+                status_code=409,
+                detail="Only manually marked applied jobs can be undone.",
+            )
+        latest_manual = session.scalars(
+            select(Application)
+            .where(
+                Application.job_id == job.id,
+                Application.user_id == user_id,
+                Application.apply_channel.like("%_external_manual"),
+                Application.status == "submitted",
+            )
+            .order_by(Application.id.desc())
+        ).first()
+        if latest_manual is not None:
+            latest_manual.status = "reverted"
+        transition_job_status(
+            session,
+            job,
+            JobStatus.OPEN,
+            reason="Unmarked applied by user",
+            actor=user_id,
+            commit=True,
+        )
+        return {
+            "job_id": job.id,
+            "status": job.status,
+            "application_source": job.application_source,
+        }
+
     @app.post("/api/jobs/apply-url")
     async def apply_single_url(
         payload: ApplyUrlRequest,

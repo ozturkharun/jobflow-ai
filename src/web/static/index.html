@@ -671,6 +671,17 @@
       }
     }
 
+    .btn-applied-undo {
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.45);
+      color: var(--success);
+    }
+    .btn-applied-undo:hover {
+      background: rgba(239, 68, 68, 0.12);
+      border-color: rgba(239, 68, 68, 0.45);
+      color: var(--danger);
+    }
+
     .jobs-toolbar {
       display: flex;
       flex-wrap: wrap;
@@ -2537,11 +2548,14 @@
         const isReeval = reevaluatingJobs.has(j.id);
         const activeTab = openJobCardTab[j.id] === undefined ? "ai" : openJobCardTab[j.id];
         const isCompEnriching = j.company && j.company.enrichment_status === "enriching";
+        const isAppliedByUser = j.status === "APPLIED" && j.application_source === "applied_by_user";
         const primaryActionHtml = isOpen
           ? (j.apply_type === "external"
             ? `<button class="success sm" onclick="markJobApplied(${j.id})">${escapeHtml(t("ui.jobs.mark_applied_btn", {}, "Mark Applied"))}</button>`
             : `<button class="success sm" onclick="openApplyModal(${j.id})">${escapeHtml(t("ui.jobs.choose_cv_apply_btn", {}, "Easy Apply"))}</button>`)
-          : "";
+          : (isAppliedByUser && j.apply_type === "external"
+            ? `<button class="sm btn-applied-undo" onclick="unmarkJobApplied(${j.id})" title="${escapeHtml(t("ui.jobs.unmark_applied_title", {}, "Click to undo applied status"))}">✓ ${escapeHtml(t("ui.jobs.unmark_applied_btn", {}, "Undo Applied"))}</button>`
+            : "");
         const skipBtnHtml = (j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED")
           ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>`
           : "";
@@ -2866,6 +2880,14 @@
       const res = await api(`/api/jobs/${jobId}/mark-applied`, { method: "POST" });
       if (res.ok) {
         showToast(t("ui.jobs.source.applied_by_user", {}, "Applied by You"), "success");
+        await loadJobs();
+      }
+    }
+
+    async function unmarkJobApplied(jobId) {
+      const res = await api(`/api/jobs/${jobId}/unmark-applied`, { method: "POST" });
+      if (res.ok) {
+        showToast(t("ui.toast.job_unmarked_applied", {}, "Marked as not applied."), "info");
         await loadJobs();
       }
     }
