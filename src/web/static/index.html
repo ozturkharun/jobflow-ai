@@ -2139,6 +2139,7 @@
           return `<span class="badge badge-blue">${escapeHtml(t("ui.jobs.source.already_applied_external", {}, "Already Applied"))}</span>`;
         }
         if (src === "applied_by_user") {
+          if (j.apply_type === "external") return "";
           return `<span class="badge badge-green">${escapeHtml(t("ui.jobs.source.applied_by_user", {}, "Applied by You"))}</span>`;
         }
         return `<span class="badge badge-green">${escapeHtml(t("ui.jobs.source.applied_by_app", {}, "Applied by App"))}</span>`;
@@ -2879,7 +2880,6 @@
     async function markJobApplied(jobId) {
       const res = await api(`/api/jobs/${jobId}/mark-applied`, { method: "POST" });
       if (res.ok) {
-        showToast(t("ui.jobs.source.applied_by_user", {}, "Applied by You"), "success");
         await loadJobs();
       }
     }
@@ -2887,7 +2887,6 @@
     async function unmarkJobApplied(jobId) {
       const res = await api(`/api/jobs/${jobId}/unmark-applied`, { method: "POST" });
       if (res.ok) {
-        showToast(t("ui.toast.job_unmarked_applied", {}, "Marked as not applied."), "info");
         await loadJobs();
       }
     }
