@@ -682,6 +682,21 @@
     .jobs-toolbar .filter-bar {
       margin-bottom: 0;
     }
+    .jobs-toolbar-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .job-sort-select {
+      height: 32px;
+      padding: 0 28px 0 10px;
+      font-size: 12px;
+      font-weight: 600;
+      width: auto;
+      min-width: 195px;
+      max-width: 100%;
+    }
 
     .human-input-box {
       margin-top: 12px;
@@ -1151,14 +1166,17 @@
 
       <div class="jobs-toolbar">
         <div id="jobFilters" class="filter-bar"></div>
-        <div id="jobBulkActions" class="reeval-menu-wrap hidden">
-          <button id="bulkReevalBtn" type="button" class="secondary sm" onclick="toggleReevalMenu(event, 'bulk')">
-            ↻ <span data-i18n="ui.jobs.reevaluate_filtered_btn">Re-evaluate Listed</span> ▾
-          </button>
-          <div id="reevalMenu-bulk" class="reeval-menu hidden" role="menu">
-            <button type="button" class="reeval-menu-item" onclick="bulkReevaluate('job')" data-i18n="ui.jobs.reevaluate_job">Job Match Only</button>
-            <button type="button" class="reeval-menu-item" onclick="bulkReevaluate('company')" data-i18n="ui.jobs.reevaluate_company">Company Fit Only</button>
-            <button type="button" class="reeval-menu-item" onclick="bulkReevaluate('both')" data-i18n="ui.jobs.reevaluate_both">Both (Job + Company)</button>
+        <div id="jobToolbarActions" class="jobs-toolbar-actions hidden">
+          <select id="jobSortSelect" class="job-sort-select" onchange="setJobSort(this.value)" aria-label="Sort jobs"></select>
+          <div id="jobBulkActions" class="reeval-menu-wrap hidden">
+            <button id="bulkReevalBtn" type="button" class="secondary sm" onclick="toggleReevalMenu(event, 'bulk')">
+              ↻ <span data-i18n="ui.jobs.reevaluate_filtered_btn">Re-evaluate Listed</span> ▾
+            </button>
+            <div id="reevalMenu-bulk" class="reeval-menu hidden" role="menu">
+              <button type="button" class="reeval-menu-item" onclick="bulkReevaluate('job')" data-i18n="ui.jobs.reevaluate_job">Job Match Only</button>
+              <button type="button" class="reeval-menu-item" onclick="bulkReevaluate('company')" data-i18n="ui.jobs.reevaluate_company">Company Fit Only</button>
+              <button type="button" class="reeval-menu-item" onclick="bulkReevaluate('both')" data-i18n="ui.jobs.reevaluate_both">Both (Job + Company)</button>
+            </div>
           </div>
         </div>
       </div>
@@ -1952,6 +1970,67 @@
       }
     }
 
+    const JOB_SORT_KEYS = ["job_score_desc", "combined_desc", "company_score_desc", "posted_newest", "scanned_newest"];
+    const _savedSort = localStorage.getItem("jobflow_job_sort");
+    let activeJobSort = JOB_SORT_KEYS.includes(_savedSort) ? _savedSort : "job_score_desc";
+
+    function renderJobSortOptions() {
+      const sel = document.getElementById("jobSortSelect");
+      if (!sel) return;
+      sel.setAttribute("aria-label", t("ui.jobs.sort_label", {}, "Sort jobs"));
+      sel.setAttribute("title", t("ui.jobs.sort_label", {}, "Sort jobs"));
+      const opts = [
+        ["job_score_desc", t("ui.jobs.sort_job_score_desc", {}, "Job Match (High → Low)")],
+        ["combined_desc", t("ui.jobs.sort_combined_desc", {}, "Best Overall (Job + Company)")],
+        ["company_score_desc", t("ui.jobs.sort_company_score_desc", {}, "Company Match (High → Low)")],
+        ["posted_newest", t("ui.jobs.sort_posted_newest", {}, "Posted Date (Newest)")],
+        ["scanned_newest", t("ui.jobs.sort_scanned_newest", {}, "Recently Found")]
+      ];
+      sel.innerHTML = opts.map(([val, label]) => `<option value="${val}" ${activeJobSort === val ? "selected" : ""}>${escapeHtml(label)}</option>`).join("");
+    }
+
+    function setJobSort(val) {
+      activeJobSort = JOB_SORT_KEYS.includes(val) ? val : "job_score_desc";
+      localStorage.setItem("jobflow_job_sort", activeJobSort);
+      renderJobs();
+    }
+
+    function sortJobsList(jobs) {
+      const numOrNeg = (v) => (typeof v === "number" && !Number.isNaN(v)) ? v : -1;
+      const combinedScore = (j) => {
+        const js = (typeof j.score === "number" && !Number.isNaN(j.score)) ? j.score : null;
+        const cs = (typeof j.company?.ai_score === "number" && !Number.isNaN(j.company.ai_score)) ? j.company.ai_score : null;
+        if (js !== null && cs !== null) return js * 0.65 + cs * 0.35;
+        if (js !== null) return js;
+        if (cs !== null) return cs;
+        return -1;
+      };
+      const cmpDateDesc = (a, b) => {
+        const da = a.posted_date || "";
+        const db = b.posted_date || "";
+        if (da === db) return 0;
+        if (!da) return 1;
+        if (!db) return -1;
+        return db.localeCompare(da);
+      };
+      return [...jobs].sort((a, b) => {
+        if (activeJobSort === "combined_desc") {
+          return (combinedScore(b) - combinedScore(a)) || (numOrNeg(b.score) - numOrNeg(a.score)) || (numOrNeg(b.company?.ai_score) - numOrNeg(a.company?.ai_score)) || (b.id - a.id);
+        }
+        if (activeJobSort === "company_score_desc") {
+          return (numOrNeg(b.company?.ai_score) - numOrNeg(a.company?.ai_score)) || (numOrNeg(b.score) - numOrNeg(a.score)) || cmpDateDesc(a, b) || (b.id - a.id);
+        }
+        if (activeJobSort === "posted_newest") {
+          return cmpDateDesc(a, b) || (numOrNeg(b.score) - numOrNeg(a.score)) || (b.id - a.id);
+        }
+        if (activeJobSort === "scanned_newest") {
+          return b.id - a.id;
+        }
+        // Default: job_score_desc
+        return (numOrNeg(b.score) - numOrNeg(a.score)) || (numOrNeg(b.company?.ai_score) - numOrNeg(a.company?.ai_score)) || cmpDateDesc(a, b) || (b.id - a.id);
+      });
+    }
+
     function renderJobFilters() {
       const defs = [
         ["ALL", t("ui.jobs.filter_all", {}, "All")],
@@ -1966,9 +2045,15 @@
           ${escapeHtml(label)} (${getFilteredJobs(key).length})
         </button>
       `).join("");
+      const hasListed = getFilteredJobs(activeJobFilter).length > 0;
+      const toolbarActions = document.getElementById("jobToolbarActions");
+      if (toolbarActions) {
+        toolbarActions.classList.toggle("hidden", !hasListed);
+      }
+      renderJobSortOptions();
       const bulkWrap = document.getElementById("jobBulkActions");
       if (bulkWrap) {
-        bulkWrap.classList.toggle("hidden", getFilteredJobs(activeJobFilter).length === 0);
+        bulkWrap.classList.toggle("hidden", !hasListed);
       }
     }
 
@@ -2181,7 +2266,7 @@
     async function bulkReevaluate(scope) {
       closeAllReevalMenus();
       if (batchReevaluating) return;
-      const list = getFilteredJobs(activeJobFilter);
+      const list = sortJobsList(getFilteredJobs(activeJobFilter));
       if (!list.length) return;
       batchReevaluating = true;
       const btn = document.getElementById("bulkReevalBtn");
@@ -2420,7 +2505,7 @@
 
     function renderJobs() {
       const box = document.getElementById("jobsList");
-      const list = getFilteredJobs(activeJobFilter);
+      const list = sortJobsList(getFilteredJobs(activeJobFilter));
       if (!list.length) {
         box.innerHTML = `<div class="card"><p class="muted" style="margin:0;">${escapeHtml(t("ui.jobs.empty", {}, "No jobs found for this filter."))}</p></div>`;
         return;

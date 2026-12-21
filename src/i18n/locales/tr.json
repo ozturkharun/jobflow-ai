@@ -215,6 +215,12 @@
       "posted_1_day_ago": "1 gün önce",
       "posted_days_ago": "{days} gün önce",
       "posted_date_title": "Yayınlanma tarihi",
+      "sort_label": "İlanları sırala",
+      "sort_job_score_desc": "İlan Uyumu (Yüksek → Düşük)",
+      "sort_combined_desc": "Genel Uyum (İlan + Şirket)",
+      "sort_company_score_desc": "Şirket Uyumu (Yüksek → Düşük)",
+      "sort_posted_newest": "Yayınlanma Tarihi (En Yeni)",
+      "sort_scanned_newest": "Son Tarananlar",
       "empty": "Bu filtrede ilan bulunamadı."
     },
     "cv": {

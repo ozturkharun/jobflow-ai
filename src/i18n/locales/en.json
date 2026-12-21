@@ -215,6 +215,12 @@
       "posted_1_day_ago": "1 day ago",
       "posted_days_ago": "{days} days ago",
       "posted_date_title": "Posted date",
+      "sort_label": "Sort jobs",
+      "sort_job_score_desc": "Job Match (High → Low)",
+      "sort_combined_desc": "Best Overall (Job + Company)",
+      "sort_company_score_desc": "Company Match (High → Low)",
+      "sort_posted_newest": "Posted Date (Newest)",
+      "sort_scanned_newest": "Recently Found",
       "empty": "No jobs found for this filter."
     },
     "cv": {
