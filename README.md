@@ -1,50 +1,74 @@
 # JobFlow AI
 
-**JobFlow AI** is an extensible, multi-platform AI job discovery, universal CV parsing & tailoring, LLM job matching, and semi/full-auto application engine with both a CLI and an authenticated Web Panel.
+**JobFlow AI** is a self-hosted, AI-powered job discovery, universal CV parsing & tailoring, company qualification, and assisted application engine with a bilingual (`EN` / `TR`) Web Panel.
 
 > [!NOTE]
-> **Current Status:** Phase 0 (LinkedIn Playwright engine + smoke tests) and Phase 1 (SQLAlchemy + Alembic database core, 12-state workflow state machine, handler registry, and Linux Docker + noVNC infrastructure) are complete.
+> **Safety first:** JobFlow AI runs in **Dry-Run mode (`DRY_RUN=true`)** by default so you can scan, evaluate, translate, and test workflows safely without submitting accidental live applications.
 
-## Key Capabilities (Vision & Architecture)
+## Key Features
 
-- **Ports & Adapters (`JobSourceEngine`)**: Platform-agnostic async protocol (`health_check`, `search_jobs`, `inspect_apply_flow`, `submit_easy_apply`) decoupled from Playwright/browser implementations.
-- **Multi-Tenant Database Core**: SQLAlchemy 2.0 + Alembic migrations supporting local SQLite (`sqlite:///./data/app.db`) out of the box and seamless migration to Supabase / PostgreSQL via `DATABASE_URL`, with `user_id` scoping across user-owned tables.
-- **Audited 12-State Workflow**: Strict `JobStatus` state machine (`DISCOVERED` -> `PRE_FILTERED_OUT` / `EVALUATED_REJECTED` / `NEEDS_EXTERNAL_APPLY` / `PREPARING_FORM` -> `AWAITING_APPROVAL` -> `APPLYING` -> `APPLIED` / `FAILED`) with immutable `state_transitions` audit logs.
-- **Extensible `HandlerRegistry`**: Routes application execution by `(source, apply_type)` (e.g., `("linkedin", "easy_apply")`, `("linkedin", "external")`).
-- **Universal CV Parsing & Tailoring** *(Planned)*: Parse any PDF/DOCX CV once, confirm structured profile, and generate job-tailored `ResumeVersion` PDFs.
-- **Multi-Provider LLM Adapter** *(Planned)*: Pluggable LLM evaluation, fit scoring, and form-field answering.
-- **CLI + Authenticated Web Panel** *(Planned)*: Local/remote control via CLI or Web Panel (e.g., behind Cloudflare Tunnel), designed for future Hosted SaaS readiness.
-- **Linux Docker + noVNC**: Headless-friendly container with `Xvfb`, `fluxbox`, `x11vnc`, and `noVNC` for visual browser login and human-in-the-loop checkpoints.
+- **Multi-API & Per-Feature AI Pipeline**: Configure up to 10 API connections (Gemini, OpenAI, Anthropic, Ollama, or OpenAI-compatible) and assign API, model, thinking level, web search grounding, and fallback model independently in user-journey order:
+  1. CV Parsing
+  2. Company Filtering, Whitelist & Blacklist
+  3. Job Matching & Scoring
+  4. Job Description Translation (on-demand, cached per job)
+  5. Per-Job CV Tailoring
+  6. Easy Apply Form Filling
+- **Live Job Discovery & Diagnostics**: Playwright-based LinkedIn scanner with concurrent 3-pipeline evaluation, real-time progress/stall tracking, cancel support, and background company enrichment & AI scoring.
+- **Clean, Actionable Job Cards**:
+  - **AI Match Analysis** open by default with matched & missing skill chips.
+  - **Normalized Job Description** with structured headings, clean bullets, and on-demand translation when the posting language differs from the UI language.
+  - **Company Info** with AI score, confidence, score breakdown, industry, size, and locations.
+  - Per-job & bulk **Re-evaluate** (`Job Match`, `Company Match`, or `Both`), posted date + elapsed days, and persistent sorting (`Job Match`, `Best Overall`, `Company Match`, `Posted Date`, `Recently Found`).
+- **LinkedIn Saved CV Priority & Live Sync**: Easy Apply defaults to your **last used CV on LinkedIn**, supports syncing your uploaded LinkedIn CV list (`linkedin.com/jobs/application-settings/`), or uploading a saved/tailored CV from the app.
+- **Universal CV Parsing, Tailoring & PDF Preview**: Upload PDF/Word/TXT resumes, confirm your structured profile, generate job-tailored versions, and preview PDFs directly in a modal.
+- **Bilingual UI & Themes**: Full English / Turkish interface parity with Dark and Light modes, zero external CDN dependencies.
+- **Multi-Tenant Database Core**: SQLAlchemy 2.0 + Alembic migrations with local SQLite (`sqlite:///./data/app.db`) out of the box and PostgreSQL compatibility via `DATABASE_URL`.
 
-## Quick Start (Local Development)
-
-### 1. Environment Setup
+## Quick Start — Docker (Recommended)
 
 ```bash
+git clone https://github.com/ozturkharun/jobflow-ai.git
+cd jobflow-ai
 cp .env.example .env
-# Edit .env with your settings (never commit .env)
+docker compose up -d --build
 ```
 
-### 2. Install Dependencies
+Database migrations run automatically on container startup.
+
+- **Web Panel:** `http://localhost:8000`
+- **noVNC Live Browser (for LinkedIn login):** `http://localhost:6080/`
+
+### First-Time Setup (4 Steps)
+
+1. Open `http://localhost:6080/` (noVNC) and sign in to LinkedIn once. Your session is persisted locally in `browser_profile/`.
+2. Open `http://localhost:8000` → **Preferences → AI** and add at least one LLM API key (e.g., Gemini, OpenAI, Anthropic, or local Ollama).
+3. Open **CV & Tailoring**, upload your CV (PDF, DOCX, or TXT), and confirm your parsed profile.
+4. Open **Jobs & Applications**, enter your keywords and location, and click **Run Scan**.
+
+## Local Development (Without Docker)
+
+Requires **Python 3.11+**.
 
 ```bash
+# 1. Create virtual environment
 uv venv
 # Windows: .venv\Scripts\activate
 # Linux/macOS: source .venv/bin/activate
+
+# 2. Install dependencies and browser
 uv pip install -e ".[dev]"
 playwright install chromium
-```
 
-### 3. Initialize Database
-
-```bash
+# 3. Configure environment & initialize database
+cp .env.example .env
 alembic upgrade head
-```
 
-### 4. Run Tests
+# 4. Run tests
+pytest -q
 
-```bash
-pytest -v
+# 5. Start the Web Panel
+uvicorn src.web.app:app --host 0.0.0.0 --port 8000
 ```
 
 ## Documentation
@@ -53,8 +77,13 @@ pytest -v
 - [Product & Engineering Roadmap](docs/ROADMAP.md)
 - [Linux Docker & noVNC Deployment](docs/LINUX_DEPLOY.md)
 
-## Safety & Compliance
+## Safety & Privacy
 
-- **Dry-run by default**: `DRY_RUN=true` prevents accidental live submissions during testing.
-- **No CAPTCHA bypass**: Anti-bot or login checkpoints pause and surface for manual human resolution.
-- **Public repo hygiene**: `.env`, `*.db`, `browser_profile/`, `storage_state*.json`, `profile.json`, `*.pdf`, `*.docx`, `output/`, and `*.xlsx` are strictly gitignored.
+- **Dry-Run by default**: Set `DRY_RUN=true` (default in `.env.example`) while testing; live submission is explicitly controlled by the user.
+- **No CAPTCHA bypass**: Login or anti-bot checkpoints pause and surface in noVNC for manual human completion.
+- **Local-only personal data**: `.env`, `data/`, `*.db`, `browser_profile/`, `storage_state*.json`, `profile.json`, `*.pdf`, `*.docx`, `output/`, and `*.xlsx` are gitignored.
+
+## License
+
+This project is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`).
+You may use, modify, and share it for **personal, educational, and other noncommercial purposes**. Commercial use requires separate permission from the copyright holder.
