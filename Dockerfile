@@ -22,15 +22,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-# Install Python dependencies first for better layer caching
+# Layer 1: Install Python dependencies only (cached unless pyproject.toml changes).
+# Keep the base image's pre-installed playwright & Chromium instead of re-downloading.
 COPY pyproject.toml ./
-COPY src ./src
-RUN pip install --no-cache-dir --ignore-installed typing-extensions -e ".[dev]" \
-    && playwright install chromium
+RUN python -c 'import tomllib; p=tomllib.load(open("pyproject.toml","rb"))["project"]; deps=[d for d in p["dependencies"]+p.get("optional-dependencies",{}).get("dev",[]) if not d.lower().startswith("playwright")]; open("/tmp/reqs.txt","w").write("\n".join(deps)+"\nsetuptools>=68.0\n")' \
+    && pip install --no-cache-dir --ignore-installed typing-extensions -r /tmp/reqs.txt \
+    && rm -f /tmp/reqs.txt
 
-# Copy remaining project files
+# Layer 2: Copy source code and install editable package without touching dependencies
 COPY . .
-RUN chmod +x /app/docker/entrypoint.sh \
+RUN pip install --no-cache-dir --no-deps --no-build-isolation -e . \
+    && chmod +x /app/docker/entrypoint.sh \
     && mkdir -p /app/data /app/browser_profile /app/output \
     && printf '<!doctype html><html><head><meta http-equiv="refresh" content="0; url=vnc.html?resize=scale&autoconnect=1"></head><body></body></html>\n' > /usr/share/novnc/index.html
 
