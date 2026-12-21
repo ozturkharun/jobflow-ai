@@ -15,6 +15,7 @@ from src.apply.form_filler import FormFiller
 from src.companies.qualifier import CompanyQualifier, get_or_create_company
 from src.core.engine import JobSourceEngine
 from src.core.models import FormAnswers, RawJobPosting, SearchCriteria
+from src.core.text_utils import normalize_job_description
 from src.db.base import utcnow
 from src.db.models import (
     Application,
@@ -228,7 +229,7 @@ class ScanOrchestrator:
             location=posting.location,
             url=posting.url,
             apply_type=apply_type,
-            description=posting.description,
+            description=normalize_job_description(posting.description),
             metadata_json=posting.raw_metadata,
             status=JobStatus.DISCOVERED.value,
         )

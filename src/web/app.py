@@ -37,6 +37,7 @@ from src.core.engine import JobSourceEngine
 
 logger = logging.getLogger(__name__)
 from src.core.models import FormAnswers, SearchCriteria
+from src.core.text_utils import normalize_job_description
 from src.db.base import Base, utcnow
 from src.db.models import (
     Application,
@@ -488,7 +489,7 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
         "title": job.title,
         "company_name": job.company_name,
         "location": job.location,
-        "description": job.description or "",
+        "description": normalize_job_description(job.description),
         "url": job.url,
         "apply_type": job.apply_type,
         "status": job.status,

@@ -283,3 +283,28 @@ def test_reevaluate_batch_deduplicates_company_calls(tmp_path: Any, monkeypatch:
     assert llm.job_eval_calls == 2
     assert all(j["score"] == 91.0 for j in body["jobs"])
     assert all(j["company"]["ai_score"] == 94 for j in body["jobs"])
+
+
+def test_normalize_job_description_cleans_spacing_and_bullets() -> None:
+    from src.core.text_utils import normalize_job_description
+
+    raw = (
+        "  About   the role:\u00a0\r\n\r\n\r\n\r\n"
+        "First paragraph.\u200b   \n\n\n"
+        "Responsibilities:\n\n"
+        "• Build APIs\n\n"
+        "▪ Optimize SQL\n\n"
+        "* Mentor juniors\n\n\n"
+        "End note.   "
+    )
+    cleaned = normalize_job_description(raw)
+    assert cleaned == (
+        "About the role:\n\n"
+        "First paragraph.\n\n"
+        "Responsibilities:\n\n"
+        "- Build APIs\n"
+        "- Optimize SQL\n"
+        "- Mentor juniors\n\n"
+        "End note."
+    )
+

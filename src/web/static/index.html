@@ -566,14 +566,32 @@
     }
 
     .job-description-body {
-      white-space: pre-line;
-      line-height: 1.65;
+      line-height: 1.6;
       max-height: 360px;
       overflow-y: auto;
       font-size: 13px;
       color: var(--text-soft);
       padding-right: 6px;
     }
+    .job-desc-heading {
+      margin: 12px 0 4px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .job-desc-heading:first-child { margin-top: 0; }
+    .job-desc-p {
+      margin: 0 0 8px;
+    }
+    .job-desc-p:last-child { margin-bottom: 0; }
+    .job-desc-list {
+      margin: 4px 0 10px 18px;
+      padding: 0;
+    }
+    .job-desc-list li {
+      margin-bottom: 4px;
+    }
+    .job-desc-list:last-child { margin-bottom: 0; }
 
     .company-info-grid {
       display: grid;
@@ -2160,6 +2178,65 @@
       }
     }
 
+    const JOB_DESC_HEADING_RE = /^(?:pozisyon özeti|iş tanımı|görev tanımı|sorumluluklar|temel sorumluluklar|aranan nitelikler|genel nitelikler|beklentiler|sunduklarımız|yan haklar|hakkımızda|şirket hakkında|about(?: the role| us| the company)?|role summary|summary|overview|responsibilities|key responsibilities|what you(?:'ll| will) do|what we(?:'re| are) looking for|requirements|qualifications|required qualifications|preferred qualifications|nice to have|bonus points|benefits|perks|what we offer|who you are)$/i;
+
+    function renderJobDescriptionHtml(rawDesc) {
+      const normalized = String(rawDesc || "")
+        .replace(/\r\n/g, "\n")
+        .replace(/\r/g, "\n")
+        .replace(/\u00a0/g, " ")
+        .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
+      if (!normalized) return "";
+
+      const lines = normalized.split("\n");
+      const out = [];
+      let listItems = [];
+      let paraLines = [];
+
+      const flushPara = () => {
+        if (!paraLines.length) return;
+        out.push(`<p class="job-desc-p">${paraLines.map(escapeHtml).join(" ")}</p>`);
+        paraLines = [];
+      };
+      const flushList = () => {
+        if (!listItems.length) return;
+        out.push(`<ul class="job-desc-list">${listItems.map(li => `<li>${escapeHtml(li)}</li>`).join("")}</ul>`);
+        listItems = [];
+      };
+
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/[ \t]{2,}/g, " ").trim();
+        if (!line) {
+          flushList();
+          flushPara();
+          continue;
+        }
+        const bulletMatch = line.match(/^(?:[•▪▫‣◦●–—*]|-)\s+(.+)$/);
+        if (bulletMatch) {
+          flushPara();
+          listItems.push(bulletMatch[1].trim());
+          continue;
+        }
+        const isHeading =
+          line.length <= 70 &&
+          !line.endsWith(".") &&
+          (line.endsWith(":") || JOB_DESC_HEADING_RE.test(line));
+        if (isHeading) {
+          flushList();
+          flushPara();
+          out.push(`<h4 class="job-desc-heading">${escapeHtml(line)}</h4>`);
+          continue;
+        }
+        flushList();
+        paraLines.push(line);
+      }
+      flushList();
+      flushPara();
+      return out.join("");
+    }
+
     function renderJobTabPanel(j, activeTab) {
       if (!activeTab) return "";
       if (activeTab === "ai") {
@@ -2192,7 +2269,7 @@
         if (!desc) {
           return `<div class="job-tab-panel"><div class="muted">${escapeHtml(t("ui.jobs.no_description", {}, "Job description was not captured for this listing. Open the job link to view full details."))}</div></div>`;
         }
-        return `<div class="job-tab-panel"><div class="job-description-body">${escapeHtml(desc)}</div></div>`;
+        return `<div class="job-tab-panel"><div class="job-description-body">${renderJobDescriptionHtml(desc)}</div></div>`;
       }
       if (activeTab === "company") {
         const comp = j.company;
