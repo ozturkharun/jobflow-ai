@@ -93,6 +93,8 @@ class FormAnswers(BaseModel):
 
     job_url: str
     answers: dict[str, str | bool | list[str]] = Field(default_factory=dict)
+    resume_source: Literal["linkedin_default", "linkedin_named", "app_cv"] = "linkedin_default"
+    linkedin_resume_name: str | None = None
     resume_path: str | None = None
     dry_run: bool = True
 

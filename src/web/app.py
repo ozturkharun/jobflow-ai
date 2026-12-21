@@ -61,6 +61,7 @@ from src.db.models import (
 from src.db.session import create_db_engine, get_session_factory
 from src.engines.linkedin_playwright import LinkedInPlaywrightEngine, extract_job_id
 from src.i18n import get_supported_locales, load_locale, t
+from src.linkedin_resumes import load_linkedin_resumes, save_linkedin_resumes
 from src.llm.base import LLMError, LLMProvider
 from src.llm.discovery import list_available_models
 from src.llm.factory import get_llm_provider
@@ -445,6 +446,8 @@ class SystemSettingsUpdateRequest(BaseModel):
 
 
 class ApproveJobRequest(BaseModel):
+    resume_source: Literal["linkedin_default", "linkedin_named", "app_cv"] | None = None
+    linkedin_resume_name: str | None = None
     resume_version_id: int | None = None
 
 
@@ -734,6 +737,15 @@ def create_app() -> FastAPI:
             is_ok = bool(status_obj.healthy and status_obj.authenticated)
             if is_ok:
                 detail = t("backend.health.linkedin_ok", lang)
+                # Opportunistically sync LinkedIn CV names on first healthy check
+                try:
+                    existing_li = load_linkedin_resumes(user_id="default_user")
+                    if not existing_li.resumes and hasattr(engine, "fetch_linkedin_resumes"):
+                        items = await engine.fetch_linkedin_resumes()
+                        if items:
+                            save_linkedin_resumes(items, user_id="default_user", merge=False)
+                except Exception:
+                    pass
             elif status_obj.requires_captcha:
                 detail = t("backend.health.linkedin_captcha_required", lang)
             elif status_obj.requires_login:
@@ -1892,7 +1904,24 @@ def create_app() -> FastAPI:
                 ),
             )
 
-        chosen_rv_id = payload.resume_version_id if payload else None
+        req_source = payload.resume_source if payload else None
+        raw_rv_id = payload.resume_version_id if payload else None
+        # Backward compatibility: if resume_source omitted, infer app_cv when resume_version_id is passed
+        if req_source is None:
+            effective_source = "app_cv" if raw_rv_id is not None else "linkedin_default"
+        else:
+            effective_source = req_source
+
+        linkedin_resume_name = (
+            (payload.linkedin_resume_name or "").strip() if payload else ""
+        ) or None
+        if effective_source == "linkedin_named" and not linkedin_resume_name:
+            raise HTTPException(
+                status_code=422,
+                detail="Please select a LinkedIn CV name.",
+            )
+
+        chosen_rv_id = raw_rv_id if effective_source == "app_cv" else None
         if chosen_rv_id is not None:
             rv = session.get(ResumeVersion, chosen_rv_id)
             if rv is None or rv.user_id != user_id:
@@ -1916,12 +1945,22 @@ def create_app() -> FastAPI:
                     apply_channel=f"{job.source}_{job.apply_type}",
                     status="dry_run" if settings.dry_run else "submitted",
                     dry_run=settings.dry_run,
+                    form_snapshot={
+                        "resume_source": effective_source,
+                        "linkedin_resume_name": linkedin_resume_name,
+                    },
                     submitted_at=utcnow(),
                 )
                 session.add(app_row)
             else:
-                if chosen_rv_id is not None:
+                if effective_source == "app_cv":
                     app_row.resume_version_id = chosen_rv_id
+                else:
+                    app_row.resume_version_id = None
+                snap = dict(app_row.form_snapshot or {}) if isinstance(app_row.form_snapshot, dict) else {}
+                snap["resume_source"] = effective_source
+                snap["linkedin_resume_name"] = linkedin_resume_name
+                app_row.form_snapshot = snap
                 app_row.apply_channel = f"{job.source}_{job.apply_type}"
                 app_row.status = "dry_run" if settings.dry_run else "submitted"
                 app_row.dry_run = settings.dry_run
@@ -1939,6 +1978,8 @@ def create_app() -> FastAPI:
                 "job_id": job.id,
                 "status": job.status,
                 "application_source": job.application_source,
+                "resume_source": effective_source,
+                "linkedin_resume_name": linkedin_resume_name,
                 "resume_version_id": app_row.resume_version_id,
                 "dry_run": settings.dry_run,
             }
@@ -1949,6 +1990,43 @@ def create_app() -> FastAPI:
             raise HTTPException(
                 status_code=500, detail=t("backend.scan.failed", get_request_lang(request), error=str(exc))
             ) from exc
+
+    @app.get("/api/linkedin/resumes")
+    async def list_linkedin_resumes(
+        user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        saved = load_linkedin_resumes(user_id=user_id)
+        return saved.model_dump(mode="json")
+
+    @app.post("/api/linkedin/resumes/sync")
+    async def sync_linkedin_resumes(
+        user_id: str = Depends(get_current_user),
+        engine: JobSourceEngine = Depends(get_engine_dep),
+    ) -> dict[str, Any]:
+        if not hasattr(engine, "fetch_linkedin_resumes"):
+            raise HTTPException(
+                status_code=501,
+                detail="LinkedIn resume sync is not supported by this engine.",
+            )
+        try:
+            items = await engine.fetch_linkedin_resumes()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Could not sync LinkedIn CVs: {exc}",
+            ) from exc
+        finally:
+            if hasattr(engine, "close"):
+                try:
+                    await engine.close()
+                except Exception:
+                    pass
+        saved = save_linkedin_resumes(items, user_id=user_id, merge=False)
+        return {
+            "ok": True,
+            "count": len(saved.resumes),
+            **saved.model_dump(mode="json"),
+        }
 
     @app.post("/api/jobs/{job_id}/mark-applied")
     async def mark_job_applied(

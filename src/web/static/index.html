@@ -1486,18 +1486,38 @@
       </div>
       <div id="applyModalError" class="alert-banner hidden" style="margin-bottom: 12px;"></div>
 
-      <div class="row" style="margin-bottom: 12px; gap: 16px;">
-        <label class="row" style="gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600;">
-          <input type="radio" name="applyCvMode" value="existing" checked onchange="onApplyModeChange()" />
-          <span data-i18n="ui.jobs.apply_mode_existing">Use Existing Saved CV</span>
+      <div style="display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px;">
+        <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; font-weight: 600;">
+          <input type="radio" name="applyCvMode" value="linkedin" checked onchange="onApplyModeChange()" />
+          <span data-i18n="ui.jobs.apply_mode_linkedin">Use LinkedIn CV</span>
         </label>
-        <label class="row" style="gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600;">
+        <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; font-weight: 600;">
+          <input type="radio" name="applyCvMode" value="existing" onchange="onApplyModeChange()" />
+          <span data-i18n="ui.jobs.apply_mode_existing">Upload Saved App CV</span>
+        </label>
+        <label class="row" style="gap: 8px; cursor: pointer; font-size: 13px; font-weight: 600;">
           <input type="radio" name="applyCvMode" value="tailor" onchange="onApplyModeChange()" />
-          <span data-i18n="ui.jobs.apply_mode_tailor">Tailor New CV for This Job</span>
+          <span data-i18n="ui.jobs.apply_mode_tailor">Tailor &amp; Upload New CV</span>
         </label>
       </div>
 
-      <div id="applyExistingPanel" class="kv-box">
+      <div id="applyLinkedinPanel" class="kv-box">
+        <div class="field">
+          <label for="applyLinkedinCvSelect" data-i18n="ui.jobs.linkedin_cv_select_label">LinkedIn CV</label>
+          <div class="row" style="gap: 8px; align-items: center; flex-wrap: wrap;">
+            <select id="applyLinkedinCvSelect" style="flex: 1 1 200px; min-width: 0;"></select>
+            <button id="syncLinkedinCvsBtn" type="button" class="secondary sm" style="height: 40px;" onclick="syncLinkedinResumes()">
+              ↻ <span data-i18n="ui.jobs.sync_linkedin_cvs_btn">Sync LinkedIn CVs</span>
+            </button>
+          </div>
+        </div>
+        <div class="muted" style="margin-top: 8px; font-size: 12px;" data-i18n="ui.jobs.linkedin_cv_hint">
+          LinkedIn automatically selects your most recently used resume in Easy Apply. Pick a specific CV below or sync your list from LinkedIn.
+        </div>
+        <div id="applyLinkedinSyncedAt" class="muted" style="margin-top: 4px; font-size: 11px;"></div>
+      </div>
+
+      <div id="applyExistingPanel" class="kv-box hidden">
         <div class="field">
           <label for="applyExistingCvSelect" data-i18n="ui.jobs.select_cv_label">Select CV Version</label>
           <div class="row">
@@ -2652,6 +2672,68 @@
       `).join("") || `<span class="muted">-</span>`;
     }
 
+    let linkedInResumesState = { resumes: [], synced_at: null };
+
+    function renderLinkedinCvOptions() {
+      const sel = document.getElementById("applyLinkedinCvSelect");
+      if (!sel) return;
+      const prevVal = sel.value;
+      const items = Array.isArray(linkedInResumesState.resumes) ? linkedInResumesState.resumes : [];
+      sel.innerHTML = [
+        `<option value="">${escapeHtml(t("ui.jobs.linkedin_cv_last_used", {}, "Last used CV on LinkedIn (default)"))}</option>`,
+        ...items.map(r => `<option value="${escapeHtml(r.name)}">${escapeHtml(r.name)}</option>`)
+      ].join("");
+      if (prevVal && items.some(r => r.name === prevVal)) {
+        sel.value = prevVal;
+      }
+      const tsEl = document.getElementById("applyLinkedinSyncedAt");
+      if (tsEl) {
+        tsEl.textContent = linkedInResumesState.synced_at
+          ? `${formatDate(linkedInResumesState.synced_at)} • ${items.length} CV`
+          : "";
+      }
+    }
+
+    async function loadLinkedinResumes() {
+      try {
+        const res = await api("/api/linkedin/resumes");
+        if (!res.ok) return;
+        linkedInResumesState = await res.json();
+        renderLinkedinCvOptions();
+      } catch (_err) {}
+    }
+
+    async function syncLinkedinResumes() {
+      const btn = document.getElementById("syncLinkedinCvsBtn");
+      showInlineError("applyModalError", "");
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = `<span class="spinner"></span> ${escapeHtml(t("ui.jobs.syncing_linkedin_cvs", {}, "Syncing..."))}`;
+      }
+      try {
+        const res = await api("/api/linkedin/resumes/sync", { method: "POST" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          const msg = t("ui.toast.linkedin_cvs_sync_failed", { error: data.detail || res.statusText }, `Could not sync LinkedIn CVs: ${data.detail || res.statusText}`);
+          showInlineError("applyModalError", msg);
+          showToast(msg, "error");
+          return;
+        }
+        linkedInResumesState = { resumes: data.resumes || [], synced_at: data.synced_at || null };
+        renderLinkedinCvOptions();
+        showToast(t("ui.toast.linkedin_cvs_synced", { count: data.count ?? (data.resumes || []).length }, `Synced ${data.count ?? 0} LinkedIn CV(s).`), "success");
+      } catch (err) {
+        const msg = t("ui.toast.linkedin_cvs_sync_failed", { error: err?.message || String(err) }, `Could not sync LinkedIn CVs: ${err}`);
+        showInlineError("applyModalError", msg);
+        showToast(msg, "error");
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = `↻ <span>${escapeHtml(t("ui.jobs.sync_linkedin_cvs_btn", {}, "Sync LinkedIn CVs"))}</span>`;
+        }
+      }
+    }
+
     async function openApplyModal(jobId) {
       applyModalJobId = jobId;
       applyModalTailoredVersionId = cvVersionsByJob[jobId]?.id || null;
@@ -2669,9 +2751,11 @@
         document.getElementById("applyModalTailorPreviewBtn").classList.add("hidden");
       }
       document.getElementById("applyTailorStatus").textContent = "";
-      document.querySelector('input[name="applyCvMode"][value="existing"]').checked = true;
+      document.querySelector('input[name="applyCvMode"][value="linkedin"]').checked = true;
+      renderLinkedinCvOptions();
       onApplyModeChange();
       document.getElementById("applyModal").classList.remove("hidden");
+      loadLinkedinResumes();
     }
 
     function closeApplyModal() {
@@ -2680,7 +2764,8 @@
     }
 
     function onApplyModeChange() {
-      const mode = document.querySelector('input[name="applyCvMode"]:checked')?.value || "existing";
+      const mode = document.querySelector('input[name="applyCvMode"]:checked')?.value || "linkedin";
+      document.getElementById("applyLinkedinPanel").classList.toggle("hidden", mode !== "linkedin");
       document.getElementById("applyExistingPanel").classList.toggle("hidden", mode !== "existing");
       document.getElementById("applyTailorPanel").classList.toggle("hidden", mode !== "tailor");
     }
@@ -2728,10 +2813,19 @@
     async function submitApplyModal() {
       if (!applyModalJobId) return;
       showInlineError("applyModalError", "");
-      const mode = document.querySelector('input[name="applyCvMode"]:checked')?.value || "existing";
-      const rvId = mode === "tailor"
-        ? applyModalTailoredVersionId
-        : (Number(document.getElementById("applyExistingCvSelect").value) || null);
+      const mode = document.querySelector('input[name="applyCvMode"]:checked')?.value || "linkedin";
+      let bodyPayload;
+      if (mode === "linkedin") {
+        const liName = (document.getElementById("applyLinkedinCvSelect")?.value || "").trim();
+        bodyPayload = liName
+          ? { resume_source: "linkedin_named", linkedin_resume_name: liName }
+          : { resume_source: "linkedin_default" };
+      } else {
+        const rvId = mode === "tailor"
+          ? applyModalTailoredVersionId
+          : (Number(document.getElementById("applyExistingCvSelect").value) || null);
+        bodyPayload = { resume_source: "app_cv", resume_version_id: rvId };
+      }
       const btn = document.getElementById("applyModalConfirmBtn");
       btn.disabled = true;
       btn.innerHTML = `<span class="spinner"></span> ...`;
@@ -2739,7 +2833,7 @@
         const res = await api(`/api/jobs/${applyModalJobId}/approve`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ resume_version_id: rvId })
+          body: JSON.stringify(bodyPayload)
         });
         if (res.ok) {
           showToast(t("ui.toast.job_approved", {}, "Application processed."), "success");

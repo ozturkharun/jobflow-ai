@@ -458,4 +458,95 @@ def test_parse_posted_date_and_api_days_since_posted(
     assert by_ext["5002"]["days_since_posted"] == 1
 
 
+def test_linkedin_resumes_store_and_sync_and_approve_modes(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.linkedin_resumes import load_linkedin_resumes, save_linkedin_resumes
+    from src.web.app import get_engine_dep
+
+    resumes_file = tmp_path / "linkedin_resumes.json"
+    monkeypatch.setenv("JOBFLOW_LINKEDIN_RESUMES_PATH", str(resumes_file))
+
+    save_linkedin_resumes(["Harun_EN.pdf", "harun_en.pdf", "Harun_TR.pdf"])
+    loaded = load_linkedin_resumes()
+    assert [r.name for r in loaded.resumes] == ["Harun_EN.pdf", "Harun_TR.pdf"]
+
+    save_linkedin_resumes(["Harun_Growth.pdf"], merge=True)
+    merged = load_linkedin_resumes()
+    assert [r.name for r in merged.resumes] == [
+        "Harun_Growth.pdf",
+        "Harun_EN.pdf",
+        "Harun_TR.pdf",
+    ]
+
+    class _StubEngine:
+        async def fetch_linkedin_resumes(self) -> list[dict[str, str]]:
+            return [
+                {"name": "Growth_EN_2026.pdf", "uploaded_at": ""},
+                {"name": "Data_TR_2026.pdf", "uploaded_at": ""},
+            ]
+
+        async def close(self) -> None:
+            return None
+
+    client, _llm, session_factory = _make_client_and_db(tmp_path, monkeypatch)
+    client.app.dependency_overrides[get_engine_dep] = lambda: _StubEngine()  # type: ignore[attr-defined]
+
+    sync_resp = client.post("/api/linkedin/resumes/sync")
+    assert sync_resp.status_code == 200
+    assert sync_resp.json()["count"] == 2
+    get_resp = client.get("/api/linkedin/resumes")
+    assert get_resp.status_code == 200
+    assert [r["name"] for r in get_resp.json()["resumes"]] == [
+        "Growth_EN_2026.pdf",
+        "Data_TR_2026.pdf",
+    ]
+
+    with session_factory() as session:
+        j1 = Job(
+            user_id="default_user",
+            source="linkedin",
+            external_job_id="6001",
+            title="Growth Lead",
+            company_name="Acme",
+            location="Istanbul",
+            url="https://www.linkedin.com/jobs/view/6001/",
+            apply_type="easy_apply",
+            status=JobStatus.OPEN.value,
+        )
+        j2 = Job(
+            user_id="default_user",
+            source="linkedin",
+            external_job_id="6002",
+            title="Data Lead",
+            company_name="Acme",
+            location="Istanbul",
+            url="https://www.linkedin.com/jobs/view/6002/",
+            apply_type="easy_apply",
+            status=JobStatus.OPEN.value,
+        )
+        session.add_all([j1, j2])
+        session.flush()
+        j1_id, j2_id = j1.id, j2.id
+        session.commit()
+
+    # Default LinkedIn CV
+    a1 = client.post(f"/api/jobs/{j1_id}/approve", json={"resume_source": "linkedin_default"})
+    assert a1.status_code == 200
+    assert a1.json()["resume_source"] == "linkedin_default"
+    assert a1.json()["resume_version_id"] is None
+
+    # Named LinkedIn CV validation & success
+    a2_bad = client.post(f"/api/jobs/{j2_id}/approve", json={"resume_source": "linkedin_named"})
+    assert a2_bad.status_code == 422
+    a2_ok = client.post(
+        f"/api/jobs/{j2_id}/approve",
+        json={"resume_source": "linkedin_named", "linkedin_resume_name": "Data_TR_2026.pdf"},
+    )
+    assert a2_ok.status_code == 200
+    assert a2_ok.json()["resume_source"] == "linkedin_named"
+    assert a2_ok.json()["linkedin_resume_name"] == "Data_TR_2026.pdf"
+
+
+
 

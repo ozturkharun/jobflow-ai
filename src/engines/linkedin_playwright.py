@@ -1029,6 +1029,16 @@ class LinkedInPlaywrightEngine:
                 step_fields = await self._extract_modal_fields(modal, step_index=step_idx)
                 all_fields.extend(step_fields)
 
+                # Passively sync any LinkedIn CV names visible on Resume steps
+                try:
+                    found_cvs = await self._extract_resume_names_from_container(modal)
+                    if found_cvs:
+                        from src.linkedin_resumes import save_linkedin_resumes
+
+                        save_linkedin_resumes(found_cvs, merge=True)
+                except Exception:
+                    pass
+
                 # HARD SAFETY GUARD: never click Submit application / Başvuruyu gönder
                 submit_btn = modal.locator(
                     'button:has-text("Başvuruyu gönder"), '
@@ -1105,6 +1115,110 @@ class LinkedInPlaywrightEngine:
             requires_resume_upload=requires_resume,
             notes="; ".join(notes_parts),
         )
+
+    async def _extract_resume_names_from_container(
+        self, container: Locator | Page
+    ) -> list[dict[str, str]]:
+        """Extract uploaded resume filenames (and optional dates) from a LinkedIn page/modal."""
+        items: list[dict[str, str]] = []
+        seen: set[str] = set()
+        selectors = (
+            "h3.jobs-document-upload-redesign-card__file-name",
+            ".jobs-document-upload-redesign-card__file-name",
+            ".ui-attachment__filename",
+            ".jobs-resume-picker__resume-title",
+            "[data-test-resume-card] h3",
+        )
+        for sel in selectors:
+            try:
+                nodes = container.locator(sel)
+                count = min(await nodes.count(), 30)
+                for i in range(count):
+                    name = (await self._safe_text(nodes.nth(i))).strip()
+                    if not name:
+                        continue
+                    key = name.casefold()
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    items.append({"name": name, "uploaded_at": ""})
+            except Exception:
+                continue
+
+        if not items:
+            # Fallback: scan text lines matching common resume extensions inside main/modal
+            try:
+                raw_text = await self._safe_text(container)
+                for match in re.finditer(
+                    r"([^\n\r/\\:<>|\"?*]{2,120}\.(?:pdf|docx?|rtf))",
+                    raw_text,
+                    re.IGNORECASE,
+                ):
+                    name = match.group(1).strip()
+                    key = name.casefold()
+                    if name and key not in seen:
+                        seen.add(key)
+                        items.append({"name": name, "uploaded_at": ""})
+            except Exception:
+                pass
+        return items
+
+    async def fetch_linkedin_resumes(self) -> list[dict[str, str]]:
+        """Navigate to LinkedIn's application settings page and return uploaded CVs."""
+        page = await self._get_page()
+        await self._clear_blocking_dialogs(page)
+        await page.goto(
+            "https://www.linkedin.com/jobs/application-settings/",
+            wait_until="domcontentloaded",
+            timeout=self.timeout_ms,
+        )
+        await page.wait_for_timeout(1500)
+        requires_captcha, requires_login = await self._detect_gate(page)
+        if requires_captcha:
+            raise RuntimeError("LinkedIn CAPTCHA/security verification required.")
+        if requires_login:
+            raise RuntimeError("LinkedIn login required to sync resumes.")
+        return await self._extract_resume_names_from_container(page)
+
+    async def _handle_resume_step(
+        self, modal: Locator, answers: FormAnswers
+    ) -> tuple[bool, str]:
+        """Select or upload the requested resume source on an Easy Apply Resume step."""
+        if answers.resume_source == "app_cv" and answers.resume_path:
+            file_input = modal.locator('input[type="file"]').first
+            if await file_input.count() == 0:
+                return False, "Resume upload input not found in Easy Apply modal."
+            await file_input.set_input_files(answers.resume_path)
+            await modal.page.wait_for_timeout(1200)
+            return True, f"Uploaded app CV: {answers.resume_path}"
+
+        if answers.resume_source == "linkedin_named":
+            target = (answers.linkedin_resume_name or "").strip()
+            if not target:
+                return False, "No LinkedIn resume name specified."
+            target_low = target.casefold()
+            cards = modal.locator(
+                ".jobs-document-upload-redesign-card__container, "
+                ".jobs-resume-picker__resume-card, "
+                "[data-test-resume-card]"
+            )
+            count = min(await cards.count(), 30)
+            for idx in range(count):
+                card = cards.nth(idx)
+                card_txt = (await self._safe_text(card)).casefold()
+                if target_low in card_txt:
+                    btn = card.locator(
+                        'button:has-text("Seç"), button:has-text("Select"), input[type="radio"], label'
+                    ).first
+                    if await btn.count() > 0:
+                        await btn.click(timeout=3000)
+                        await modal.page.wait_for_timeout(400)
+                        return True, f"Selected LinkedIn CV: {target}"
+                    return True, f"LinkedIn CV already active: {target}"
+            return False, f"LinkedIn CV not found: {target}"
+
+        # linkedin_default: keep LinkedIn's auto-selected last-used resume untouched
+        return True, "Using last used LinkedIn CV"
 
     async def _extract_modal_fields(
         self, modal: Locator, step_index: int
