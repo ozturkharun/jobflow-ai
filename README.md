@@ -71,6 +71,9 @@ pytest -q
 uvicorn src.web.app:app --host 0.0.0.0 --port 8000
 ```
 
+> [!NOTE]
+> **`.docx` CV Preview:** On non-Docker local installs, in-app `.docx` preview requires **LibreOffice** (`libreoffice` / `soffice` on `PATH`). Docker already includes `libreoffice-writer-nogui`. `.pdf` preview works without LibreOffice.
+
 ## Documentation
 
 - [Architecture Overview](docs/ARCHITECTURE.md)

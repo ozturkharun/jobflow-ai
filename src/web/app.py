@@ -1488,13 +1488,18 @@ def create_app() -> FastAPI:
     @app.get("/api/cv/preview/{version_id}")
     async def preview_cv_version(
         version_id: int,
+        request: Request,
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
         storage: StorageBackend = Depends(get_storage_dep),
     ) -> Response:
+        lang = get_request_lang(request)
         rv = session.get(ResumeVersion, version_id)
         if rv is None or rv.user_id != user_id:
-            raise HTTPException(status_code=404, detail="Resume version not found.")
+            raise HTTPException(
+                status_code=404,
+                detail=t("backend.cv.not_found", lang),
+            )
 
         file_bytes, artifact_ref = _read_version_bytes(rv, user_id, storage)
         ext = Path(artifact_ref).suffix.lower()
@@ -1503,14 +1508,18 @@ def create_app() -> FastAPI:
             if pdf_bytes is None:
                 raise HTTPException(
                     status_code=422,
-                    detail="PDF preview unavailable (LibreOffice not installed).",
+                    detail=t("backend.cv.docx_preview_libreoffice_missing", lang),
                 )
         elif ext == ".pdf":
             pdf_bytes = file_bytes
         else:
             raise HTTPException(
                 status_code=422,
-                detail=f"Preview not supported for {ext or 'this'} file format.",
+                detail=t(
+                    "backend.cv.preview_unsupported_format",
+                    lang,
+                    ext=ext or "this",
+                ),
             )
 
         ascii_name = (

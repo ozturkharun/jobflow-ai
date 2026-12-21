@@ -28,7 +28,9 @@
       "not_found": "Resume version not found.",
       "invalid_extension": "Unsupported file format. Supported: .pdf, .doc, .docx, .txt, .md",
       "empty_file": "Uploaded file is empty.",
-      "tailor_failed": "CV tailoring failed: {error}"
+      "tailor_failed": "CV tailoring failed: {error}",
+      "docx_preview_libreoffice_missing": "In-app .docx preview requires LibreOffice on non-Docker installs. Install LibreOffice (or download the file directly using the Download button above).",
+      "preview_unsupported_format": "Preview is not supported for {ext} files. You can download the file instead."
     },
     "scan": {
       "failed": "Scan failed: {error}",
@@ -233,6 +235,7 @@
       "upload_title": "Upload Resume",
       "upload_modal_btn": "+ Upload New CV",
       "upload_hint": "PDF, Word (.doc, .docx) or TXT (.txt, .md)",
+      "docx_libreoffice_hint": "Note: In-app .docx preview on non-Docker local installs requires LibreOffice (already included in Docker).",
       "upload_btn": "Upload & Parse",
       "select_file_first": "Please select a CV file first.",
       "phone_label": "Phone",

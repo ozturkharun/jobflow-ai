@@ -548,5 +548,42 @@ def test_linkedin_resumes_store_and_sync_and_approve_modes(
     assert a2_ok.json()["linkedin_resume_name"] == "Data_TR_2026.pdf"
 
 
+def test_docx_preview_libreoffice_missing_is_localized(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import importlib
+    from src.db.models import ResumeVersion
+
+    web_app = importlib.import_module("src.web.app")
+
+    docx_file = tmp_path / "sample.docx"
+    docx_file.write_bytes(b"PK\x03\x04fake-docx")
+    monkeypatch.setattr(web_app, "convert_docx_to_pdf_bytes", lambda _b: None)
+
+    client, _llm, session_factory = _make_client_and_db(tmp_path, monkeypatch)
+    with session_factory() as session:
+        rv = ResumeVersion(
+            user_id="default_user",
+            name="Sample DOCX",
+            pdf_path=None,
+            source_file_path=str(docx_file),
+        )
+        session.add(rv)
+        session.flush()
+        rv_id = rv.id
+        session.commit()
+
+    r_tr = client.get(f"/api/cv/preview/{rv_id}", headers={"Accept-Language": "tr"})
+    assert r_tr.status_code == 422
+    assert "LibreOffice" in r_tr.json()["detail"]
+    assert "Docker'sız" in r_tr.json()["detail"]
+
+    r_en = client.get(f"/api/cv/preview/{rv_id}", headers={"Accept-Language": "en"})
+    assert r_en.status_code == 422
+    assert "LibreOffice" in r_en.json()["detail"]
+    assert "non-Docker" in r_en.json()["detail"]
+
+
+
 
 

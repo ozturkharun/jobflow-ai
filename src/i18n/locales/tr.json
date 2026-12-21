@@ -28,7 +28,9 @@
       "not_found": "CV sürümü bulunamadı.",
       "invalid_extension": "Desteklenmeyen dosya formatı. Desteklenenler: .pdf, .doc, .docx, .txt, .md",
       "empty_file": "Yüklenen dosya boş.",
-      "tailor_failed": "CV uyarlama başarısız: {error}"
+      "tailor_failed": "CV uyarlama başarısız: {error}",
+      "docx_preview_libreoffice_missing": "Docker'sız kurulumda .docx CV önizlemesi için LibreOffice gereklidir. LibreOffice kurabilir veya yukarıdaki İndir butonuyla dosyayı doğrudan indirebilirsiniz.",
+      "preview_unsupported_format": "{ext} dosya formatı için önizleme desteklenmiyor. Dosyayı indirerek görüntüleyebilirsiniz."
     },
     "scan": {
       "failed": "Tarama başarısız: {error}",
@@ -233,6 +235,7 @@
       "upload_title": "CV Yükle",
       "upload_modal_btn": "+ Yeni CV Yükle",
       "upload_hint": "PDF, Word (.doc, .docx) veya TXT (.txt, .md)",
+      "docx_libreoffice_hint": "Not: Docker'sız yerel kurulumda .docx önizlemesi için LibreOffice gereklidir (Docker sürümünde hazırdır).",
       "upload_btn": "Yükle ve Dönüştür",
       "select_file_first": "Lütfen önce bir CV dosyası seçin.",
       "phone_label": "Telefon",
