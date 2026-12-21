@@ -519,45 +519,6 @@
       margin-top: 4px;
     }
 
-    .job-card-preview {
-      margin-top: 10px;
-      padding: 9px 12px;
-      border-radius: var(--radius-sm);
-      background: var(--surface-3);
-      border: 1px solid var(--border);
-      cursor: pointer;
-      transition: border-color 0.15s ease, background 0.15s ease;
-    }
-    .job-card-preview:hover {
-      border-color: var(--primary);
-    }
-    .job-card-preview.is-prefiltered {
-      background: var(--warning-bg);
-      border-color: var(--warning-border);
-    }
-
-    .job-section-kicker {
-      font-size: 11px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--text-muted);
-      margin-bottom: 3px;
-    }
-    .job-card-preview.is-prefiltered .job-section-kicker {
-      color: var(--warning);
-    }
-
-    .job-preview-text {
-      font-size: 13px;
-      color: var(--text-soft);
-      line-height: 1.45;
-      display: -webkit-box;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
-      overflow: hidden;
-    }
-
     .job-tabs-bar {
       margin-top: 10px;
       padding-top: 10px;
@@ -2079,7 +2040,8 @@
     }
 
     function toggleJobCardTab(jobId, tabKey) {
-      openJobCardTab[jobId] = openJobCardTab[jobId] === tabKey ? null : tabKey;
+      const current = openJobCardTab[jobId] === undefined ? "ai" : openJobCardTab[jobId];
+      openJobCardTab[jobId] = current === tabKey ? null : tabKey;
       renderJobs();
     }
 
@@ -2289,8 +2251,7 @@
         const jobUrl = safeUrl(j.url);
         const isOpen = j.status === "OPEN" || j.status === "DISCOVERED";
         const isReeval = reevaluatingJobs.has(j.id);
-        const activeTab = openJobCardTab[j.id] || null;
-        const isPrefiltered = j.passed_prefilter === false;
+        const activeTab = openJobCardTab[j.id] === undefined ? "ai" : openJobCardTab[j.id];
         const isCompEnriching = j.company && j.company.enrichment_status === "enriching";
         const primaryActionHtml = isOpen
           ? (j.apply_type === "external"
@@ -2313,12 +2274,6 @@
             </div>
           </div>
         `;
-        const previewHtml = (!activeTab && j.reasoning) ? `
-          <div class="job-card-preview ${isPrefiltered ? "is-prefiltered" : ""}" onclick="toggleJobCardTab(${j.id}, 'ai')">
-            <div class="job-section-kicker">${escapeHtml(isPrefiltered ? t("ui.jobs.prefilter_label", {}, "Pre-Filter Notice") : t("ui.jobs.ai_summary_label", {}, "AI Match Summary"))}</div>
-            <div class="job-preview-text">${escapeHtml(j.reasoning)}</div>
-          </div>
-        ` : "";
         return `
           <div class="card">
             <div class="row" style="justify-content: space-between; align-items: flex-start;">
@@ -2345,7 +2300,6 @@
                 <button class="ghost sm" onclick="toggleTransitions(${j.id})">${escapeHtml(t("ui.jobs.history_btn", {}, "History"))}</button>
               </div>
             </div>
-            ${previewHtml}
             <div class="job-tabs-bar" role="tablist">
               <button type="button" class="job-tab-btn ${activeTab === "ai" ? "active" : ""}" onclick="toggleJobCardTab(${j.id}, 'ai')">
                 ${escapeHtml(t("ui.jobs.tab_ai_match", {}, "AI Match Analysis"))}
