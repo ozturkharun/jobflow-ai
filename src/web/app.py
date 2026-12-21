@@ -28,6 +28,7 @@ from src.auth.security import create_access_token, hash_password, verify_passwor
 from src.companies.enricher import enrich_pending_companies
 from src.companies.qualifier import (
     CompanyQualifier,
+    _find_company_by_name,
     get_or_create_company,
     set_company_list_status,
 )
@@ -72,8 +73,11 @@ from src.llm.settings_store import (
     save_ai_runtime_settings,
     save_llm_runtime_settings,
 )
+from src.matching.evaluator import JobEvaluator
+from src.matching.pre_filter import PreFilterConfig, pre_filter_job
 from src.orchestrator import ScanOrchestrator
 from src.resume.parser import extract_resume_text, parse_resume_to_canonical
+from src.resume.schemas import CanonicalResume
 from src.resume.service import confirm_candidate_profile, upsert_candidate_profile
 from src.resume.tailor import tailor_resume_for_job
 from src.resume.template_tailor import convert_docx_to_pdf_bytes
@@ -437,6 +441,121 @@ class SystemSettingsUpdateRequest(BaseModel):
 
 class ApproveJobRequest(BaseModel):
     resume_version_id: int | None = None
+
+
+class ReevaluateJobRequest(BaseModel):
+    scope: Literal["job", "company", "both"] = "both"
+    min_score: int | None = Field(default=None, ge=0, le=100)
+
+
+class ReevaluateBatchRequest(BaseModel):
+    scope: Literal["job", "company", "both"] = "both"
+    job_ids: list[int] | None = None
+    min_score: int | None = Field(default=None, ge=0, le=100)
+
+
+def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
+    """Serialize a Job row with latest evaluation, skills, description, and company."""
+    latest_eval = session.scalars(
+        select(JobEvaluation)
+        .where(JobEvaluation.job_id == job.id)
+        .order_by(JobEvaluation.id.desc())
+    ).first()
+    latest_app = session.scalars(
+        select(Application)
+        .where(Application.job_id == job.id)
+        .order_by(Application.id.desc())
+    ).first()
+    comp_obj = (
+        session.get(Company, job.company_id)
+        if job.company_id is not None
+        else _find_company_by_name(session, user_id, job.company_name or "")
+    )
+    display_status = (
+        job.application_source
+        if job.status == JobStatus.APPLIED.value
+        else job.status
+    )
+    details = (
+        latest_eval.details_json
+        if latest_eval is not None and isinstance(latest_eval.details_json, dict)
+        else {}
+    )
+    return {
+        "id": job.id,
+        "external_job_id": job.external_job_id,
+        "source": job.source,
+        "title": job.title,
+        "company_name": job.company_name,
+        "location": job.location,
+        "description": job.description or "",
+        "url": job.url,
+        "apply_type": job.apply_type,
+        "status": job.status,
+        "application_source": job.application_source,
+        "display_status": display_status,
+        "score": latest_eval.score if latest_eval else None,
+        "passed_prefilter": bool(latest_eval.passed_prefilter) if latest_eval else True,
+        "eval_decision": latest_eval.decision if latest_eval else None,
+        "reasoning": latest_eval.reasoning if latest_eval else "",
+        "matched_skills": list(details.get("matched_skills") or []),
+        "missing_skills": list(details.get("missing_skills") or []),
+        "recommended_action": details.get("recommended_action"),
+        "form_snapshot": latest_app.form_snapshot if latest_app else None,
+        "company": (
+            {
+                "id": comp_obj.id,
+                "name": comp_obj.name,
+                "list_status": comp_obj.list_status,
+                "enrichment_status": comp_obj.enrichment_status,
+                "is_whitelisted": comp_obj.is_whitelisted,
+                "is_blacklisted": comp_obj.is_blacklisted,
+                "linkedin_url": comp_obj.linkedin_url,
+                "logo_url": comp_obj.logo_url,
+                "company_profile_json": comp_obj.company_profile_json,
+                "notes": comp_obj.notes,
+                "ai_score": comp_obj.ai_score,
+                "ai_confidence": comp_obj.ai_confidence,
+                "ai_score_breakdown_json": comp_obj.ai_score_breakdown_json,
+            }
+            if comp_obj is not None
+            else None
+        ),
+    }
+
+
+def _load_user_canonical_resume(session: Session, user_id: str) -> CanonicalResume:
+    """Load the user's confirmed CanonicalResume (or latest parsed profile)."""
+    profile = session.scalars(
+        select(CandidateProfile)
+        .where(
+            CandidateProfile.user_id == user_id,
+            CandidateProfile.is_confirmed.is_(True),
+            CandidateProfile.parsed_resume_json.is_not(None),
+        )
+        .order_by(CandidateProfile.id.desc())
+    ).first()
+    if profile is None:
+        profile = session.scalars(
+            select(CandidateProfile)
+            .where(
+                CandidateProfile.user_id == user_id,
+                CandidateProfile.parsed_resume_json.is_not(None),
+            )
+            .order_by(CandidateProfile.id.desc())
+        ).first()
+    if profile is None or not profile.parsed_resume_json:
+        raise HTTPException(
+            status_code=422,
+            detail="No parsed CV found. Please upload and confirm a CV first.",
+        )
+    try:
+        return CanonicalResume.model_validate(profile.parsed_resume_json)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Saved CV profile is invalid: {exc}",
+        ) from exc
 
 
 class EnrichCompaniesRequest(BaseModel):
@@ -1419,76 +1538,225 @@ def create_app() -> FastAPI:
                 or (policy.blacklist_prompt or "").strip()
             )
         )
-        items = []
-        for job in jobs:
-            latest_eval = session.scalars(
-                select(JobEvaluation)
-                .where(JobEvaluation.job_id == job.id)
-                .order_by(JobEvaluation.id.desc())
-            ).first()
-            latest_app = session.scalars(
-                select(Application)
-                .where(Application.job_id == job.id)
-                .order_by(Application.id.desc())
-            ).first()
-            comp_obj = (
-                session.get(Company, job.company_id)
-                if job.company_id is not None
-                else session.scalars(
-                    select(Company).where(
-                        Company.user_id == user_id,
-                        func.lower(Company.name) == job.company_name.strip().lower(),
-                    )
-                ).first()
-            )
-            if job.status == JobStatus.APPLIED.value:
-                display_status = job.application_source
-            else:
-                display_status = job.status
-
-            items.append(
-                {
-                    "id": job.id,
-                    "external_job_id": job.external_job_id,
-                    "source": job.source,
-                    "title": job.title,
-                    "company_name": job.company_name,
-                    "location": job.location,
-                    "url": job.url,
-                    "apply_type": job.apply_type,
-                    "status": job.status,
-                    "application_source": job.application_source,
-                    "display_status": display_status,
-                    "score": latest_eval.score if latest_eval else None,
-                    "passed_prefilter": bool(latest_eval.passed_prefilter) if latest_eval else True,
-                    "eval_decision": latest_eval.decision if latest_eval else None,
-                    "reasoning": latest_eval.reasoning if latest_eval else "",
-                    "form_snapshot": latest_app.form_snapshot if latest_app else None,
-                    "company": (
-                        {
-                            "id": comp_obj.id,
-                            "name": comp_obj.name,
-                            "list_status": comp_obj.list_status,
-                            "enrichment_status": comp_obj.enrichment_status,
-                            "is_whitelisted": comp_obj.is_whitelisted,
-                            "is_blacklisted": comp_obj.is_blacklisted,
-                            "linkedin_url": comp_obj.linkedin_url,
-                            "logo_url": comp_obj.logo_url,
-                            "company_profile_json": comp_obj.company_profile_json,
-                            "notes": comp_obj.notes,
-                            "ai_score": comp_obj.ai_score,
-                            "ai_confidence": comp_obj.ai_confidence,
-                            "ai_score_breakdown_json": comp_obj.ai_score_breakdown_json,
-                        }
-                        if comp_obj is not None
-                        else None
-                    ),
-                }
-            )
+        items = [_serialize_job(session, job, user_id) for job in jobs]
         return {
             "count": len(items),
             "company_ai_enabled": company_ai_enabled,
             "jobs": items,
+        }
+
+    async def _reevaluate_company_for_job(
+        session: Session,
+        request: Request,
+        job: Job,
+        policy: CompanyPolicy | None,
+        user_id: str,
+        lang: str,
+    ) -> None:
+        """Re-run AI company qualification for a job's company and link company_id."""
+        if not (job.company_name or "").strip():
+            return
+        try:
+            company_llm = _resolve_task_llm(request, "company_qualifier")
+        except HTTPException:
+            company_llm = _resolve_task_llm(request, "match")
+        context = f"{job.title}\n{job.location}\n{job.description or ''}".strip()
+        await CompanyQualifier(company_llm, summary_lang=lang).qualify_company(
+            session,
+            job.company_name,
+            context,
+            policy=policy,
+            user_id=user_id,
+            commit=True,
+        )
+        comp = _find_company_by_name(session, user_id, job.company_name)
+        if comp is not None and job.company_id != comp.id:
+            job.company_id = comp.id
+            session.commit()
+
+    def _get_prefilter_config(policy: CompanyPolicy | None) -> PreFilterConfig:
+        raw_mode = (policy.filter_mode if policy else "blacklist_only") or "blacklist_only"
+        mode: Literal["blacklist_only", "whitelist_only", "auto_qualify"] = (
+            raw_mode
+            if raw_mode in {"blacklist_only", "whitelist_only", "auto_qualify"}
+            else "blacklist_only"
+        )
+        return PreFilterConfig(filter_mode=mode)
+
+    @app.post("/api/jobs/reevaluate-batch")
+    async def reevaluate_jobs_batch(
+        payload: ReevaluateBatchRequest,
+        request: Request,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        lang = get_request_lang(request)
+        stmt = select(Job).where(Job.user_id == user_id)
+        if payload.job_ids is not None:
+            if not payload.job_ids:
+                return {"count": 0, "failed": 0, "scope": payload.scope, "jobs": []}
+            stmt = stmt.where(Job.id.in_(payload.job_ids))
+        else:
+            stmt = stmt.where(Job.status != JobStatus.SKIPPED_BY_USER.value)
+        jobs = list(session.scalars(stmt.order_by(Job.id.desc()).limit(50)).all())
+        if not jobs:
+            return {"count": 0, "failed": 0, "scope": payload.scope, "jobs": []}
+
+        policy = session.scalars(
+            select(CompanyPolicy).where(CompanyPolicy.user_id == user_id)
+        ).first()
+        min_match_score = payload.min_score if payload.min_score is not None else 60
+        failed_count = 0
+
+        if payload.scope in {"company", "both"}:
+            seen_companies: set[str] = set()
+            for job in jobs:
+                key = (job.company_name or "").strip().casefold()
+                if not key or key in seen_companies:
+                    continue
+                seen_companies.add(key)
+                try:
+                    await _reevaluate_company_for_job(
+                        session, request, job, policy, user_id, lang
+                    )
+                except LLMError as exc:
+                    logger.warning("Batch company re-evaluate failed for %s: %s", job.company_name, exc)
+                    failed_count += 1
+            # Ensure all jobs sharing a company name are linked to the updated Company row
+            for job in jobs:
+                comp = _find_company_by_name(session, user_id, job.company_name or "")
+                if comp is not None and job.company_id != comp.id:
+                    job.company_id = comp.id
+            session.commit()
+
+        if payload.scope in {"job", "both"}:
+            canonical = _load_user_canonical_resume(session, user_id)
+            pf_cfg = _get_prefilter_config(policy)
+            match_llm = _resolve_task_llm(request, "match")
+            evaluator = JobEvaluator(
+                match_llm, min_match_score=min_match_score, summary_lang=lang
+            )
+
+            to_eval: list[Job] = []
+            for job in jobs:
+                pf = pre_filter_job(job, pf_cfg, session=session, user_id=user_id)
+                if not pf.passed:
+                    session.add(
+                        JobEvaluation(
+                            user_id=user_id,
+                            job_id=job.id,
+                            score=None,
+                            passed_prefilter=False,
+                            decision="filtered_out",
+                            reasoning="; ".join(pf.reasons),
+                        )
+                    )
+                else:
+                    to_eval.append(job)
+            session.commit()
+
+            sem = asyncio.Semaphore(3)
+
+            async def _eval_one(target_job: Job) -> tuple[Job, Any | None, Exception | None]:
+                async with sem:
+                    try:
+                        res = await evaluator.evaluate(target_job, canonical)
+                        return target_job, res, None
+                    except Exception as exc:
+                        return target_job, None, exc
+
+            eval_outcomes = await asyncio.gather(*[_eval_one(j) for j in to_eval])
+            for target_job, res, err in eval_outcomes:
+                if err is not None or res is None:
+                    logger.warning("Batch job re-evaluate failed for job %s: %s", target_job.id, err)
+                    failed_count += 1
+                    continue
+                decision = "match" if res.match_score >= min_match_score else "low_match"
+                session.add(
+                    JobEvaluation(
+                        user_id=user_id,
+                        job_id=target_job.id,
+                        score=float(res.match_score),
+                        passed_prefilter=True,
+                        decision=decision,
+                        reasoning=res.reasoning,
+                        details_json={
+                            "matched_skills": res.matched_skills,
+                            "missing_skills": res.missing_skills,
+                            "recommended_action": res.recommended_action,
+                        },
+                    )
+                )
+            session.commit()
+
+        updated_jobs = [_serialize_job(session, job, user_id) for job in jobs]
+        return {
+            "count": len(updated_jobs),
+            "failed": failed_count,
+            "scope": payload.scope,
+            "jobs": updated_jobs,
+        }
+
+    @app.post("/api/jobs/{job_id}/reevaluate")
+    async def reevaluate_single_job(
+        job_id: int,
+        payload: ReevaluateJobRequest,
+        request: Request,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        lang = get_request_lang(request)
+        job = session.get(Job, job_id)
+        if job is None or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Job not found.")
+
+        policy = session.scalars(
+            select(CompanyPolicy).where(CompanyPolicy.user_id == user_id)
+        ).first()
+        min_match_score = payload.min_score if payload.min_score is not None else 60
+
+        try:
+            if payload.scope in {"company", "both"}:
+                await _reevaluate_company_for_job(
+                    session, request, job, policy, user_id, lang
+                )
+
+            if payload.scope in {"job", "both"}:
+                canonical = _load_user_canonical_resume(session, user_id)
+                pf_cfg = _get_prefilter_config(policy)
+                pf = pre_filter_job(job, pf_cfg, session=session, user_id=user_id)
+                if not pf.passed:
+                    session.add(
+                        JobEvaluation(
+                            user_id=user_id,
+                            job_id=job.id,
+                            score=None,
+                            passed_prefilter=False,
+                            decision="filtered_out",
+                            reasoning="; ".join(pf.reasons),
+                        )
+                    )
+                    session.commit()
+                else:
+                    match_llm = _resolve_task_llm(request, "match")
+                    eval_res, eval_row = await JobEvaluator(
+                        match_llm, min_match_score=min_match_score, summary_lang=lang
+                    ).evaluate_and_save(session, job, canonical, commit=False)
+                    eval_row.decision = (
+                        "match" if eval_res.match_score >= min_match_score else "low_match"
+                    )
+                    session.commit()
+        except HTTPException:
+            raise
+        except LLMError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=t("backend.cv.llm_unavailable", lang, error=str(exc)),
+            ) from exc
+
+        return {
+            "scope": payload.scope,
+            "job": _serialize_job(session, job, user_id),
         }
 
     @app.post("/api/jobs/{job_id}/approve")

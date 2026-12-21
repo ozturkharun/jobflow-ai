@@ -291,7 +291,11 @@ class CompanyQualifier:
         if company.enrichment_status in {"idle", "pending"} and not company.linkedin_url:
             company.enrichment_status = "completed"
         if result.extracted_profile:
-            company.company_profile_json = result.extracted_profile
+            merged = dict(company.company_profile_json or {})
+            for k, v in result.extracted_profile.items():
+                if v not in (None, "", [], {}):
+                    merged[k] = v
+            company.company_profile_json = merged
         company.ai_score = result.company_score
         company.ai_confidence = result.confidence
         company.ai_score_breakdown_json = stored_breakdown

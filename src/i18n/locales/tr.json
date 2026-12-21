@@ -189,6 +189,22 @@
       "history_btn": "Geçmiş",
       "answer_placeholder": "Cevabınızı yazın...",
       "submit_answer_btn": "Cevabı Kaydet",
+      "reevaluate_btn": "Yeniden Değerlendir",
+      "reevaluate_filtered_btn": "Listelenenleri Yeniden Değerlendir",
+      "reevaluate_job": "Sadece İlan Eşleşmesi",
+      "reevaluate_company": "Sadece Şirket Analizi",
+      "reevaluate_both": "İkisi Birden (İlan + Şirket)",
+      "reevaluating": "Yeniden değerlendiriliyor...",
+      "tab_ai_match": "AI Eşleşme Analizi",
+      "tab_description": "İlan İçeriği",
+      "tab_company": "Şirket Bilgisi",
+      "ai_summary_label": "AI Eşleşme Özeti",
+      "prefilter_label": "Ön Filtre Uyarısı",
+      "no_description": "Bu ilan için açıklama metni kaydedilmemiş. Detaylar için ilan bağlantısını açabilirsiniz.",
+      "no_ai_analysis": "Henüz değerlendirilmedi. Puanlamak için Yeniden Değerlendir'e tıklayın.",
+      "no_company_info": "Henüz şirket bilgisi toplanmadı. Analiz için şirket eşleşmesini yeniden değerlendirin.",
+      "matched_skills_label": "Eşleşen Yetkinlikler",
+      "missing_skills_label": "Eksik / Gelişim Alanları",
       "empty": "Bu filtrede ilan bulunamadı."
     },
     "cv": {
@@ -375,7 +391,8 @@
       "confidence_label": "Güven",
       "breakdown_whitelist": "Beyaz Liste Uyumu",
       "breakdown_blacklist": "Kara Liste Temizliği",
-      "breakdown_clarity": "Profil Netliği"
+      "breakdown_clarity": "Profil Netliği",
+      "reevaluate_btn": "Şirketi yeniden değerlendir"
     },
     "toast": {
       "saved": "Kaydedildi.",
@@ -394,6 +411,9 @@
       "company_updated": "Şirket listesi güncellendi.",
       "llm_saved": "LLM ayarları kaydedildi.",
       "scan_done": "Tarama tamamlandı.",
+      "reevaluate_done": "Yeniden değerlendirme tamamlandı.",
+      "reevaluate_batch_done": "{count} ilan yeniden değerlendirildi.",
+      "reevaluate_failed": "Yeniden değerlendirme başarısız: {error}",
       "error_generic": "İşlem başarısız oldu."
     },
     "common": {

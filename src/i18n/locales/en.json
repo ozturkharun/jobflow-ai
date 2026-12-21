@@ -189,6 +189,22 @@
       "history_btn": "History",
       "answer_placeholder": "Enter your answer...",
       "submit_answer_btn": "Save Answer",
+      "reevaluate_btn": "Re-evaluate",
+      "reevaluate_filtered_btn": "Re-evaluate Listed",
+      "reevaluate_job": "Job Match Only",
+      "reevaluate_company": "Company Fit Only",
+      "reevaluate_both": "Both (Job + Company)",
+      "reevaluating": "Re-evaluating...",
+      "tab_ai_match": "AI Match Analysis",
+      "tab_description": "Job Description",
+      "tab_company": "Company Info",
+      "ai_summary_label": "AI Match Summary",
+      "prefilter_label": "Pre-Filter Notice",
+      "no_description": "Job description was not captured for this listing. Open the job link to view full details.",
+      "no_ai_analysis": "Not evaluated yet. Click Re-evaluate to score this job.",
+      "no_company_info": "No company details collected yet. Re-evaluate company fit to analyze.",
+      "matched_skills_label": "Matched Skills",
+      "missing_skills_label": "Missing / Gaps",
       "empty": "No jobs found for this filter."
     },
     "cv": {
@@ -375,7 +391,8 @@
       "confidence_label": "Confidence",
       "breakdown_whitelist": "Whitelist Fit",
       "breakdown_blacklist": "Blacklist Safety",
-      "breakdown_clarity": "Profile Clarity"
+      "breakdown_clarity": "Profile Clarity",
+      "reevaluate_btn": "Re-evaluate company"
     },
     "toast": {
       "saved": "Saved.",
@@ -394,6 +411,9 @@
       "company_updated": "Company list updated.",
       "llm_saved": "LLM settings saved.",
       "scan_done": "Scan completed.",
+      "reevaluate_done": "Re-evaluation completed.",
+      "reevaluate_batch_done": "Re-evaluated {count} job(s).",
+      "reevaluate_failed": "Re-evaluation failed: {error}",
       "error_generic": "Operation failed."
     },
     "common": {

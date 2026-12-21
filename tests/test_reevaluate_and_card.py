@@ -1,0 +1,285 @@
+"""Tests for job description exposure, skills serialization, and re-evaluate endpoints."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi.testclient import TestClient
+import pytest
+
+from src.companies.qualifier import CompanyQualificationResult
+from src.db.base import Base
+from src.db.models import CandidateProfile, Company, CompanyPolicy, Job, JobEvaluation
+from src.db.session import create_db_engine, get_session_factory
+from src.matching.evaluator import EvaluationResult
+from src.resume.schemas import CanonicalResume
+from src.web.app import create_app, get_db_session, get_llm_dep
+from src.workflow.state_machine import JobStatus
+
+
+class _StubReevalLLM:
+    """Deterministic stub LLM that handles both job evaluation and company qualification."""
+
+    def __init__(self) -> None:
+        self.job_eval_calls = 0
+        self.company_calls = 0
+
+    async def generate_json(
+        self,
+        prompt: str,
+        schema: type[Any],
+        *,
+        system: str | None = None,
+        temperature: float = 0.0,
+    ) -> Any:
+        if schema is EvaluationResult:
+            self.job_eval_calls += 1
+            return EvaluationResult(
+                match_score=91,
+                reasoning="Updated strong Python and analytics alignment.",
+                matched_skills=["Python", "SQL"],
+                missing_skills=["Kubernetes"],
+                recommended_action="apply",
+            )
+        if schema is CompanyQualificationResult:
+            self.company_calls += 1
+            return CompanyQualificationResult(
+                decision="whitelist",
+                confidence=88,
+                company_score=94,
+                reasoning="Global product company matching whitelist criteria.",
+                extracted_profile={
+                    "industry": "Software & Cloud",
+                },
+            )
+        raise AssertionError(f"Unexpected schema: {schema}")
+
+
+def _make_client_and_db(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, _StubReevalLLM, Any]:
+    db_path = tmp_path / "reeval.db"
+    db_url = f"sqlite:///{db_path.as_posix()}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+    engine = create_db_engine(db_url)
+    Base.metadata.create_all(engine)
+    session_factory = get_session_factory(engine)
+    app = create_app()
+    stub_llm = _StubReevalLLM()
+
+    def _override_db() -> Any:
+        with session_factory() as s:
+            yield s
+
+    app.dependency_overrides[get_db_session] = _override_db
+    app.dependency_overrides[get_llm_dep] = lambda: stub_llm
+    client = TestClient(app)
+    return client, stub_llm, session_factory
+
+
+def _seed_confirmed_profile(session: Any, user_id: str = "default_user") -> None:
+    resume = CanonicalResume(
+        full_name="Test Candidate",
+        email="candidate@example.com",
+        location="Istanbul",
+        years_of_experience=5.0,
+        summary="Senior data and Python engineer.",
+        skills=["Python", "SQL", "FastAPI"],
+    )
+    session.add(
+        CandidateProfile(
+            user_id=user_id,
+            is_confirmed=True,
+            parsed_resume_json=resume.model_dump(mode="json"),
+        )
+    )
+
+
+def test_list_jobs_exposes_description_and_skills(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, _llm, session_factory = _make_client_and_db(tmp_path, monkeypatch)
+    with session_factory() as session:
+        comp = Company(
+            user_id="default_user",
+            name="Acme Tech",
+            list_status="neutral",
+            enrichment_status="completed",
+            company_profile_json={"company_size": "201-500", "locations": ["Istanbul"]},
+        )
+        session.add(comp)
+        session.flush()
+        job = Job(
+            user_id="default_user",
+            company_id=comp.id,
+            source="linkedin",
+            external_job_id="1001",
+            title="Senior Python Developer",
+            company_name="Acme Tech",
+            location="Istanbul",
+            description="Full role details:\n- Build APIs\n- Optimize SQL queries",
+            url="https://www.linkedin.com/jobs/view/1001/",
+            apply_type="easy_apply",
+            status=JobStatus.OPEN.value,
+        )
+        session.add(job)
+        session.flush()
+        session.add(
+            JobEvaluation(
+                user_id="default_user",
+                job_id=job.id,
+                score=75.0,
+                passed_prefilter=True,
+                decision="match",
+                reasoning="Good backend fit.",
+                details_json={
+                    "matched_skills": ["Python", "FastAPI"],
+                    "missing_skills": ["Go"],
+                    "recommended_action": "apply",
+                },
+            )
+        )
+        session.commit()
+
+    resp = client.get("/api/jobs")
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["count"] == 1
+    item = payload["jobs"][0]
+    assert "Build APIs" in item["description"]
+    assert item["matched_skills"] == ["Python", "FastAPI"]
+    assert item["missing_skills"] == ["Go"]
+    assert item["recommended_action"] == "apply"
+
+
+def test_reevaluate_single_job_company_and_both_preserves_profile(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, llm, session_factory = _make_client_and_db(tmp_path, monkeypatch)
+    with session_factory() as session:
+        session.add(
+            CompanyPolicy(
+                user_id="default_user",
+                filter_mode="auto_qualify",
+                whitelist_prompt="Global tech or product companies.",
+                blacklist_prompt="Gambling or crypto scams.",
+                auto_add=True,
+            )
+        )
+        comp = Company(
+            user_id="default_user",
+            name="Bupa Türkiye",
+            list_status="neutral",
+            enrichment_status="completed",
+            company_profile_json={
+                "company_size": "1001-5000",
+                "locations": ["Istanbul"],
+                "about": "Healthcare & insurance leader.",
+            },
+        )
+        session.add(comp)
+        session.flush()
+        job = Job(
+            user_id="default_user",
+            company_id=comp.id,
+            source="linkedin",
+            external_job_id="2002",
+            title="Growth Engineer",
+            company_name="Bupa Türkiye",
+            location="Istanbul",
+            description="Own acquisition funnels using Python and SQL.",
+            url="https://www.linkedin.com/jobs/view/2002/",
+            apply_type="easy_apply",
+            status=JobStatus.OPEN.value,
+        )
+        session.add(job)
+        session.flush()
+        job_id = job.id
+        session.commit()
+
+    # Without CV: scope="company" must succeed, scope="job" must return 422
+    r_comp_only = client.post(
+        f"/api/jobs/{job_id}/reevaluate", json={"scope": "company"}
+    )
+    assert r_comp_only.status_code == 200
+    comp_data = r_comp_only.json()["job"]["company"]
+    assert comp_data["ai_score"] == 94
+    assert comp_data["ai_confidence"] == 88
+    assert comp_data["list_status"] == "whitelist"
+    # Existing LinkedIn fields preserved alongside newly extracted industry
+    assert comp_data["company_profile_json"]["company_size"] == "1001-5000"
+    assert comp_data["company_profile_json"]["about"] == "Healthcare & insurance leader."
+    assert comp_data["company_profile_json"]["industry"] == "Software & Cloud"
+    assert llm.company_calls == 1
+    assert llm.job_eval_calls == 0
+
+    r_job_no_cv = client.post(f"/api/jobs/{job_id}/reevaluate", json={"scope": "job"})
+    assert r_job_no_cv.status_code == 422
+
+    # Seed confirmed CV, then re-evaluate job & both
+    with session_factory() as session:
+        _seed_confirmed_profile(session)
+        session.commit()
+
+    r_both = client.post(
+        f"/api/jobs/{job_id}/reevaluate", json={"scope": "both", "min_score": 70}
+    )
+    assert r_both.status_code == 200
+    updated = r_both.json()["job"]
+    assert updated["score"] == 91.0
+    assert updated["eval_decision"] == "match"
+    assert updated["matched_skills"] == ["Python", "SQL"]
+    assert updated["missing_skills"] == ["Kubernetes"]
+    assert llm.company_calls == 2
+    assert llm.job_eval_calls == 1
+
+
+def test_reevaluate_batch_deduplicates_company_calls(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, llm, session_factory = _make_client_and_db(tmp_path, monkeypatch)
+    with session_factory() as session:
+        _seed_confirmed_profile(session)
+        session.add(
+            CompanyPolicy(
+                user_id="default_user",
+                filter_mode="auto_qualify",
+                whitelist_prompt="Tech product companies.",
+                blacklist_prompt="",
+                auto_add=True,
+            )
+        )
+        j1 = Job(
+            user_id="default_user",
+            source="linkedin",
+            external_job_id="3001",
+            title="Data Analyst",
+            company_name="Trendyol Group",
+            location="Istanbul",
+            description="SQL and Python analytics.",
+            url="https://www.linkedin.com/jobs/view/3001/",
+            apply_type="easy_apply",
+            status=JobStatus.OPEN.value,
+        )
+        j2 = Job(
+            user_id="default_user",
+            source="linkedin",
+            external_job_id="3002",
+            title="Growth Analyst",
+            company_name="trendyol group",
+            location="Istanbul",
+            description="Growth experiments and BI.",
+            url="https://www.linkedin.com/jobs/view/3002/",
+            apply_type="external",
+            status=JobStatus.OPEN.value,
+        )
+        session.add_all([j1, j2])
+        session.flush()
+        ids = [j1.id, j2.id]
+        session.commit()
+
+    resp = client.post(
+        "/api/jobs/reevaluate-batch",
+        json={"scope": "both", "job_ids": ids, "min_score": 60},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["count"] == 2
+    assert body["failed"] == 0
+    # Company qualification ran only ONCE for both jobs sharing the same company
+    assert llm.company_calls == 1
+    assert llm.job_eval_calls == 2
+    assert all(j["score"] == 91.0 for j in body["jobs"])
+    assert all(j["company"]["ai_score"] == 94 for j in body["jobs"])

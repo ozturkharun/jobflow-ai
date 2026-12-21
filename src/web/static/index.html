@@ -519,14 +519,189 @@
       margin-top: 4px;
     }
 
-    .job-reasoning {
+    .job-card-preview {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .job-card-preview:hover {
+      border-color: var(--primary);
+    }
+    .job-card-preview.is-prefiltered {
+      background: var(--warning-bg);
+      border-color: var(--warning-border);
+    }
+
+    .job-section-kicker {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 3px;
+    }
+    .job-card-preview.is-prefiltered .job-section-kicker {
+      color: var(--warning);
+    }
+
+    .job-preview-text {
       font-size: 13px;
       color: var(--text-soft);
-      margin: 10px 0 0;
+      line-height: 1.45;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .job-tabs-bar {
+      margin-top: 10px;
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .job-tab-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
+      height: 30px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .job-tab-btn:hover {
+      color: var(--text);
+      border-color: var(--primary);
+    }
+    .job-tab-btn.active {
+      background: rgba(59, 130, 246, 0.14);
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+
+    .job-tab-panel {
+      margin-top: 8px;
+      padding: 12px 14px;
+      border-radius: var(--radius-sm);
       background: var(--surface-3);
-      border-left: 3px solid var(--primary);
-      padding: 8px 12px;
-      border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+      border: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--text-soft);
+      line-height: 1.55;
+    }
+
+    .job-description-body {
+      white-space: pre-line;
+      line-height: 1.65;
+      max-height: 360px;
+      overflow-y: auto;
+      font-size: 13px;
+      color: var(--text-soft);
+      padding-right: 6px;
+    }
+
+    .company-info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    .company-info-cell {
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .company-info-cell .label {
+      font-size: 11px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 2px;
+    }
+
+    .skills-group {
+      margin-top: 10px;
+    }
+    .skills-group-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .reeval-menu-wrap {
+      position: relative;
+      display: inline-block;
+    }
+    .reeval-menu {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 4px);
+      z-index: 40;
+      min-width: 220px;
+      max-width: calc(100vw - 32px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+      padding: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .reeval-menu-item {
+      width: 100%;
+      text-align: left;
+      justify-content: flex-start;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 7px 10px;
+      border-radius: 6px;
+      height: auto;
+      cursor: pointer;
+    }
+    .reeval-menu-item:hover {
+      background: var(--surface-2);
+    }
+    @media (max-width: 640px) {
+      .reeval-menu {
+        left: 0;
+        right: auto;
+      }
+    }
+
+    .jobs-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .jobs-toolbar .filter-bar {
+      margin-bottom: 0;
     }
 
     .human-input-box {
@@ -995,7 +1170,19 @@
         <div id="scanLiveEvents" style="max-height: 220px; overflow-y: auto; font-family: monospace; font-size: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;"></div>
       </div>
 
-      <div id="jobFilters" class="filter-bar"></div>
+      <div class="jobs-toolbar">
+        <div id="jobFilters" class="filter-bar"></div>
+        <div id="jobBulkActions" class="reeval-menu-wrap hidden">
+          <button id="bulkReevalBtn" type="button" class="secondary sm" onclick="toggleReevalMenu(event, 'bulk')">
+            ↻ <span data-i18n="ui.jobs.reevaluate_filtered_btn">Re-evaluate Listed</span> ▾
+          </button>
+          <div id="reevalMenu-bulk" class="reeval-menu hidden" role="menu">
+            <button type="button" class="reeval-menu-item" onclick="bulkReevaluate('job')" data-i18n="ui.jobs.reevaluate_job">Job Match Only</button>
+            <button type="button" class="reeval-menu-item" onclick="bulkReevaluate('company')" data-i18n="ui.jobs.reevaluate_company">Company Fit Only</button>
+            <button type="button" class="reeval-menu-item" onclick="bulkReevaluate('both')" data-i18n="ui.jobs.reevaluate_both">Both (Job + Company)</button>
+          </div>
+        </div>
+      </div>
       <div id="jobsList"></div>
     </section>
 
@@ -1800,6 +1987,10 @@
           ${escapeHtml(label)} (${getFilteredJobs(key).length})
         </button>
       `).join("");
+      const bulkWrap = document.getElementById("jobBulkActions");
+      if (bulkWrap) {
+        bulkWrap.classList.toggle("hidden", getFilteredJobs(activeJobFilter).length === 0);
+      }
     }
 
     function setJobFilter(key) {
@@ -1869,49 +2060,222 @@
       return "";
     }
 
-    function renderJobCompanyPanel(j) {
-      const comp = j.company;
-      if (!comp) return "";
-      const status = comp.enrichment_status || "completed";
-      if (status === "enriching") {
+    const openJobCardTab = {};
+    const reevaluatingJobs = new Set();
+    const reevaluatingCompanies = new Set();
+    let batchReevaluating = false;
+
+    function closeAllReevalMenus() {
+      document.querySelectorAll(".reeval-menu").forEach(el => el.classList.add("hidden"));
+    }
+
+    function toggleReevalMenu(event, key) {
+      if (event) event.stopPropagation();
+      const target = document.getElementById(`reevalMenu-${key}`);
+      if (!target) return;
+      const wasHidden = target.classList.contains("hidden");
+      closeAllReevalMenus();
+      if (wasHidden) target.classList.remove("hidden");
+    }
+
+    function toggleJobCardTab(jobId, tabKey) {
+      openJobCardTab[jobId] = openJobCardTab[jobId] === tabKey ? null : tabKey;
+      renderJobs();
+    }
+
+    function replaceJobInState(updatedJob) {
+      if (!updatedJob || !updatedJob.id) return;
+      const idx = allJobs.findIndex(x => x.id === updatedJob.id);
+      if (idx >= 0) {
+        allJobs[idx] = updatedJob;
+      }
+      renderJobFilters();
+      renderJobs();
+    }
+
+    async function reevaluateJob(jobId, scope) {
+      closeAllReevalMenus();
+      if (reevaluatingJobs.has(jobId)) return;
+      reevaluatingJobs.add(jobId);
+      renderJobs();
+      const minScore = Number(document.getElementById("scanMinScore")?.value || 60);
+      try {
+        const res = await api(`/api/jobs/${jobId}/reevaluate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scope, min_score: minScore })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(t("ui.toast.reevaluate_failed", { error: data.detail || res.statusText }, `Re-evaluation failed: ${data.detail || res.statusText}`), "error");
+          return;
+        }
+        if (data.job) {
+          replaceJobInState(data.job);
+          // Sync other jobs sharing the same company if company fit was updated
+          if ((scope === "company" || scope === "both") && data.job.company) {
+            const cKey = (data.job.company_name || "").trim().toLowerCase();
+            allJobs.forEach(item => {
+              if ((item.company_name || "").trim().toLowerCase() === cKey) {
+                item.company = data.job.company;
+              }
+            });
+            renderJobs();
+          }
+        }
+        showToast(t("ui.toast.reevaluate_done", {}, "Re-evaluation completed."), "success");
+      } catch (err) {
+        showToast(t("ui.toast.reevaluate_failed", { error: err?.message || String(err) }, `Re-evaluation failed: ${err}`), "error");
+      } finally {
+        reevaluatingJobs.delete(jobId);
+        renderJobs();
+      }
+    }
+
+    async function bulkReevaluate(scope) {
+      closeAllReevalMenus();
+      if (batchReevaluating) return;
+      const list = getFilteredJobs(activeJobFilter);
+      if (!list.length) return;
+      batchReevaluating = true;
+      const btn = document.getElementById("bulkReevalBtn");
+      if (btn) btn.disabled = true;
+      list.forEach(j => reevaluatingJobs.add(j.id));
+      renderJobs();
+      const minScore = Number(document.getElementById("scanMinScore")?.value || 60);
+      try {
+        const res = await api("/api/jobs/reevaluate-batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ scope, job_ids: list.map(j => j.id), min_score: minScore })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(t("ui.toast.reevaluate_failed", { error: data.detail || res.statusText }, `Re-evaluation failed: ${data.detail || res.statusText}`), "error");
+          return;
+        }
+        if (Array.isArray(data.jobs)) {
+          const map = new Map(data.jobs.map(u => [u.id, u]));
+          allJobs = allJobs.map(item => map.get(item.id) || item);
+        }
+        showToast(
+          t("ui.toast.reevaluate_batch_done", { count: data.count ?? list.length }, `Re-evaluated ${data.count ?? list.length} job(s).`),
+          data.failed ? "info" : "success"
+        );
+      } catch (err) {
+        showToast(t("ui.toast.reevaluate_failed", { error: err?.message || String(err) }, `Re-evaluation failed: ${err}`), "error");
+      } finally {
+        batchReevaluating = false;
+        if (btn) btn.disabled = false;
+        list.forEach(j => reevaluatingJobs.delete(j.id));
+        renderJobFilters();
+        renderJobs();
+      }
+    }
+
+    async function reevaluateCompanyByName(companyId, companyName) {
+      if (reevaluatingCompanies.has(companyId)) return;
+      reevaluatingCompanies.add(companyId);
+      renderCompaniesLists();
+      try {
+        const res = await api("/api/companies/qualify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ company_name: companyName, context_text: "" })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(t("ui.toast.reevaluate_failed", { error: data.detail || res.statusText }, `Re-evaluation failed: ${data.detail || res.statusText}`), "error");
+          return;
+        }
+        showToast(t("ui.toast.reevaluate_done", {}, "Re-evaluation completed."), "success");
+        await Promise.all([loadSettingsAndBlacklist(), loadJobs()]);
+      } catch (err) {
+        showToast(t("ui.toast.reevaluate_failed", { error: err?.message || String(err) }, `Re-evaluation failed: ${err}`), "error");
+      } finally {
+        reevaluatingCompanies.delete(companyId);
+        renderCompaniesLists();
+      }
+    }
+
+    function renderJobTabPanel(j, activeTab) {
+      if (!activeTab) return "";
+      if (activeTab === "ai") {
+        const matched = Array.isArray(j.matched_skills) ? j.matched_skills : [];
+        const missing = Array.isArray(j.missing_skills) ? j.missing_skills : [];
+        const isPrefiltered = j.passed_prefilter === false;
+        const reasoningHtml = j.reasoning
+          ? `<div>${isPrefiltered ? `<span class="badge badge-amber" style="margin-right: 6px;">${escapeHtml(t("ui.jobs.prefilter_label", {}, "Pre-Filter Notice"))}</span>` : ""}${escapeHtml(j.reasoning)}</div>`
+          : `<div class="muted">${escapeHtml(t("ui.jobs.no_ai_analysis", {}, "Not evaluated yet. Click Re-evaluate to score this job."))}</div>`;
+        const matchedHtml = matched.length ? `
+          <div class="skills-group">
+            <div class="skills-group-label">${escapeHtml(t("ui.jobs.matched_skills_label", {}, "Matched Skills"))} (${matched.length})</div>
+            <div class="chip-list" style="margin-top: 4px;">
+              ${matched.map(s => `<span class="chip chip-match">+ ${escapeHtml(s)}</span>`).join("")}
+            </div>
+          </div>
+        ` : "";
+        const missingHtml = missing.length ? `
+          <div class="skills-group">
+            <div class="skills-group-label">${escapeHtml(t("ui.jobs.missing_skills_label", {}, "Missing / Gaps"))} (${missing.length})</div>
+            <div class="chip-list" style="margin-top: 4px;">
+              ${missing.map(s => `<span class="chip chip-miss">- ${escapeHtml(s)}</span>`).join("")}
+            </div>
+          </div>
+        ` : "";
+        return `<div class="job-tab-panel">${reasoningHtml}${matchedHtml}${missingHtml}</div>`;
+      }
+      if (activeTab === "desc") {
+        const desc = (j.description || "").trim();
+        if (!desc) {
+          return `<div class="job-tab-panel"><div class="muted">${escapeHtml(t("ui.jobs.no_description", {}, "Job description was not captured for this listing. Open the job link to view full details."))}</div></div>`;
+        }
+        return `<div class="job-tab-panel"><div class="job-description-body">${escapeHtml(desc)}</div></div>`;
+      }
+      if (activeTab === "company") {
+        const comp = j.company;
+        if (!comp) {
+          return `<div class="job-tab-panel"><div class="muted">${escapeHtml(t("ui.jobs.no_company_info", {}, "No company details collected yet. Re-evaluate company fit to analyze."))}</div></div>`;
+        }
+        const status = comp.enrichment_status || "completed";
+        const enrichingHtml = status === "enriching"
+          ? `<div class="row" style="margin-bottom: 8px;"><span class="badge badge-blue"><span class="spinner"></span> ${escapeHtml(t("ui.companies.gathering_info", {}, "Gathering company info..."))}</span></div>`
+          : "";
+        const p = comp.company_profile_json && typeof comp.company_profile_json === "object" ? comp.company_profile_json : {};
+        const industry = p.industry || "";
+        const employees = p.company_size || p.employees || "";
+        const locations = Array.isArray(p.locations) ? p.locations.join(", ") : (p.headquarters || p.locations || "");
+        const about = p.about || p.summary || "";
+        const assessment = comp.notes || p.ai_assessment || "";
+        const hasAiScore = comp.ai_score !== null && comp.ai_score !== undefined;
+        if (!enrichingHtml && !hasAiScore && !industry && !employees && !locations && !about && !assessment) {
+          return `<div class="job-tab-panel"><div class="muted">${escapeHtml(t("ui.jobs.no_company_info", {}, "No company details collected yet. Re-evaluate company fit to analyze."))}</div></div>`;
+        }
+        const aiScoreHtml = hasAiScore ? `
+          <div style="margin-bottom: 8px;">
+            <div class="row" style="gap: 6px; flex-wrap: wrap;">
+              <span class="badge ${companyScoreBadgeClass(comp.ai_score)}">${escapeHtml(t("ui.companies.ai_score_label", {}, "AI Score"))}: ${Number(comp.ai_score)}/100</span>
+              ${(comp.ai_confidence !== null && comp.ai_confidence !== undefined) ? `<span class="badge ${Number(comp.ai_confidence) < 60 ? "badge-amber" : ""}">${escapeHtml(t("ui.companies.confidence_label", {}, "Confidence"))}: ${Number(comp.ai_confidence)}%</span>` : ""}
+            </div>
+            ${renderScoreBreakdownPills(comp.ai_score_breakdown_json)}
+          </div>
+        ` : "";
+        const gridCells = [
+          industry ? `<div class="company-info-cell"><div class="label">${escapeHtml(t("ui.companies.industry", {}, "Industry"))}</div><div>${escapeHtml(industry)}</div></div>` : "",
+          employees ? `<div class="company-info-cell"><div class="label">${escapeHtml(t("ui.companies.employees", {}, "Employees"))}</div><div>${escapeHtml(employees)}</div></div>` : "",
+          locations ? `<div class="company-info-cell"><div class="label">${escapeHtml(t("ui.companies.locations", {}, "Locations"))}</div><div>${escapeHtml(locations)}</div></div>` : ""
+        ].filter(Boolean).join("");
         return `
-          <div class="row" style="margin-top: 8px; gap: 6px;">
-            <span class="badge badge-blue"><span class="spinner"></span> ${escapeHtml(t("ui.companies.gathering_info", {}, "Gathering company info..."))}</span>
+          <div class="job-tab-panel">
+            ${enrichingHtml}
+            ${aiScoreHtml}
+            ${gridCells ? `<div class="company-info-grid">${gridCells}</div>` : ""}
+            ${about ? `<div style="margin-top: 8px;"><strong>${escapeHtml(t("ui.companies.about", {}, "About"))}:</strong> ${escapeHtml(about)}</div>` : ""}
+            ${assessment ? `<div style="margin-top: 6px;"><strong>${escapeHtml(t("ui.companies.ai_assessment", {}, "AI Assessment"))}:</strong> ${escapeHtml(assessment)}</div>` : ""}
           </div>
         `;
       }
-      const p = comp.company_profile_json && typeof comp.company_profile_json === "object" ? comp.company_profile_json : {};
-      const industry = p.industry || "";
-      const employees = p.company_size || p.employees || "";
-      const locations = Array.isArray(p.locations) ? p.locations.join(", ") : (p.headquarters || p.locations || "");
-      const about = p.about || p.summary || "";
-      const assessment = comp.notes || p.ai_assessment || "";
-      const hasAiScore = comp.ai_score !== null && comp.ai_score !== undefined;
-      if (!hasAiScore && !industry && !employees && !locations && !about && !assessment) return "";
-
-      const aiScoreHtml = hasAiScore ? `
-        <div style="margin-bottom: 6px;">
-          <div class="row" style="gap: 6px; flex-wrap: wrap;">
-            <span class="badge ${companyScoreBadgeClass(comp.ai_score)}">${escapeHtml(t("ui.companies.ai_score_label", {}, "AI Score"))}: ${Number(comp.ai_score)}/100</span>
-            ${(comp.ai_confidence !== null && comp.ai_confidence !== undefined) ? `<span class="badge ${Number(comp.ai_confidence) < 60 ? "badge-amber" : ""}">${escapeHtml(t("ui.companies.confidence_label", {}, "Confidence"))}: ${Number(comp.ai_confidence)}%</span>` : ""}
-          </div>
-          ${renderScoreBreakdownPills(comp.ai_score_breakdown_json)}
-        </div>
-      ` : "";
-
-      return `
-        <details class="company-details">
-          <summary>▾ ${escapeHtml(t("ui.companies.details_toggle", {}, "Company Info & AI Assessment"))}</summary>
-          <div style="margin-top: 8px; font-size: 12px; color: var(--text-soft);">
-            ${aiScoreHtml}
-            ${industry ? `<div><strong>${escapeHtml(t("ui.companies.industry", {}, "Industry"))}:</strong> ${escapeHtml(industry)}</div>` : ""}
-            ${employees ? `<div><strong>${escapeHtml(t("ui.companies.employees", {}, "Employees"))}:</strong> ${escapeHtml(employees)}</div>` : ""}
-            ${locations ? `<div><strong>${escapeHtml(t("ui.companies.locations", {}, "Locations"))}:</strong> ${escapeHtml(locations)}</div>` : ""}
-            ${about ? `<div style="margin-top: 4px;"><strong>${escapeHtml(t("ui.companies.about", {}, "About"))}:</strong> ${escapeHtml(about)}</div>` : ""}
-            ${assessment ? `<div style="margin-top: 4px;"><strong>${escapeHtml(t("ui.companies.ai_assessment", {}, "AI Assessment"))}:</strong> ${escapeHtml(assessment)}</div>` : ""}
-          </div>
-        </details>
-      `;
+      return "";
     }
 
     function renderJobs() {
@@ -1922,10 +2286,12 @@
         return;
       }
       box.innerHTML = list.map(j => {
-        const matched = Array.isArray(j.matched_skills) ? j.matched_skills : [];
-        const missing = Array.isArray(j.missing_skills) ? j.missing_skills : [];
         const jobUrl = safeUrl(j.url);
         const isOpen = j.status === "OPEN" || j.status === "DISCOVERED";
+        const isReeval = reevaluatingJobs.has(j.id);
+        const activeTab = openJobCardTab[j.id] || null;
+        const isPrefiltered = j.passed_prefilter === false;
+        const isCompEnriching = j.company && j.company.enrichment_status === "enriching";
         const primaryActionHtml = isOpen
           ? (j.apply_type === "external"
             ? `<a class="btn-link secondary sm" href="${jobUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;height:32px;padding:0 10px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--surface-2);color:var(--text);font-size:12px;font-weight:600;text-decoration:none;">${escapeHtml(t("ui.jobs.open_external_btn", {}, "Apply on Site ↗"))}</a>
@@ -1935,6 +2301,24 @@
         const skipBtnHtml = (j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED")
           ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>`
           : "";
+        const reevalBtnHtml = `
+          <div class="reeval-menu-wrap">
+            <button type="button" class="secondary sm" ${isReeval ? "disabled" : ""} onclick="toggleReevalMenu(event, 'job-${j.id}')" title="${escapeHtml(t("ui.jobs.reevaluate_btn", {}, "Re-evaluate"))}">
+              ${isReeval ? `<span class="spinner"></span> ` : "↻ "}${escapeHtml(t("ui.jobs.reevaluate_btn", {}, "Re-evaluate"))} ▾
+            </button>
+            <div id="reevalMenu-job-${j.id}" class="reeval-menu hidden" role="menu">
+              <button type="button" class="reeval-menu-item" onclick="reevaluateJob(${j.id}, 'job')">${escapeHtml(t("ui.jobs.reevaluate_job", {}, "Job Match Only"))}</button>
+              <button type="button" class="reeval-menu-item" onclick="reevaluateJob(${j.id}, 'company')">${escapeHtml(t("ui.jobs.reevaluate_company", {}, "Company Fit Only"))}</button>
+              <button type="button" class="reeval-menu-item" onclick="reevaluateJob(${j.id}, 'both')">${escapeHtml(t("ui.jobs.reevaluate_both", {}, "Both (Job + Company)"))}</button>
+            </div>
+          </div>
+        `;
+        const previewHtml = (!activeTab && j.reasoning) ? `
+          <div class="job-card-preview ${isPrefiltered ? "is-prefiltered" : ""}" onclick="toggleJobCardTab(${j.id}, 'ai')">
+            <div class="job-section-kicker">${escapeHtml(isPrefiltered ? t("ui.jobs.prefilter_label", {}, "Pre-Filter Notice") : t("ui.jobs.ai_summary_label", {}, "AI Match Summary"))}</div>
+            <div class="job-preview-text">${escapeHtml(j.reasoning)}</div>
+          </div>
+        ` : "";
         return `
           <div class="card">
             <div class="row" style="justify-content: space-between; align-items: flex-start;">
@@ -1943,7 +2327,7 @@
                 <div style="flex: 1; min-width: 0;">
                   <div class="row" style="gap: 8px; align-items: center;">
                     <a href="${jobUrl}" target="_blank" rel="noopener noreferrer" style="font-size: 16px; font-weight: 700;">${escapeHtml(j.title)} ↗</a>
-                    ${scoreBadgeHtml(j.score)}
+                    ${isReeval ? `<span class="badge badge-blue"><span class="spinner"></span> ${escapeHtml(t("ui.jobs.reevaluating", {}, "Re-evaluating..."))}</span>` : scoreBadgeHtml(j.score)}
                     ${jobPrimaryStatusBadgeHtml(j)}
                   </div>
                   <div class="row" style="gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; font-size: 13px; color: var(--text-soft);">
@@ -1956,18 +2340,24 @@
               </div>
               <div class="row">
                 ${primaryActionHtml}
+                ${reevalBtnHtml}
                 ${skipBtnHtml}
                 <button class="ghost sm" onclick="toggleTransitions(${j.id})">${escapeHtml(t("ui.jobs.history_btn", {}, "History"))}</button>
               </div>
             </div>
-            ${j.reasoning ? `<div class="job-reasoning">${escapeHtml(j.reasoning)}</div>` : ""}
-            ${(matched.length || missing.length) ? `
-              <div class="chip-list">
-                ${matched.map(s => `<span class="chip chip-match">+ ${escapeHtml(s)}</span>`).join("")}
-                ${missing.map(s => `<span class="chip chip-miss">- ${escapeHtml(s)}</span>`).join("")}
-              </div>
-            ` : ""}
-            ${renderJobCompanyPanel(j)}
+            ${previewHtml}
+            <div class="job-tabs-bar" role="tablist">
+              <button type="button" class="job-tab-btn ${activeTab === "ai" ? "active" : ""}" onclick="toggleJobCardTab(${j.id}, 'ai')">
+                ${escapeHtml(t("ui.jobs.tab_ai_match", {}, "AI Match Analysis"))}
+              </button>
+              <button type="button" class="job-tab-btn ${activeTab === "desc" ? "active" : ""}" onclick="toggleJobCardTab(${j.id}, 'desc')">
+                ${escapeHtml(t("ui.jobs.tab_description", {}, "Job Description"))}
+              </button>
+              <button type="button" class="job-tab-btn ${activeTab === "company" ? "active" : ""}" onclick="toggleJobCardTab(${j.id}, 'company')">
+                ${isCompEnriching ? `<span class="spinner"></span>` : ""}${escapeHtml(t("ui.jobs.tab_company", {}, "Company Info"))}
+              </button>
+            </div>
+            ${renderJobTabPanel(j, activeTab)}
             ${renderHumanInputForm(j)}
             <div id="transitions-${j.id}" class="audit-box hidden"></div>
           </div>
@@ -3750,6 +4140,7 @@
 
       wlEl.innerHTML = whitelisted.length
         ? whitelisted.map(c => companyRowHtml(c, `
+            <button class="ghost sm" ${reevaluatingCompanies.has(c.id) ? "disabled" : ""} onclick="reevaluateCompanyByName(${c.id}, ${JSON.stringify(c.name).replace(/"/g, '&quot;')})" title="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}" aria-label="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}">${reevaluatingCompanies.has(c.id) ? '<span class="spinner"></span>' : '↻'}</button>
             <button class="ghost sm" onclick="patchCompany(${c.id}, {is_blacklisted: true, is_whitelisted: false})">${escapeHtml(t("ui.settings.toggle_blacklist_btn", {}, "Move to Blacklist"))}</button>
             <button class="danger sm" onclick="patchCompany(${c.id}, {is_whitelisted: false})" title="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}" aria-label="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}">✕</button>
           `)).join("")
@@ -3757,6 +4148,7 @@
 
       blEl.innerHTML = blacklisted.length
         ? blacklisted.map(c => companyRowHtml(c, `
+            <button class="ghost sm" ${reevaluatingCompanies.has(c.id) ? "disabled" : ""} onclick="reevaluateCompanyByName(${c.id}, ${JSON.stringify(c.name).replace(/"/g, '&quot;')})" title="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}" aria-label="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}">${reevaluatingCompanies.has(c.id) ? '<span class="spinner"></span>' : '↻'}</button>
             <button class="ghost sm" onclick="patchCompany(${c.id}, {is_whitelisted: true, is_blacklisted: false})">${escapeHtml(t("ui.settings.toggle_whitelist_btn", {}, "Move to Whitelist"))}</button>
             <button class="secondary sm" onclick="patchCompany(${c.id}, {is_blacklisted: false})" title="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}" aria-label="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}">✕</button>
           `)).join("")
@@ -4387,6 +4779,13 @@
       const current = document.documentElement.getAttribute("data-theme") || "dark";
       applyTheme(current === "dark" ? "light" : "dark");
     }
+
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest(".reeval-menu-wrap")) closeAllReevalMenus();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeAllReevalMenus();
+    });
 
     applyTheme(localStorage.getItem("jobflow_theme") || "dark");
     restoreSavedNavigation();
