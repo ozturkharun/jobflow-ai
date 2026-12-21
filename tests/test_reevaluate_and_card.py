@@ -397,3 +397,65 @@ def test_translate_job_description_caches_in_metadata(
     assert llm.translate_calls == 1
 
 
+def test_parse_posted_date_and_api_days_since_posted(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from src.core.text_utils import parse_posted_date
+
+    ref = datetime(2026, 12, 21, 10, 0, tzinfo=timezone.utc)
+    assert parse_posted_date("2026-12-18T08:00:00Z", reference_dt=ref) == "2026-12-18"
+    assert parse_posted_date("3 days ago", reference_dt=ref) == "2026-12-18"
+    assert parse_posted_date("Reposted 1 day ago", reference_dt=ref) == "2026-12-20"
+    assert parse_posted_date("2 weeks ago", reference_dt=ref) == "2026-12-07"
+    assert parse_posted_date("5 hours ago", reference_dt=ref) == "2026-12-21"
+    assert parse_posted_date("3 gün önce", reference_dt=ref) == "2026-12-18"
+    assert parse_posted_date("2 hafta önce", reference_dt=ref) == "2026-12-07"
+    assert parse_posted_date("dün", reference_dt=ref) == "2026-12-20"
+    assert parse_posted_date("bugün", reference_dt=ref) == "2026-12-21"
+    assert parse_posted_date("", reference_dt=ref) is None
+    assert parse_posted_date("Unknown text", reference_dt=ref) is None
+
+    client, _llm, session_factory = _make_client_and_db(tmp_path, monkeypatch)
+    four_days_ago = (datetime.now(timezone.utc).date() - timedelta(days=4)).isoformat()
+    with session_factory() as session:
+        session.add(
+            Job(
+                user_id="default_user",
+                source="linkedin",
+                external_job_id="5001",
+                title="Data Engineer",
+                company_name="Acme",
+                location="Istanbul",
+                url="https://www.linkedin.com/jobs/view/5001/",
+                apply_type="easy_apply",
+                metadata_json={"posted_date": four_days_ago},
+                status=JobStatus.OPEN.value,
+            )
+        )
+        session.add(
+            Job(
+                user_id="default_user",
+                source="linkedin",
+                external_job_id="5002",
+                title="Product Analyst",
+                company_name="Acme",
+                location="Istanbul",
+                url="https://www.linkedin.com/jobs/view/5002/",
+                apply_type="easy_apply",
+                metadata_json={"posted_at_raw": "1 day ago"},
+                status=JobStatus.OPEN.value,
+            )
+        )
+        session.commit()
+
+    resp = client.get("/api/jobs")
+    assert resp.status_code == 200
+    by_ext = {j["external_job_id"]: j for j in resp.json()["jobs"]}
+    assert by_ext["5001"]["posted_date"] == four_days_ago
+    assert by_ext["5001"]["days_since_posted"] == 4
+    assert by_ext["5002"]["days_since_posted"] == 1
+
+
+

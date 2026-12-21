@@ -2029,6 +2029,33 @@
       return statusBadgeHtml(j.status);
     }
 
+    function formatPostedDateHtml(j) {
+      if (!j || !j.posted_date) return "";
+      const parts = String(j.posted_date).split("-");
+      if (parts.length !== 3) return "";
+      let formattedDate = j.posted_date;
+      if (currentLang === "tr") {
+        formattedDate = `${parts[2]}.${parts[1]}.${parts[0]}`;
+      } else {
+        const dt = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+        if (!Number.isNaN(dt.getTime())) {
+          formattedDate = new Intl.DateTimeFormat("en-US", {
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+            timeZone: "UTC"
+          }).format(dt);
+        }
+      }
+      const d = j.days_since_posted;
+      let agoText = "";
+      if (d === 0) agoText = t("ui.jobs.posted_today", {}, "today");
+      else if (d === 1) agoText = t("ui.jobs.posted_1_day_ago", {}, "1 day ago");
+      else if (typeof d === "number" && d > 1) agoText = t("ui.jobs.posted_days_ago", { days: d }, `${d} days ago`);
+      const label = agoText ? `${formattedDate} (${agoText})` : formattedDate;
+      return `<span class="muted" title="${escapeHtml(t("ui.jobs.posted_date_title", {}, "Posted date"))}">• ${escapeHtml(label)}</span>`;
+    }
+
     function applyTypeBadgeHtml(applyType) {
       if (applyType === "external") {
         return `<span class="badge">${escapeHtml(t("ui.jobs.apply_type_external", {}, "External"))}</span>`;
@@ -2441,6 +2468,7 @@
                     ${companyScoreBadgeHtml(j)}
                     ${applyTypeBadgeHtml(j.apply_type)}
                     ${j.location ? `<span class="muted">• ${escapeHtml(j.location)}</span>` : ""}
+                    ${formatPostedDateHtml(j)}
                   </div>
                 </div>
               </div>

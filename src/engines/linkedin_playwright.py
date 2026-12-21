@@ -170,6 +170,7 @@ class LinkedInPlaywrightEngine:
         self._context: BrowserContext | None = None
         self._last_company_url: str = ""
         self._last_company_logo_url: str = ""
+        self._last_posted_at: str = ""
         self._progress_cb: Callable[..., None] | None = None
         self._on_job_found_cb: Callable[[RawJobPosting], Any] | None = None
         self._should_stop_cb: Callable[[], bool] | None = None
@@ -431,9 +432,12 @@ class LinkedInPlaywrightEngine:
                     await asyncio.sleep(random.uniform(1.0, 2.0))
                 self._last_company_url = ""
                 self._last_company_logo_url = ""
+                self._last_posted_at = ""
                 desc, clicked = await self.fetch_job_details(posting.url)
                 posting.description = desc
                 posting.raw_metadata["show_more_clicked"] = clicked
+                if not posting.posted_at and getattr(self, "_last_posted_at", ""):
+                    posting.posted_at = self._last_posted_at
                 if getattr(self, "_last_company_url", ""):
                     posting.company_url = self._last_company_url
                 if not getattr(posting, "company_logo_url", "") and getattr(
@@ -543,7 +547,7 @@ class LinkedInPlaywrightEngine:
             title = await self._safe_text(card.locator("h3.base-search-card__title").first)
             company = await self._safe_text(card.locator("h4.base-search-card__subtitle").first)
             location = await self._safe_text(card.locator("span.job-search-card__location").first)
-            posted_at = await self._safe_text(card.locator("time").first)
+            posted_at = await self._extract_posted_at(card)
             card_text = (await self._safe_text(card)).lower()
             is_easy_apply = "easy apply" in card_text or "kolay başvuru" in card_text
             full_url = (
@@ -608,6 +612,7 @@ class LinkedInPlaywrightEngine:
             location = await self._safe_text(
                 card.locator(".job-card-container__metadata-item").first
             )
+            posted_at = await self._extract_posted_at(card)
             card_text = (await self._safe_text(card)).lower()
             is_easy_apply = "easy apply" in card_text or "kolay başvuru" in card_text
             full_url = (
@@ -626,6 +631,7 @@ class LinkedInPlaywrightEngine:
                 url=full_url,
                 is_easy_apply=is_easy_apply,
                 description="",
+                posted_at=posted_at or None,
                 raw_metadata={"view": "authenticated"},
             )
             self._set_posting_logo(posting, logo_url)
@@ -636,6 +642,43 @@ class LinkedInPlaywrightEngine:
     def _set_posting_logo(posting: RawJobPosting, logo_url: str) -> None:
         if logo_url and hasattr(posting, "company_logo_url"):
             posting.company_logo_url = logo_url
+
+    async def _extract_posted_at(self, container: Locator | Page) -> str:
+        """Extract an ISO datetime attribute or EN/TR relative posted-at string."""
+        try:
+            time_el = container.locator("time").first
+            if await time_el.count() > 0:
+                dt_attr = ((await time_el.get_attribute("datetime")) or "").strip()
+                if dt_attr:
+                    return dt_attr
+                txt = (await self._safe_text(time_el)).strip()
+                if txt:
+                    return txt
+        except Exception:
+            pass
+
+        selectors = (
+            ".job-details-jobs-unified-top-card__primary-description-container span",
+            ".jobs-unified-top-card__subtitle-primary-grouping span",
+            ".tvm__text",
+            ".job-card-container__footer-item",
+        )
+        keywords = (
+            "ago", "önce", "yesterday", "dün", "today", "bugün",
+            "just now", "az önce", "reposted", "yeniden yayınlandı",
+        )
+        for sel in selectors:
+            try:
+                nodes = container.locator(sel)
+                count = min(await nodes.count(), 12)
+                for i in range(count):
+                    txt = (await self._safe_text(nodes.nth(i))).strip()
+                    low = txt.casefold()
+                    if txt and len(txt) <= 80 and any(k in low for k in keywords):
+                        return txt
+            except Exception:
+                continue
+        return ""
 
     async def _extract_logo_from_container(self, container: Locator | Page) -> str:
         """Extract a non-placeholder company logo URL from a job card or detail header."""
@@ -712,6 +755,7 @@ class LinkedInPlaywrightEngine:
         if not logo_url:
             logo_url = await self._extract_logo_from_container(page)
         self._last_company_logo_url = logo_url
+        self._last_posted_at = await self._extract_posted_at(top_card)
 
         desc_loc = page.locator(
             'span[data-testid="expandable-text-box"], '

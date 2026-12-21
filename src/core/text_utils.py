@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 import re
 
 _ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\ufeff]")
@@ -85,4 +86,57 @@ def detect_text_language(text: str | None) -> str | None:
     if tr_char_count >= 5 and en_score < 2:
         return "tr"
     return None
+
+
+_ISO_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})(?=$|\D)")
+_RELATIVE_AMOUNT_RE = re.compile(
+    r"(\d+)\s*(minute|minutes|min|dakika|hour|hours|hr|saat|day|days|gün|week|weeks|hafta|month|months|ay)\b",
+    re.IGNORECASE,
+)
+
+
+def parse_posted_date(
+    raw_text: str | None,
+    *,
+    reference_dt: datetime | None = None,
+) -> str | None:
+    """Parse an ISO date or EN/TR relative posted-at string into 'YYYY-MM-DD'."""
+    if not raw_text:
+        return None
+    cleaned = raw_text.strip()
+    if not cleaned:
+        return None
+
+    iso_match = _ISO_DATE_RE.search(cleaned)
+    if iso_match:
+        try:
+            return datetime.strptime(iso_match.group(1), "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            pass
+
+    ref = reference_dt or datetime.now(timezone.utc)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=timezone.utc)
+    lower = cleaned.casefold()
+
+    if any(tok in lower for tok in ("just now", "az önce", "today", "bugün")):
+        return ref.date().isoformat()
+    if any(tok in lower for tok in ("yesterday", "dün")):
+        return (ref - timedelta(days=1)).date().isoformat()
+
+    rel_match = _RELATIVE_AMOUNT_RE.search(lower)
+    if rel_match:
+        amount = int(rel_match.group(1))
+        unit = rel_match.group(2)
+        if unit in ("minute", "minutes", "min", "dakika", "hour", "hours", "hr", "saat"):
+            return ref.date().isoformat()
+        if unit in ("day", "days", "gün"):
+            return (ref - timedelta(days=amount)).date().isoformat()
+        if unit in ("week", "weeks", "hafta"):
+            return (ref - timedelta(days=amount * 7)).date().isoformat()
+        if unit in ("month", "months", "ay"):
+            return (ref - timedelta(days=amount * 30)).date().isoformat()
+
+    return None
+
 

@@ -37,7 +37,11 @@ from src.core.engine import JobSourceEngine
 
 logger = logging.getLogger(__name__)
 from src.core.models import FormAnswers, SearchCriteria
-from src.core.text_utils import detect_text_language, normalize_job_description
+from src.core.text_utils import (
+    detect_text_language,
+    normalize_job_description,
+    parse_posted_date,
+)
 from src.db.base import Base, utcnow
 from src.db.models import (
     Application,
@@ -495,6 +499,19 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
         for k, v in raw_translations.items()
         if isinstance(v, str) and v.strip()
     }
+    posted_date = meta.get("posted_date") if isinstance(meta.get("posted_date"), str) else None
+    if not posted_date:
+        raw_posted = meta.get("posted_at_raw") or meta.get("posted_at")
+        if isinstance(raw_posted, str) and raw_posted.strip():
+            posted_date = parse_posted_date(raw_posted, reference_dt=job.created_at)
+    days_since_posted: int | None = None
+    if posted_date:
+        try:
+            from datetime import date as _date
+
+            days_since_posted = max(0, (utcnow().date() - _date.fromisoformat(posted_date)).days)
+        except ValueError:
+            posted_date = None
     return {
         "id": job.id,
         "external_job_id": job.external_job_id,
@@ -502,6 +519,8 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
         "title": job.title,
         "company_name": job.company_name,
         "location": job.location,
+        "posted_date": posted_date,
+        "days_since_posted": days_since_posted,
         "description": norm_desc,
         "description_lang": detect_text_language(norm_desc),
         "translations": cleaned_translations,
