@@ -205,6 +205,12 @@
       "no_company_info": "Henüz şirket bilgisi toplanmadı. Analiz için şirket eşleşmesini yeniden değerlendirin.",
       "matched_skills_label": "Eşleşen Yetkinlikler",
       "missing_skills_label": "Eksik / Gelişim Alanları",
+      "translate_to_tr": "Türkçeye Çevir",
+      "translate_to_en": "İngilizceye Çevir",
+      "translating": "Çevriliyor...",
+      "show_original": "Orijinali Göster",
+      "show_translation": "Çeviriyi Göster",
+      "translated_badge": "Çevrildi",
       "empty": "Bu filtrede ilan bulunamadı."
     },
     "cv": {
@@ -355,6 +361,9 @@
       "feature_cv_tailor_desc": "Özgeçmiş şablonunuzu tasarımı ve sayfa sayısını koruyarak her ilana özel uyarlar.",
       "feature_form_filler_title": "5. Kolay Başvuru Form Doldurma",
       "feature_form_filler_desc": "Profil verilerini ve Soru-Cevap hafızasını başvuru formlarına eşler, açık uçlu soruları yanıtlar.",
+      "feature_translator_title": "6. İlan İçeriği Çevirisi",
+      "feature_translator_desc": "İlan açıklamalarını istediğinizde arayüz diline çevirir ve ilan bazında önbelleğe alır.",
+      "translator_note": "İlan içeriği arayüz dilinden farklı olduğunda seçili API ve modelle çeviri yapar.",
       "api_select_label": "API Seçimi",
       "add_fallback_btn": "+ Yedek Model Ekle",
       "remove_fallback_btn": "Yedek Modeli Kaldır",
@@ -414,6 +423,8 @@
       "reevaluate_done": "Yeniden değerlendirme tamamlandı.",
       "reevaluate_batch_done": "{count} ilan yeniden değerlendirildi.",
       "reevaluate_failed": "Yeniden değerlendirme başarısız: {error}",
+      "translate_done": "İlan içeriği çevrildi.",
+      "translate_failed": "Çeviri başarısız: {error}",
       "error_generic": "İşlem başarısız oldu."
     },
     "common": {

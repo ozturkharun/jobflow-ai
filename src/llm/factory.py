@@ -38,6 +38,8 @@ TASK_ALIASES: dict[str, str] = {
     "cv_tailor": "cv_tailor",
     "form": "form_filler",
     "form_filler": "form_filler",
+    "translate": "translator",
+    "translator": "translator",
 }
 
 

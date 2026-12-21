@@ -2042,7 +2042,46 @@
     const openJobCardTab = {};
     const reevaluatingJobs = new Set();
     const reevaluatingCompanies = new Set();
+    const translatingJobs = new Set();
+    const jobDescShowTranslation = {};
     let batchReevaluating = false;
+
+    function toggleJobTranslationView(jobId) {
+      const current = jobDescShowTranslation[jobId] !== false;
+      jobDescShowTranslation[jobId] = !current;
+      renderJobs();
+    }
+
+    async function translateJobDescription(jobId) {
+      if (translatingJobs.has(jobId)) return;
+      const targetLang = currentLang === "en" ? "en" : "tr";
+      translatingJobs.add(jobId);
+      renderJobs();
+      try {
+        const res = await api(`/api/jobs/${jobId}/translate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ target_lang: targetLang })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(t("ui.toast.translate_failed", { error: data.detail || res.statusText }, `Translation failed: ${data.detail || res.statusText}`), "error");
+          return;
+        }
+        jobDescShowTranslation[jobId] = true;
+        if (data.job) {
+          replaceJobInState(data.job);
+        }
+        if (!data.cached) {
+          showToast(t("ui.toast.translate_done", {}, "Job description translated."), "success");
+        }
+      } catch (err) {
+        showToast(t("ui.toast.translate_failed", { error: err?.message || String(err) }, `Translation failed: ${err}`), "error");
+      } finally {
+        translatingJobs.delete(jobId);
+        renderJobs();
+      }
+    }
 
     function closeAllReevalMenus() {
       document.querySelectorAll(".reeval-menu").forEach(el => el.classList.add("hidden"));
@@ -2269,7 +2308,42 @@
         if (!desc) {
           return `<div class="job-tab-panel"><div class="muted">${escapeHtml(t("ui.jobs.no_description", {}, "Job description was not captured for this listing. Open the job link to view full details."))}</div></div>`;
         }
-        return `<div class="job-tab-panel"><div class="job-description-body">${renderJobDescriptionHtml(desc)}</div></div>`;
+        const uiLang = currentLang === "en" ? "en" : "tr";
+        const descLang = j.description_lang || null;
+        const cachedText = (j.translations && j.translations[uiLang]) ? String(j.translations[uiLang]).trim() : "";
+        const isTranslating = translatingJobs.has(j.id);
+        const showingTranslated = Boolean(cachedText) && jobDescShowTranslation[j.id] !== false;
+        const showBar = Boolean(descLang && descLang !== uiLang) || Boolean(cachedText);
+
+        let barHtml = "";
+        if (showBar) {
+          if (showingTranslated) {
+            barHtml = `
+              <div class="row" style="justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);">
+                <span class="badge badge-blue">${escapeHtml(t("ui.jobs.translated_badge", {}, "Translated"))}</span>
+                <button type="button" class="secondary sm" onclick="toggleJobTranslationView(${j.id})">${escapeHtml(t("ui.jobs.show_original", {}, "Show Original"))}</button>
+              </div>
+            `;
+          } else if (cachedText) {
+            barHtml = `
+              <div class="row" style="justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);">
+                <button type="button" class="secondary sm" onclick="toggleJobTranslationView(${j.id})">${escapeHtml(t("ui.jobs.show_translation", {}, "Show Translation"))}</button>
+              </div>
+            `;
+          } else {
+            const btnLabel = uiLang === "tr"
+              ? t("ui.jobs.translate_to_tr", {}, "Translate to Turkish")
+              : t("ui.jobs.translate_to_en", {}, "Translate to English");
+            barHtml = `
+              <div class="row" style="justify-content: flex-end; align-items: center; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border);">
+                <button type="button" class="secondary sm" ${isTranslating ? "disabled" : ""} onclick="translateJobDescription(${j.id})">
+                  ${isTranslating ? `<span class="spinner"></span> ${escapeHtml(t("ui.jobs.translating", {}, "Translating..."))}` : escapeHtml(btnLabel)}
+                </button>
+              </div>
+            `;
+          }
+        }
+        return `<div class="job-tab-panel">${barHtml}<div class="job-description-body">${renderJobDescriptionHtml(showingTranslated ? cachedText : desc)}</div></div>`;
       }
       if (activeTab === "company") {
         const comp = j.company;
@@ -3271,7 +3345,7 @@
     let aiSettingsState = {
       apis: [],
       max_apis: 10,
-      feature_order: ["cv_parser", "company_qualifier", "job_matcher", "cv_tailor", "form_filler"],
+      feature_order: ["cv_parser", "company_qualifier", "job_matcher", "cv_tailor", "form_filler", "translator"],
       features: {},
       web_search_providers: { gemini: "google_search", openai: "web_search", anthropic: "web_search" }
     };
@@ -3769,6 +3843,9 @@
           </div>
         `;
       }
+      if (feat === "translator") {
+        return `<p class="muted" style="margin: 10px 0 0; font-size: 12px;">${escapeHtml(t("ui.prefs.translator_note", {}, "Uses the selected API and model to translate job descriptions when their language differs from the UI language."))}</p>`;
+      }
       return `<p class="muted" style="margin: 10px 0 0; font-size: 12px;">${escapeHtml(t("ui.prefs.cv_parser_note", {}, "Uses the selected API and model to parse uploaded resumes into CanonicalResume."))}</p>`;
     }
 
@@ -3809,7 +3886,7 @@
       });
 
       const apis = aiSettingsState.apis || [];
-      const order = aiSettingsState.feature_order || ["cv_parser", "company_qualifier", "job_matcher", "cv_tailor", "form_filler"];
+      const order = aiSettingsState.feature_order || ["cv_parser", "company_qualifier", "job_matcher", "cv_tailor", "form_filler", "translator"];
       const wsProviders = aiSettingsState.web_search_providers || { gemini: "google_search", openai: "web_search", anthropic: "web_search" };
 
       container.innerHTML = order.map(feat => {

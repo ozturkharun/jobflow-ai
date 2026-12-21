@@ -37,7 +37,7 @@ from src.core.engine import JobSourceEngine
 
 logger = logging.getLogger(__name__)
 from src.core.models import FormAnswers, SearchCriteria
-from src.core.text_utils import normalize_job_description
+from src.core.text_utils import detect_text_language, normalize_job_description
 from src.db.base import Base, utcnow
 from src.db.models import (
     Application,
@@ -455,6 +455,11 @@ class ReevaluateBatchRequest(BaseModel):
     min_score: int | None = Field(default=None, ge=0, le=100)
 
 
+class TranslateJobRequest(BaseModel):
+    target_lang: Literal["tr", "en"]
+    force: bool = False
+
+
 def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
     """Serialize a Job row with latest evaluation, skills, description, and company."""
     latest_eval = session.scalars(
@@ -482,6 +487,14 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
         if latest_eval is not None and isinstance(latest_eval.details_json, dict)
         else {}
     )
+    norm_desc = normalize_job_description(job.description)
+    meta = job.metadata_json if isinstance(job.metadata_json, dict) else {}
+    raw_translations = meta.get("translations") if isinstance(meta.get("translations"), dict) else {}
+    cleaned_translations = {
+        str(k): normalize_job_description(v)
+        for k, v in raw_translations.items()
+        if isinstance(v, str) and v.strip()
+    }
     return {
         "id": job.id,
         "external_job_id": job.external_job_id,
@@ -489,7 +502,9 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
         "title": job.title,
         "company_name": job.company_name,
         "location": job.location,
-        "description": normalize_job_description(job.description),
+        "description": norm_desc,
+        "description_lang": detect_text_language(norm_desc),
+        "translations": cleaned_translations,
         "url": job.url,
         "apply_type": job.apply_type,
         "status": job.status,
@@ -1757,6 +1772,79 @@ def create_app() -> FastAPI:
 
         return {
             "scope": payload.scope,
+            "job": _serialize_job(session, job, user_id),
+        }
+
+    @app.post("/api/jobs/{job_id}/translate")
+    async def translate_job_description(
+        job_id: int,
+        payload: TranslateJobRequest,
+        request: Request,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        lang = get_request_lang(request)
+        job = session.get(Job, job_id)
+        if job is None or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Job not found.")
+
+        norm_desc = normalize_job_description(job.description)
+        if not norm_desc:
+            raise HTTPException(status_code=422, detail="Job description is empty.")
+
+        meta = dict(job.metadata_json or {}) if isinstance(job.metadata_json, dict) else {}
+        existing_translations = (
+            dict(meta.get("translations") or {})
+            if isinstance(meta.get("translations"), dict)
+            else {}
+        )
+        cached_val = existing_translations.get(payload.target_lang)
+        if not payload.force and isinstance(cached_val, str) and cached_val.strip():
+            clean_cached = normalize_job_description(cached_val)
+            return {
+                "job_id": job.id,
+                "target_lang": payload.target_lang,
+                "translated_text": clean_cached,
+                "cached": True,
+                "job": _serialize_job(session, job, user_id),
+            }
+
+        try:
+            llm = _resolve_task_llm(request, "translator")
+        except HTTPException:
+            llm = _resolve_task_llm(request, "match")
+
+        target_name = "Turkish" if payload.target_lang == "tr" else "English"
+        system_prompt = (
+            f"You are a professional technical translator. Translate the job description faithfully into {target_name}. "
+            "Preserve section headings, paragraph breaks, and bullet points ('- '). "
+            "Keep technical terms, tool names, programming languages, and company names intact. "
+            "Return ONLY the translated job description text with no preamble, notes, or markdown code fences."
+        )
+        try:
+            raw_translated = await llm.generate_text(
+                norm_desc[:12000],
+                system=system_prompt,
+                temperature=0.1,
+            )
+        except LLMError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=t("backend.cv.llm_unavailable", lang, error=str(exc)),
+            ) from exc
+
+        cleaned_translated = normalize_job_description(raw_translated)
+        existing_translations[payload.target_lang] = cleaned_translated
+        meta["translations"] = existing_translations
+        # Assign a fresh dict so SQLAlchemy detects the JSON column change
+        job.metadata_json = meta
+        session.commit()
+
+        return {
+            "job_id": job.id,
+            "target_lang": payload.target_lang,
+            "translated_text": cleaned_translated,
+            "cached": False,
             "job": _serialize_job(session, job, user_id),
         }
 

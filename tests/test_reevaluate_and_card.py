@@ -23,6 +23,21 @@ class _StubReevalLLM:
     def __init__(self) -> None:
         self.job_eval_calls = 0
         self.company_calls = 0
+        self.translate_calls = 0
+
+    async def generate_text(
+        self,
+        prompt: str,
+        *,
+        system: str | None = None,
+        temperature: float = 0.0,
+    ) -> str:
+        self.translate_calls += 1
+        return (
+            "Pozisyon Özeti:\n\n\n"
+            "• Modern web servisleri geliştirin\n\n"
+            "▪ SQL sorgularını optimize edin"
+        )
 
     async def generate_json(
         self,
@@ -307,4 +322,78 @@ def test_normalize_job_description_cleans_spacing_and_bullets() -> None:
         "- Mentor juniors\n\n"
         "End note."
     )
+
+
+def test_detect_text_language_and_translator_feature() -> None:
+    from src.core.text_utils import detect_text_language
+    from src.llm.factory import TASK_ALIASES
+    from src.llm.settings_store import AI_FEATURE_PIPELINE_ORDER
+
+    assert "translator" in AI_FEATURE_PIPELINE_ORDER
+    assert TASK_ALIASES["translate"] == "translator"
+    assert TASK_ALIASES["translator"] == "translator"
+
+    tr_text = (
+        "Pozisyon Özeti: Ekibimiz ile birlikte çalışacak deneyimli veri analisti aranmaktadır. "
+        "SQL ve Python bilgisi tercih sebebidir."
+    )
+    en_text = (
+        "About the role: We are looking for a strong engineer with experience in Python and SQL. "
+        "Responsibilities include working with our team."
+    )
+    assert detect_text_language(tr_text) == "tr"
+    assert detect_text_language(en_text) == "en"
+    assert detect_text_language("Short") is None
+    assert detect_text_language("") is None
+
+
+def test_translate_job_description_caches_in_metadata(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, llm, session_factory = _make_client_and_db(tmp_path, monkeypatch)
+    with session_factory() as session:
+        job = Job(
+            user_id="default_user",
+            source="linkedin",
+            external_job_id="4001",
+            title="Backend Engineer",
+            company_name="Global Corp",
+            location="Remote",
+            description=(
+                "About the role: We are looking for a Backend Engineer with Python experience. "
+                "Responsibilities include building APIs and working with our team."
+            ),
+            url="https://www.linkedin.com/jobs/view/4001/",
+            apply_type="easy_apply",
+            status=JobStatus.OPEN.value,
+        )
+        session.add(job)
+        session.flush()
+        job_id = job.id
+        session.commit()
+
+    # Check GET /api/jobs exposes detected language and empty translations
+    list_resp = client.get("/api/jobs")
+    assert list_resp.status_code == 200
+    listed_job = list_resp.json()["jobs"][0]
+    assert listed_job["description_lang"] == "en"
+    assert listed_job["translations"] == {}
+
+    # First translate invokes LLM and caches normalized result
+    r1 = client.post(f"/api/jobs/{job_id}/translate", json={"target_lang": "tr"})
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1["cached"] is False
+    assert llm.translate_calls == 1
+    assert "- Modern web servisleri geliştirin\n- SQL sorgularını optimize edin" in d1["translated_text"]
+    assert d1["job"]["translations"]["tr"] == d1["translated_text"]
+
+    # Second translate returns cached result with 0 extra LLM calls
+    r2 = client.post(f"/api/jobs/{job_id}/translate", json={"target_lang": "tr"})
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["cached"] is True
+    assert d2["translated_text"] == d1["translated_text"]
+    assert llm.translate_calls == 1
+
 

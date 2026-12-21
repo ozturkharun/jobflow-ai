@@ -205,6 +205,12 @@
       "no_company_info": "No company details collected yet. Re-evaluate company fit to analyze.",
       "matched_skills_label": "Matched Skills",
       "missing_skills_label": "Missing / Gaps",
+      "translate_to_tr": "Translate to Turkish",
+      "translate_to_en": "Translate to English",
+      "translating": "Translating...",
+      "show_original": "Show Original",
+      "show_translation": "Show Translation",
+      "translated_badge": "Translated",
       "empty": "No jobs found for this filter."
     },
     "cv": {
@@ -355,6 +361,9 @@
       "feature_cv_tailor_desc": "Tailors your resume template for each job while preserving layout and page count.",
       "feature_form_filler_title": "5. Easy Apply Form Filling",
       "feature_form_filler_desc": "Maps profile data and Q&A memory to application forms and answers open questions.",
+      "feature_translator_title": "6. Job Description Translation",
+      "feature_translator_desc": "Translates job descriptions into your UI language on demand and caches translations per job.",
+      "translator_note": "Uses the selected API and model to translate job descriptions when their language differs from the UI language.",
       "api_select_label": "API Selection",
       "add_fallback_btn": "+ Add Fallback Model",
       "remove_fallback_btn": "Remove Fallback",
@@ -414,6 +423,8 @@
       "reevaluate_done": "Re-evaluation completed.",
       "reevaluate_batch_done": "Re-evaluated {count} job(s).",
       "reevaluate_failed": "Re-evaluation failed: {error}",
+      "translate_done": "Job description translated.",
+      "translate_failed": "Translation failed: {error}",
       "error_generic": "Operation failed."
     },
     "common": {

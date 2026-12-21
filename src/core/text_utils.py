@@ -43,3 +43,46 @@ def normalize_job_description(text: str | None) -> str:
     # Run once more in case removing blank lines between bullets left extra gaps
     result = _EXCESS_NEWLINES_RE.sub("\n\n", result)
     return result.strip()
+
+
+_TR_CHARS_RE = re.compile(r"[ğüşıöçĞÜŞİÖÇ]")
+_TR_STOPWORDS = frozenset(
+    {
+        "ve", "ile", "için", "bir", "deneyim", "deneyimi", "aranmaktadır",
+        "sorumluluklar", "nitelikler", "pozisyon", "ekip", "çalışma",
+        "olarak", "bilgisi", "tercihen", "alanında", "olan", "iş", "en",
+        "yıl", "üzeri", "kadar", "olarak", "yönetimi", "analiz",
+    }
+)
+_EN_STOPWORDS = frozenset(
+    {
+        "the", "and", "with", "for", "you", "will", "our", "your",
+        "experience", "responsibilities", "requirements", "qualifications",
+        "skills", "team", "work", "role", "working", "strong", "years",
+        "knowledge", "ability", "preferred", "looking", "about",
+    }
+)
+
+
+def detect_text_language(text: str | None) -> str | None:
+    """Lightweight deterministic language detection ('tr', 'en', or None)."""
+    cleaned = normalize_job_description(text)
+    if len(cleaned) < 25:
+        return None
+
+    tr_char_count = len(_TR_CHARS_RE.findall(cleaned))
+    words = re.findall(r"[A-Za-zÇĞİÖŞÜçğıöşü']+", cleaned.casefold())
+    tr_word_hits = sum(1 for w in words if w in _TR_STOPWORDS)
+    en_word_hits = sum(1 for w in words if w in _EN_STOPWORDS)
+
+    tr_score = tr_word_hits + (2 if tr_char_count >= 5 else (1 if tr_char_count >= 2 else 0))
+    en_score = en_word_hits
+
+    if tr_score >= 3 and tr_score > en_score:
+        return "tr"
+    if en_score >= 3 and en_score > tr_score:
+        return "en"
+    if tr_char_count >= 5 and en_score < 2:
+        return "tr"
+    return None
+

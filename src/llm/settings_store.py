@@ -17,6 +17,7 @@ AI_FEATURE_PIPELINE_ORDER: list[str] = [
     "job_matcher",
     "cv_tailor",
     "form_filler",
+    "translator",
 ]
 
 DEFAULT_FEATURE_WEB_SEARCH: dict[str, bool] = {
@@ -25,6 +26,7 @@ DEFAULT_FEATURE_WEB_SEARCH: dict[str, bool] = {
     "job_matcher": False,
     "cv_tailor": False,
     "form_filler": False,
+    "translator": False,
 }
 
 THINKING_LEVELS: tuple[str, ...] = ("default", "off", "low", "medium", "high")
@@ -121,6 +123,15 @@ def _migrate_legacy_to_apis(settings: LLMRuntimeSettings) -> LLMRuntimeSettings:
                 base_url=settings.base_url.strip(),
             )
         ]
+    # Ensure newly added features (e.g. translator) exist with sane defaults
+    if settings.apis:
+        default_api_id = settings.apis[0].id
+        for feat_key in AI_FEATURE_PIPELINE_ORDER:
+            if feat_key not in settings.features:
+                settings.features[feat_key] = AIFeatureConfig(
+                    api_id=default_api_id,
+                    web_search=DEFAULT_FEATURE_WEB_SEARCH.get(feat_key, False),
+                )
     return settings
 
 
