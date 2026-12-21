@@ -174,7 +174,7 @@
       "matched_skills": "Matched",
       "missing_skills": "Missing",
       "match_score_label": "Job Match",
-      "company_score_label": "Company",
+      "company_score_label": "Company Match",
       "company_low_conf_hint": "Limited data · Confidence: {confidence}%",
       "tailor_btn": "Tailor CV",
       "download_pdf_btn": "Download Tailored PDF",

@@ -174,7 +174,7 @@
       "matched_skills": "Eşleşen",
       "missing_skills": "Eksik",
       "match_score_label": "İlan Uyumu",
-      "company_score_label": "Şirket",
+      "company_score_label": "Şirket Uyumu",
       "company_low_conf_hint": "Veri sınırlı · Güven: %{confidence}",
       "tailor_btn": "CV'yi İlana Uyarla",
       "download_pdf_btn": "Uyarlanmış PDF İndir",

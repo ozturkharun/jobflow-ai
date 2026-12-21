@@ -1886,7 +1886,7 @@
       const tip = lowConf
         ? ` <span class="tooltip-wrap"><span class="info-tip" tabindex="0">ⓘ</span><span class="tooltip-bubble" role="tooltip">${escapeHtml(t("ui.jobs.company_low_conf_hint", { confidence: Number(conf) }, `Limited data · Confidence: ${Number(conf)}%`))}</span></span>`
         : "";
-      return `<span class="badge ${cls}">${escapeHtml(t("ui.jobs.company_score_label", {}, "Company"))}: ${s}</span>${tip}`;
+      return `<span class="badge ${cls}">${escapeHtml(t("ui.jobs.company_score_label", {}, "Company Match"))}: ${s}</span>${tip}`;
     }
 
     function statusBadgeHtml(statusVal) {
