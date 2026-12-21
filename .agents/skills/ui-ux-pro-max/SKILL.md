@@ -9,15 +9,15 @@ Local, zero-dependency design intelligence powered by `.agents/skills/ui-ux-pro-
 
 ## Mandatory JobFlow AI Overrides (Always Apply First)
 
-1. **Read & Obey `.agents/rules/ui-ux-standards.md` (All 14 Rules)** — those project rules override any generic search suggestion:
+1. **Read & Obey `.agents/rules/ui-ux-standards.md` (All 9 Rules)** — those project rules override any generic search suggestion:
    - First-time-user simplicity, zero jargon, zero redundant buttons.
    - **User-Journey Ordering** (Setup → Discovery/Filtering → Evaluation → Reading/Translation → Preparation → Application).
    - **Primary Action on Title** (no duplicate "Open"/"Go to"/"Preview" buttons next to clickable titles).
    - **Native `<select>`** for bounded choices (never `<datalist>` text-filter traps; put a `Manual` option at bottom when custom entry is needed).
    - **Row Alignment**: Every control in a horizontal form row has a `<label>` above it and matches `|Δtop| <= 2px`, `|Δheight| <= 2px`.
-   - **Tooltips**: `ⓘ` is hover/focus-only; use `<details>` chevron for expandable panels.
-   - **Zero mystery icon buttons**, **100% EN/TR i18n parity**, **inline modal errors**, **toggle buttons show opposite action**.
-   - **Mandatory Visual Audit**: Playwright Desktop (`1280×800`) + Mobile (`390×844`, `scrollWidth <= innerWidth`) screenshots inspected via `read_file` before declaring done.
+   - **Tooltips**: `ⓘ` is hover/focus + mobile tap tooltip, never an accordion; use `<details>` chevron (`▾`) for expandable panels.
+   - **100% EN/TR i18n parity**, **toggle buttons show opposite action**, **no unnecessary manual `↻` buttons**.
+   - **Mandatory Visual Audit**: Playwright Desktop (`1280×800`) + Mobile (`390×844`, `scrollWidth <= innerWidth`, Dark/Light parity) screenshots inspected via `read_file` before declaring done.
 2. **Stack Override**: JobFlow AI's web panel is vanilla HTML/CSS/JS inside `src/web/static/index.html` using existing CSS custom properties (`--surface`, `--surface-2`, `--surface-3`, `--border`, `--primary`, `--text`, `--text-soft`, `--text-muted`, etc.) with Dark & Light themes. **Do NOT introduce React, Tailwind, Bootstrap, or external CDN frameworks.**
 3. **Token Discipline**:
    - Do **not** run `scripts/search.py` for tiny 1–2 line UI tweaks (copy, label, single CSS fix).
