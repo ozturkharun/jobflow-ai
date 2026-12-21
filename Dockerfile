@@ -23,9 +23,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 # Layer 1: Install Python dependencies only (cached unless pyproject.toml changes).
-# Keep the base image's pre-installed playwright & Chromium instead of re-downloading.
+# Pin playwright==1.58.0 to match the base image's pre-installed Chromium in /ms-playwright.
 COPY pyproject.toml ./
-RUN python -c 'import tomllib; p=tomllib.load(open("pyproject.toml","rb"))["project"]; deps=[d for d in p["dependencies"]+p.get("optional-dependencies",{}).get("dev",[]) if not d.lower().startswith("playwright")]; open("/tmp/reqs.txt","w").write("\n".join(deps)+"\nsetuptools>=68.0\n")' \
+RUN python -c 'import tomllib; p=tomllib.load(open("pyproject.toml","rb"))["project"]; deps=[d for d in p["dependencies"]+p.get("optional-dependencies",{}).get("dev",[]) if not d.lower().startswith("playwright")]; open("/tmp/reqs.txt","w").write("\n".join(deps)+"\nplaywright==1.58.0\nsetuptools>=68.0\n")' \
     && pip install --no-cache-dir --ignore-installed typing-extensions -r /tmp/reqs.txt \
     && rm -f /tmp/reqs.txt
 
