@@ -23,6 +23,7 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from src.apply.outreach import generate_outreach
 from src.apply.qa_memory import save_qa_memory
 from src.apply.rate_guard import count_todays_applied_jobs, get_captcha_cooldown
 from src.apply.service import (
@@ -81,6 +82,7 @@ from src.linkedin_resumes import load_linkedin_resumes, save_linkedin_resumes
 from src.llm.base import LLMError, LLMProvider
 from src.llm.discovery import list_available_models
 from src.llm.factory import get_llm_provider
+from src.llm.usage import get_llm_usage_summary, record_llm_usage
 from src.scan_tracker import get_scan_tracker, load_run_events
 from src.llm.settings_store import (
     AI_FEATURE_PIPELINE_ORDER,
@@ -488,23 +490,34 @@ class TranslateJobRequest(BaseModel):
     force: bool = False
 
 
-def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
+def _serialize_job(
+    session: Session,
+    job: Job,
+    user_id: str,
+    *,
+    latest_eval: JobEvaluation | None = None,
+    latest_app: Application | None = None,
+    comp_obj: Company | None = None,
+    failed_reason: str | None = None,
+    _prefetched: bool = False,
+) -> dict[str, Any]:
     """Serialize a Job row with latest evaluation, skills, description, and company."""
-    latest_eval = session.scalars(
-        select(JobEvaluation)
-        .where(JobEvaluation.job_id == job.id)
-        .order_by(JobEvaluation.id.desc())
-    ).first()
-    latest_app = session.scalars(
-        select(Application)
-        .where(Application.job_id == job.id)
-        .order_by(Application.id.desc())
-    ).first()
-    comp_obj = (
-        session.get(Company, job.company_id)
-        if job.company_id is not None
-        else _find_company_by_name(session, user_id, job.company_name or "")
-    )
+    if not _prefetched:
+        latest_eval = session.scalars(
+            select(JobEvaluation)
+            .where(JobEvaluation.job_id == job.id)
+            .order_by(JobEvaluation.id.desc())
+        ).first()
+        latest_app = session.scalars(
+            select(Application)
+            .where(Application.job_id == job.id)
+            .order_by(Application.id.desc())
+        ).first()
+        comp_obj = (
+            session.get(Company, job.company_id)
+            if job.company_id is not None
+            else _find_company_by_name(session, user_id, job.company_name or "")
+        )
     display_status = (
         job.application_source
         if job.status == JobStatus.APPLIED.value
@@ -538,16 +551,19 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
             posted_date = None
     last_error = meta.get("last_error") if isinstance(meta.get("last_error"), str) else None
     if not last_error and job.status == JobStatus.FAILED.value:
-        failed_tr = session.scalars(
-            select(StateTransition)
-            .where(
-                StateTransition.job_id == job.id,
-                StateTransition.to_status == JobStatus.FAILED.value,
-            )
-            .order_by(StateTransition.id.desc())
-        ).first()
-        if failed_tr is not None and (failed_tr.reason or "").strip():
-            last_error = failed_tr.reason.strip()
+        if _prefetched:
+            last_error = failed_reason
+        else:
+            failed_tr = session.scalars(
+                select(StateTransition)
+                .where(
+                    StateTransition.job_id == job.id,
+                    StateTransition.to_status == JobStatus.FAILED.value,
+                )
+                .order_by(StateTransition.id.desc())
+            ).first()
+            if failed_tr is not None and (failed_tr.reason or "").strip():
+                last_error = failed_tr.reason.strip()
     return {
         "id": job.id,
         "external_job_id": job.external_job_id,
@@ -577,6 +593,7 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
         "key_responsibilities": list(details.get("key_responsibilities") or []),
         "core_requirements": list(details.get("core_requirements") or []),
         "nice_to_have": list(details.get("nice_to_have") or []),
+        "outreach": meta.get("outreach") if isinstance(meta.get("outreach"), dict) else {},
         "form_snapshot": latest_app.form_snapshot if latest_app else None,
         "company": (
             {
@@ -598,6 +615,74 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
             else None
         ),
     }
+
+
+def _serialize_jobs_batch(
+    session: Session, jobs: list[Job], user_id: str
+) -> list[dict[str, Any]]:
+    """Batch-serialize jobs in O(1) DB queries (eliminates N+1 in GET /api/jobs)."""
+    if not jobs:
+        return []
+    job_ids = [j.id for j in jobs]
+
+    eval_by_job: dict[int, JobEvaluation] = {}
+    for ev in session.scalars(
+        select(JobEvaluation)
+        .where(JobEvaluation.job_id.in_(job_ids))
+        .order_by(JobEvaluation.id.desc())
+    ).all():
+        if ev.job_id not in eval_by_job:
+            eval_by_job[ev.job_id] = ev
+
+    app_by_job: dict[int, Application] = {}
+    for ap in session.scalars(
+        select(Application)
+        .where(Application.job_id.in_(job_ids))
+        .order_by(Application.id.desc())
+    ).all():
+        if ap.job_id not in app_by_job:
+            app_by_job[ap.job_id] = ap
+
+    comp_by_id: dict[int, Company] = {}
+    comp_by_name: dict[str, Company] = {}
+    for comp in session.scalars(
+        select(Company).where(Company.user_id == user_id)
+    ).all():
+        comp_by_id[comp.id] = comp
+        if comp.name:
+            comp_by_name[comp.name.strip().lower()] = comp
+
+    failed_ids = [j.id for j in jobs if j.status == JobStatus.FAILED.value]
+    failed_reason_by_job: dict[int, str] = {}
+    if failed_ids:
+        for tr in session.scalars(
+            select(StateTransition)
+            .where(
+                StateTransition.job_id.in_(failed_ids),
+                StateTransition.to_status == JobStatus.FAILED.value,
+            )
+            .order_by(StateTransition.id.desc())
+        ).all():
+            if tr.job_id not in failed_reason_by_job and (tr.reason or "").strip():
+                failed_reason_by_job[tr.job_id] = tr.reason.strip()
+
+    return [
+        _serialize_job(
+            session,
+            job,
+            user_id,
+            latest_eval=eval_by_job.get(job.id),
+            latest_app=app_by_job.get(job.id),
+            comp_obj=(
+                comp_by_id.get(job.company_id)
+                if job.company_id is not None
+                else comp_by_name.get((job.company_name or "").strip().lower())
+            ),
+            failed_reason=failed_reason_by_job.get(job.id),
+            _prefetched=True,
+        )
+        for job in jobs
+    ]
 
 
 def _load_user_canonical_resume(session: Session, user_id: str) -> CanonicalResume:
@@ -1968,7 +2053,7 @@ def create_app() -> FastAPI:
                 or (policy.blacklist_prompt or "").strip()
             )
         )
-        items = [_serialize_job(session, job, user_id) for job in jobs]
+        items = _serialize_jobs_batch(session, jobs, user_id)
         return {
             "count": len(items),
             "total": total_count,
@@ -1976,6 +2061,179 @@ def create_app() -> FastAPI:
             "offset": offset,
             "company_ai_enabled": company_ai_enabled,
             "jobs": items,
+        }
+
+    @app.get("/api/settings/ai/usage")
+    async def get_ai_usage_endpoint(
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        return get_llm_usage_summary()
+
+    @app.post("/api/jobs/{job_id}/outreach")
+    async def generate_job_outreach_endpoint(
+        job_id: int,
+        request: Request,
+        payload: dict[str, Any] | None = None,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        job = session.get(Job, job_id)
+        if job is None or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        req_lang = str((payload or {}).get("lang") or get_request_lang(request) or "en").strip().lower()
+        target_lang = "tr" if req_lang.startswith("tr") else "en"
+        force = bool((payload or {}).get("force", False))
+
+        meta = dict(job.metadata_json or {}) if isinstance(job.metadata_json, dict) else {}
+        outreach_map = dict(meta.get("outreach") or {}) if isinstance(meta.get("outreach"), dict) else {}
+        cached = outreach_map.get(target_lang)
+        if not force and isinstance(cached, dict) and (cached.get("cover_letter") or cached.get("recruiter_message")):
+            return {
+                "job_id": job.id,
+                "lang": target_lang,
+                "cached": True,
+                "cover_letter": cached.get("cover_letter", ""),
+                "recruiter_message": cached.get("recruiter_message", ""),
+            }
+
+        canonical = _load_user_canonical_resume(session, user_id)
+        try:
+            llm = _resolve_task_llm(request, "cv_tailor")
+        except HTTPException:
+            llm = _resolve_task_llm(request, "match")
+        draft = await generate_outreach(llm, job, canonical, lang=target_lang)
+        outreach_map[target_lang] = draft.model_dump(mode="json")
+        meta["outreach"] = outreach_map
+        job.metadata_json = meta
+        session.commit()
+        record_llm_usage(
+            "outreach",
+            getattr(llm, "provider", "llm"),
+            getattr(llm, "model", ""),
+        )
+        get_event_bus().publish(
+            "job_updated",
+            {"job_id": job.id, "action": "outreach_generated"},
+            user_id=user_id,
+        )
+        return {
+            "job_id": job.id,
+            "lang": target_lang,
+            "cached": False,
+            "cover_letter": draft.cover_letter,
+            "recruiter_message": draft.recruiter_message,
+        }
+
+    @app.get("/api/analytics/summary")
+    async def analytics_summary_endpoint(
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        jobs = session.scalars(select(Job).where(Job.user_id == user_id)).all()
+        job_ids = [j.id for j in jobs]
+        funnel = {
+            "total_jobs": len(jobs),
+            "open": 0,
+            "ready_to_submit": 0,
+            "needs_human_input": 0,
+            "applied": 0,
+            "applied_by_app": 0,
+            "applied_by_user": 0,
+            "already_applied_external": 0,
+            "skipped": 0,
+            "failed": 0,
+        }
+        company_counts: dict[str, list[int | None]] = {}
+        eval_scores_by_job: dict[int, int] = {}
+        if job_ids:
+            for ev in session.scalars(
+                select(JobEvaluation)
+                .where(JobEvaluation.job_id.in_(job_ids), JobEvaluation.score.is_not(None))
+                .order_by(JobEvaluation.id.asc())
+            ).all():
+                if ev.score is not None:
+                    eval_scores_by_job[ev.job_id] = int(ev.score)
+
+        for j in jobs:
+            st = j.status
+            if st in {JobStatus.OPEN.value, JobStatus.DISCOVERED.value}:
+                funnel["open"] += 1
+            elif st == JobStatus.READY_TO_SUBMIT.value:
+                funnel["ready_to_submit"] += 1
+            elif st == JobStatus.NEEDS_HUMAN_INPUT.value:
+                funnel["needs_human_input"] += 1
+            elif st == JobStatus.APPLIED.value:
+                funnel["applied"] += 1
+                src = j.application_source
+                if src == ApplicationSource.APPLIED_BY_APP.value:
+                    funnel["applied_by_app"] += 1
+                elif src == ApplicationSource.APPLIED_BY_USER.value:
+                    funnel["applied_by_user"] += 1
+                elif src == ApplicationSource.ALREADY_APPLIED_EXTERNAL.value:
+                    funnel["already_applied_external"] += 1
+            elif st == JobStatus.SKIPPED_BY_USER.value:
+                funnel["skipped"] += 1
+            elif st == JobStatus.FAILED.value:
+                funnel["failed"] += 1
+            cname = (j.company_name or "").strip() or "Unknown"
+            company_counts.setdefault(cname, []).append(eval_scores_by_job.get(j.id))
+
+        all_scores = list(eval_scores_by_job.values())
+        avg_score = round(sum(all_scores) / len(all_scores), 1) if all_scores else None
+        top_companies = sorted(
+            [
+                {
+                    "company_name": name,
+                    "job_count": len(sc_list),
+                    "avg_score": (
+                        round(
+                            sum(s for s in sc_list if s is not None)
+                            / len([s for s in sc_list if s is not None]),
+                            1,
+                        )
+                        if any(s is not None for s in sc_list)
+                        else None
+                    ),
+                }
+                for name, sc_list in company_counts.items()
+            ],
+            key=lambda x: x["job_count"],
+            reverse=True,
+        )[:5]
+
+        rv_rows = session.scalars(
+            select(ResumeVersion).where(ResumeVersion.user_id == user_id)
+        ).all()
+        rv_name_map = {rv.id: rv.name for rv in rv_rows}
+        cv_stats_map: dict[int, dict[str, Any]] = {}
+        for app_row in session.scalars(
+            select(Application).where(
+                Application.user_id == user_id,
+                Application.resume_version_id.is_not(None),
+            )
+        ).all():
+            rv_id = int(app_row.resume_version_id)  # type: ignore[arg-type]
+            entry = cv_stats_map.setdefault(
+                rv_id,
+                {
+                    "resume_version_id": rv_id,
+                    "name": rv_name_map.get(rv_id, f"CV #{rv_id}"),
+                    "applications_count": 0,
+                    "submitted_count": 0,
+                    "dry_run_count": 0,
+                },
+            )
+            entry["applications_count"] += 1
+            if app_row.dry_run:
+                entry["dry_run_count"] += 1
+            elif app_row.status == "submitted":
+                entry["submitted_count"] += 1
+
+        return {
+            "funnel": funnel,
+            "avg_match_score": avg_score,
+            "top_companies": top_companies,
+            "cv_ab_stats": list(cv_stats_map.values()),
         }
 
     async def _reevaluate_company_for_job(

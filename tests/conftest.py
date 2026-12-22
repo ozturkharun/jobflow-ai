@@ -22,3 +22,4 @@ def _isolate_runtime_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     )
     monkeypatch.setenv("JOBFLOW_SCAN_LOG_DIR", str(runtime_dir / "scan_logs"))
     monkeypatch.setenv("JOBFLOW_JWT_SECRET_PATH", str(runtime_dir / ".jwt_secret"))
+    monkeypatch.setenv("JOBFLOW_LLM_USAGE_PATH", str(runtime_dir / "llm_usage.json"))
