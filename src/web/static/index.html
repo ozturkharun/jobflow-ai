@@ -1193,6 +1193,17 @@
         </details>
       </div>
 
+      <div id="analyticsSummaryCard" class="card hidden" style="margin-bottom: 12px;">
+        <div class="card-header" style="margin-bottom: 8px;">
+          <h3 class="card-title" data-i18n="ui.analytics.title">Application Analytics</h3>
+        </div>
+        <div id="analyticsKpiGrid" class="grid-4"></div>
+        <details id="analyticsDetails" class="hidden" style="margin-top: 10px;">
+          <summary class="muted" style="cursor: pointer; font-size: 12px;" data-i18n="ui.analytics.details_toggle">Top Companies &amp; CV A/B</summary>
+          <div id="analyticsDetailsBody" style="margin-top: 8px;"></div>
+        </details>
+      </div>
+
       <div class="jobs-toolbar">
         <div id="jobFilters" class="filter-bar"></div>
         <div id="jobToolbarActions" class="jobs-toolbar-actions hidden">
@@ -1280,6 +1291,13 @@
             <div id="apiPoolContainer"></div>
           </div>
         </details>
+
+        <div id="aiUsageCard" class="card hidden" style="margin-bottom: 12px;">
+          <div class="card-header" style="margin-bottom: 6px;">
+            <h3 class="card-title" data-i18n="ui.prefs.usage_title">Estimated AI Usage &amp; Cost</h3>
+          </div>
+          <div id="aiUsageBody" class="muted" style="font-size: 13px;"></div>
+        </div>
 
         <div id="aiFeaturesContainer"></div>
       </div>
@@ -1680,6 +1698,7 @@
 
       renderJobFilters();
       renderJobs();
+      loadAnalyticsSummary();
       if (currentCVStatus) renderCVBadge(currentCVStatus);
       renderCVVersions();
       renderNotifications();
@@ -2139,6 +2158,7 @@
       activeJobFilter = key;
       renderJobFilters();
       renderJobs();
+      loadAnalyticsSummary();
     }
 
     function renderHumanInputForm(job) {
@@ -2228,6 +2248,71 @@
       if (applyType === "easy_apply") {
         return `<span class="badge badge-blue">${escapeHtml(t("ui.jobs.apply_type_easy", {}, "Easy Apply"))}</span>`;
       }
+      if (activeTab === "outreach") {
+        const uiLang = currentLang === "en" ? "en" : "tr";
+        const outreach = (j.outreach && j.outreach[uiLang]) ? j.outreach[uiLang] : null;
+        const prep = (j.interview_prep && j.interview_prep[uiLang]) ? j.interview_prep[uiLang] : null;
+        const genOutreach = generatingOutreachJobs.has(j.id);
+        const genPrep = generatingInterviewPrepJobs.has(j.id);
+
+        const outreachHtml = outreach ? `
+          <div class="kv-box" style="margin-bottom: 12px;">
+            <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <strong>${escapeHtml(t("ui.jobs.outreach_cover_letter", {}, "Cover Letter"))}</strong>
+              <div class="row" style="gap: 6px;">
+                <button type="button" class="secondary sm" onclick="copyJobOutreachText(${j.id}, 'cover_letter')">${escapeHtml(t("ui.jobs.outreach_copy_btn", {}, "Copy"))}</button>
+                <button type="button" class="secondary sm" ${genOutreach ? "disabled" : ""} onclick="generateJobOutreach(${j.id}, true)">
+                  ${genOutreach ? `<span class="spinner"></span> ` : ""}${escapeHtml(t("ui.jobs.outreach_regenerate_btn", {}, "Regenerate"))}
+                </button>
+              </div>
+            </div>
+            <div style="white-space: pre-wrap; font-size: 13px; line-height: 1.5; margin-bottom: 12px;">${escapeHtml(outreach.cover_letter || "")}</div>
+            <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 6px; padding-top: 8px; border-top: 1px solid var(--border);">
+              <strong>${escapeHtml(t("ui.jobs.outreach_recruiter_msg", {}, "Recruiter Intro Message"))}</strong>
+              <button type="button" class="secondary sm" onclick="copyJobOutreachText(${j.id}, 'recruiter_message')">${escapeHtml(t("ui.jobs.outreach_copy_btn", {}, "Copy"))}</button>
+            </div>
+            <div style="white-space: pre-wrap; font-size: 13px; line-height: 1.5;">${escapeHtml(outreach.recruiter_message || "")}</div>
+          </div>
+        ` : `
+          <div class="kv-box" style="margin-bottom: 12px;">
+            <div class="row" style="justify-content: space-between; align-items: center;">
+              <strong>${escapeHtml(t("ui.jobs.outreach_cover_letter", {}, "Cover Letter"))}</strong>
+              <button type="button" class="sm" ${genOutreach ? "disabled" : ""} onclick="generateJobOutreach(${j.id}, false)">
+                ${genOutreach ? `<span class="spinner"></span> ${escapeHtml(t("ui.jobs.outreach_generating", {}, "Generating..."))}` : escapeHtml(t("ui.jobs.outreach_generate_btn", {}, "Generate Cover Letter & Message"))}
+              </button>
+            </div>
+          </div>
+        `;
+
+        const prepListHtml = (title, items) => {
+          if (!Array.isArray(items) || !items.length) return "";
+          return `<div style="margin-top: 8px;"><strong>${escapeHtml(title)}</strong><ul style="margin: 4px 0 0 18px; padding: 0; font-size: 13px;">${items.map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul></div>`;
+        };
+        const prepHtml = prep ? `
+          <div class="kv-box">
+            <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <strong>${escapeHtml(t("ui.jobs.interview_prep_title", {}, "Interview Prep & Company Brief"))}</strong>
+              <button type="button" class="secondary sm" ${genPrep ? "disabled" : ""} onclick="generateJobInterviewPrep(${j.id}, true)">
+                ${genPrep ? `<span class="spinner"></span> ` : ""}${escapeHtml(t("ui.jobs.interview_prep_regenerate_btn", {}, "Regenerate Prep"))}
+              </button>
+            </div>
+            ${prep.company_brief ? `<div style="font-size: 13px; line-height: 1.5;"><strong>${escapeHtml(t("ui.jobs.interview_prep_company_brief", {}, "Company Brief"))}:</strong> ${escapeHtml(prep.company_brief)}</div>` : ""}
+            ${prepListHtml(t("ui.jobs.interview_prep_questions", {}, "Likely Questions"), prep.likely_questions)}
+            ${prepListHtml(t("ui.jobs.interview_prep_talking_points", {}, "Talking Points"), prep.talking_points)}
+            ${prepListHtml(t("ui.jobs.interview_prep_ask", {}, "Questions to Ask"), prep.questions_to_ask)}
+          </div>
+        ` : `
+          <div class="kv-box">
+            <div class="row" style="justify-content: space-between; align-items: center;">
+              <strong>${escapeHtml(t("ui.jobs.interview_prep_title", {}, "Interview Prep & Company Brief"))}</strong>
+              <button type="button" class="secondary sm" ${genPrep ? "disabled" : ""} onclick="generateJobInterviewPrep(${j.id}, false)">
+                ${genPrep ? `<span class="spinner"></span> ${escapeHtml(t("ui.jobs.interview_prep_generating", {}, "Generating..."))}` : escapeHtml(t("ui.jobs.interview_prep_generate_btn", {}, "Generate Interview Prep"))}
+              </button>
+            </div>
+          </div>
+        `;
+        return `<div class="job-tab-panel">${outreachHtml}${prepHtml}</div>`;
+      }
       return "";
     }
 
@@ -2235,6 +2320,167 @@
     const reevaluatingJobs = new Set();
     const reevaluatingCompanies = new Set();
     const translatingJobs = new Set();
+    const generatingOutreachJobs = new Set();
+    const generatingInterviewPrepJobs = new Set();
+
+    async function generateJobOutreach(jobId, force = false) {
+      if (generatingOutreachJobs.has(jobId)) return;
+      generatingOutreachJobs.add(jobId);
+      renderJobs();
+      try {
+        const uiLang = currentLang === "en" ? "en" : "tr";
+        const res = await api(`/api/jobs/${jobId}/outreach`, {
+          method: "POST",
+          body: JSON.stringify({ lang: uiLang, force: Boolean(force) }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.detail || "Failed to generate cover letter.", "error");
+          return;
+        }
+        const job = allJobs.find(x => x.id === jobId);
+        if (job) {
+          if (!job.outreach || typeof job.outreach !== "object") job.outreach = {};
+          job.outreach[data.lang || uiLang] = {
+            cover_letter: data.cover_letter || "",
+            recruiter_message: data.recruiter_message || "",
+          };
+        }
+        loadAIUsage();
+      } catch (err) {
+        showToast(String(err), "error");
+      } finally {
+        generatingOutreachJobs.delete(jobId);
+        renderJobs();
+      }
+    }
+
+    async function copyJobOutreachText(jobId, field) {
+      const uiLang = currentLang === "en" ? "en" : "tr";
+      const job = allJobs.find(x => x.id === jobId);
+      const text = job?.outreach?.[uiLang]?.[field] || "";
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(t("ui.jobs.outreach_copied", {}, "Copied to clipboard."), "success");
+      } catch (_) {
+        showToast(t("ui.jobs.outreach_copied", {}, "Copied to clipboard."), "info");
+      }
+    }
+
+    async function generateJobInterviewPrep(jobId, force = false) {
+      if (generatingInterviewPrepJobs.has(jobId)) return;
+      generatingInterviewPrepJobs.add(jobId);
+      renderJobs();
+      try {
+        const uiLang = currentLang === "en" ? "en" : "tr";
+        const res = await api(`/api/jobs/${jobId}/interview-prep`, {
+          method: "POST",
+          body: JSON.stringify({ lang: uiLang, force: Boolean(force) }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(data.detail || "Failed to generate interview prep.", "error");
+          return;
+        }
+        const job = allJobs.find(x => x.id === jobId);
+        if (job) {
+          if (!job.interview_prep || typeof job.interview_prep !== "object") job.interview_prep = {};
+          job.interview_prep[data.lang || uiLang] = {
+            company_brief: data.company_brief || "",
+            likely_questions: data.likely_questions || [],
+            talking_points: data.talking_points || [],
+            questions_to_ask: data.questions_to_ask || [],
+          };
+        }
+        loadAIUsage();
+      } catch (err) {
+        showToast(String(err), "error");
+      } finally {
+        generatingInterviewPrepJobs.delete(jobId);
+        renderJobs();
+      }
+    }
+
+    async function loadAnalyticsSummary() {
+      const card = document.getElementById("analyticsSummaryCard");
+      const kpiGrid = document.getElementById("analyticsKpiGrid");
+      const details = document.getElementById("analyticsDetails");
+      const detailsBody = document.getElementById("analyticsDetailsBody");
+      if (!card || !kpiGrid) return;
+      try {
+        const res = await api("/api/analytics/summary");
+        if (!res.ok) return;
+        const d = await res.json();
+        const f = d.funnel || {};
+        const total = Number(f.total_jobs || 0);
+        if (total === 0) {
+          card.classList.add("hidden");
+          return;
+        }
+        card.classList.remove("hidden");
+        const avgScore = d.avg_match_score !== null && d.avg_match_score !== undefined ? `${d.avg_match_score}` : "—";
+        kpiGrid.innerHTML = `
+          <div class="kv-box"><div class="kv-label">${escapeHtml(t("ui.analytics.total_jobs", {}, "Total"))}</div><div class="kv-value">${total}</div></div>
+          <div class="kv-box"><div class="kv-label">${escapeHtml(t("ui.analytics.open", {}, "Open"))}</div><div class="kv-value">${Number(f.open || 0)}</div></div>
+          <div class="kv-box"><div class="kv-label">${escapeHtml(t("ui.analytics.applied", {}, "Applied"))}</div><div class="kv-value">${Number(f.applied || 0)}</div></div>
+          <div class="kv-box"><div class="kv-label">${escapeHtml(t("ui.analytics.avg_score", {}, "Avg Score"))}</div><div class="kv-value">${escapeHtml(avgScore)}</div></div>
+        `;
+        const top = Array.isArray(d.top_companies) ? d.top_companies.slice(0, 5) : [];
+        const cvAb = Array.isArray(d.cv_ab_stats) ? d.cv_ab_stats : [];
+        if ((top.length || cvAb.length) && details && detailsBody) {
+          details.classList.remove("hidden");
+          const topHtml = top.length ? `
+            <div style="margin-bottom: 8px;">
+              <strong style="font-size: 12px;">${escapeHtml(t("ui.analytics.top_companies_title", {}, "Top Companies"))}</strong>
+              <div class="row" style="gap: 6px; flex-wrap: wrap; margin-top: 4px;">
+                ${top.map(c => `<span class="badge">${escapeHtml(c.company_name)} (${Number(c.job_count)}${c.avg_score !== null && c.avg_score !== undefined ? ` · ${c.avg_score}` : ""})</span>`).join("")}
+              </div>
+            </div>
+          ` : "";
+          const cvHtml = cvAb.length ? `
+            <div>
+              <strong style="font-size: 12px;">${escapeHtml(t("ui.analytics.cv_ab_title", {}, "CV A/B Breakdown"))}</strong>
+              <div class="row" style="gap: 6px; flex-wrap: wrap; margin-top: 4px;">
+                ${cvAb.map(v => `<span class="badge badge-blue">${escapeHtml(v.label || ("CV #" + v.resume_version_id))}: ${Number(v.applications || v.count || 0)} ${escapeHtml(t("ui.analytics.cv_ab_apps", {}, "Applications"))}</span>`).join("")}
+              </div>
+            </div>
+          ` : `<div class="muted" style="font-size: 12px;">${escapeHtml(t("ui.analytics.cv_ab_empty", {}, "No application data yet."))}</div>`;
+          detailsBody.innerHTML = topHtml + cvHtml;
+        } else if (details) {
+          details.classList.add("hidden");
+        }
+      } catch (_) {}
+    }
+
+    async function loadAIUsage() {
+      const card = document.getElementById("aiUsageCard");
+      const body = document.getElementById("aiUsageBody");
+      if (!card || !body) return;
+      try {
+        const res = await api("/api/settings/ai/usage");
+        if (!res.ok) return;
+        const u = await res.json();
+        const calls = Number(u.total_calls || 0);
+        card.classList.remove("hidden");
+        if (calls === 0) {
+          body.textContent = t("ui.prefs.usage_empty", {}, "No AI usage recorded yet.");
+          return;
+        }
+        const totalTok = Number(u.input_tokens || 0) + Number(u.output_tokens || 0);
+        const estCost = Number(u.estimated_cost_usd || 0).toFixed(4);
+        const byFeat = u.by_feature && typeof u.by_feature === "object" ? Object.entries(u.by_feature) : [];
+        const chips = byFeat.map(([k, v]) => `<span class="badge">${escapeHtml(k)}: ${Number(v.calls || 0)}</span>`).join("");
+        body.innerHTML = `
+          <div class="row" style="gap: 12px; flex-wrap: wrap; align-items: center;">
+            <span><strong>${escapeHtml(t("ui.prefs.usage_calls", {}, "Calls"))}:</strong> ${calls}</span>
+            <span><strong>${escapeHtml(t("ui.prefs.usage_tokens", {}, "Tokens"))}:</strong> ${totalTok.toLocaleString()}</span>
+            <span><strong>${escapeHtml(t("ui.prefs.usage_est_cost", {}, "Est. Cost"))}:</strong> $${estCost}</span>
+          </div>
+          ${chips ? `<div class="row" style="gap: 6px; flex-wrap: wrap; margin-top: 8px;">${chips}</div>` : ""}
+        `;
+      } catch (_) {}
+    }
     const jobDescShowTranslation = {};
     let batchReevaluating = false;
 
@@ -2302,6 +2548,7 @@
       }
       renderJobFilters();
       renderJobs();
+      loadAnalyticsSummary();
     }
 
     async function reevaluateJob(jobId, scope) {
@@ -2603,6 +2850,71 @@
           </div>
         `;
       }
+      if (activeTab === "outreach") {
+        const uiLang = currentLang === "en" ? "en" : "tr";
+        const outreach = (j.outreach && j.outreach[uiLang]) ? j.outreach[uiLang] : null;
+        const prep = (j.interview_prep && j.interview_prep[uiLang]) ? j.interview_prep[uiLang] : null;
+        const genOutreach = generatingOutreachJobs.has(j.id);
+        const genPrep = generatingInterviewPrepJobs.has(j.id);
+
+        const outreachHtml = outreach ? `
+          <div class="kv-box" style="margin-bottom: 12px;">
+            <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <strong>${escapeHtml(t("ui.jobs.outreach_cover_letter", {}, "Cover Letter"))}</strong>
+              <div class="row" style="gap: 6px;">
+                <button type="button" class="secondary sm" onclick="copyJobOutreachText(${j.id}, 'cover_letter')">${escapeHtml(t("ui.jobs.outreach_copy_btn", {}, "Copy"))}</button>
+                <button type="button" class="secondary sm" ${genOutreach ? "disabled" : ""} onclick="generateJobOutreach(${j.id}, true)">
+                  ${genOutreach ? `<span class="spinner"></span> ` : ""}${escapeHtml(t("ui.jobs.outreach_regenerate_btn", {}, "Regenerate"))}
+                </button>
+              </div>
+            </div>
+            <div style="white-space: pre-wrap; font-size: 13px; line-height: 1.5; margin-bottom: 12px;">${escapeHtml(outreach.cover_letter || "")}</div>
+            <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 6px; padding-top: 8px; border-top: 1px solid var(--border);">
+              <strong>${escapeHtml(t("ui.jobs.outreach_recruiter_msg", {}, "Recruiter Intro Message"))}</strong>
+              <button type="button" class="secondary sm" onclick="copyJobOutreachText(${j.id}, 'recruiter_message')">${escapeHtml(t("ui.jobs.outreach_copy_btn", {}, "Copy"))}</button>
+            </div>
+            <div style="white-space: pre-wrap; font-size: 13px; line-height: 1.5;">${escapeHtml(outreach.recruiter_message || "")}</div>
+          </div>
+        ` : `
+          <div class="kv-box" style="margin-bottom: 12px;">
+            <div class="row" style="justify-content: space-between; align-items: center;">
+              <strong>${escapeHtml(t("ui.jobs.outreach_cover_letter", {}, "Cover Letter"))}</strong>
+              <button type="button" class="sm" ${genOutreach ? "disabled" : ""} onclick="generateJobOutreach(${j.id}, false)">
+                ${genOutreach ? `<span class="spinner"></span> ${escapeHtml(t("ui.jobs.outreach_generating", {}, "Generating..."))}` : escapeHtml(t("ui.jobs.outreach_generate_btn", {}, "Generate Cover Letter & Message"))}
+              </button>
+            </div>
+          </div>
+        `;
+
+        const prepListHtml = (title, items) => {
+          if (!Array.isArray(items) || !items.length) return "";
+          return `<div style="margin-top: 8px;"><strong>${escapeHtml(title)}</strong><ul style="margin: 4px 0 0 18px; padding: 0; font-size: 13px;">${items.map(x => `<li>${escapeHtml(x)}</li>`).join("")}</ul></div>`;
+        };
+        const prepHtml = prep ? `
+          <div class="kv-box">
+            <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 6px;">
+              <strong>${escapeHtml(t("ui.jobs.interview_prep_title", {}, "Interview Prep & Company Brief"))}</strong>
+              <button type="button" class="secondary sm" ${genPrep ? "disabled" : ""} onclick="generateJobInterviewPrep(${j.id}, true)">
+                ${genPrep ? `<span class="spinner"></span> ` : ""}${escapeHtml(t("ui.jobs.interview_prep_regenerate_btn", {}, "Regenerate Prep"))}
+              </button>
+            </div>
+            ${prep.company_brief ? `<div style="font-size: 13px; line-height: 1.5;"><strong>${escapeHtml(t("ui.jobs.interview_prep_company_brief", {}, "Company Brief"))}:</strong> ${escapeHtml(prep.company_brief)}</div>` : ""}
+            ${prepListHtml(t("ui.jobs.interview_prep_questions", {}, "Likely Questions"), prep.likely_questions)}
+            ${prepListHtml(t("ui.jobs.interview_prep_talking_points", {}, "Talking Points"), prep.talking_points)}
+            ${prepListHtml(t("ui.jobs.interview_prep_ask", {}, "Questions to Ask"), prep.questions_to_ask)}
+          </div>
+        ` : `
+          <div class="kv-box">
+            <div class="row" style="justify-content: space-between; align-items: center;">
+              <strong>${escapeHtml(t("ui.jobs.interview_prep_title", {}, "Interview Prep & Company Brief"))}</strong>
+              <button type="button" class="secondary sm" ${genPrep ? "disabled" : ""} onclick="generateJobInterviewPrep(${j.id}, false)">
+                ${genPrep ? `<span class="spinner"></span> ${escapeHtml(t("ui.jobs.interview_prep_generating", {}, "Generating..."))}` : escapeHtml(t("ui.jobs.interview_prep_generate_btn", {}, "Generate Interview Prep"))}
+              </button>
+            </div>
+          </div>
+        `;
+        return `<div class="job-tab-panel">${outreachHtml}${prepHtml}</div>`;
+      }
       return "";
     }
 
@@ -2693,6 +3005,9 @@
               <button type="button" class="job-tab-btn ${activeTab === "company" ? "active" : ""}" onclick="toggleJobCardTab(${j.id}, 'company')">
                 ${isCompEnriching ? `<span class="spinner"></span>` : ""}${escapeHtml(t("ui.jobs.tab_company", {}, "Company Info"))}
               </button>
+              <button type="button" class="job-tab-btn ${activeTab === "outreach" ? "active" : ""}" onclick="toggleJobCardTab(${j.id}, 'outreach')">
+                ${escapeHtml(t("ui.jobs.tab_outreach", {}, "Cover Letter"))}
+              </button>
             </div>
             ${failedErrorHtml}
             ${renderJobTabPanel(j, activeTab)}
@@ -2711,6 +3026,7 @@
       allJobs = data.jobs || [];
       renderJobFilters();
       renderJobs();
+      loadAnalyticsSummary();
 
       const hasPending = allJobs.some(j => j.company && j.company.enrichment_status === "enriching");
       if (hasPending && !enrichmentPollTimer) {
@@ -4621,6 +4937,7 @@
       renderPrefCategories();
       renderAPIPool();
       renderAIFeatures();
+      loadAIUsage();
       checkAllSavedAPIs();
       // Background auto-scan models once per saved API that has a key
       (aiSettingsState.apis || []).forEach(a => {

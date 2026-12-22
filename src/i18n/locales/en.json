@@ -235,6 +235,15 @@
       "outreach_recruiter_msg": "Recruiter Intro Message",
       "outreach_copy_btn": "Copy",
       "outreach_copied": "Copied to clipboard.",
+      "outreach_generating": "Generating...",
+      "interview_prep_title": "Interview Prep & Company Brief",
+      "interview_prep_generate_btn": "Generate Interview Prep",
+      "interview_prep_regenerate_btn": "Regenerate Prep",
+      "interview_prep_generating": "Generating...",
+      "interview_prep_company_brief": "Company Brief",
+      "interview_prep_questions": "Likely Questions",
+      "interview_prep_talking_points": "Talking Points",
+      "interview_prep_ask": "Questions to Ask",
       "ai_summary_label": "AI Match Summary",
       "prefilter_label": "Pre-Filter Notice",
       "no_description": "Job description was not captured for this listing. Open the job link to view full details.",
@@ -259,6 +268,19 @@
       "sort_posted_newest": "Posted Date (Newest)",
       "sort_scanned_newest": "Recently Found",
       "empty": "No jobs found for this filter."
+    },
+    "analytics": {
+      "title": "Application Analytics",
+      "total_jobs": "Total",
+      "open": "Open",
+      "applied": "Applied",
+      "avg_score": "Avg Score",
+      "details_toggle": "Top Companies & CV A/B",
+      "top_companies_title": "Top Companies",
+      "cv_ab_title": "CV A/B Breakdown",
+      "cv_ab_version": "CV Version",
+      "cv_ab_apps": "Applications",
+      "cv_ab_empty": "No application data yet."
     },
     "cv": {
       "upload_title": "Upload Resume",
@@ -434,7 +456,13 @@
       "max_adjust_rounds_label": "Max Page-Count Adjust Rounds",
       "strict_factual_label": "Strict Factual Mode (No fabricated skills/experience)",
       "use_qa_memory_label": "Use Learned Q&A Memory",
-      "cv_parser_note": "Uses the selected API and model to parse uploaded resumes into CanonicalResume."
+      "cv_parser_note": "Uses the selected API and model to parse uploaded resumes into CanonicalResume.",
+      "usage_title": "Estimated AI Usage & Cost",
+      "usage_calls": "Calls",
+      "usage_tokens": "Tokens",
+      "usage_est_cost": "Est. Cost",
+      "usage_empty": "No AI usage recorded yet.",
+      "advanced_ai_settings": "Advanced AI Settings"
     },
     "companies": {
       "info_btn_title": "Why added",

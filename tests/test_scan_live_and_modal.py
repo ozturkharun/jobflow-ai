@@ -234,7 +234,7 @@ class TestModalDismissalAndContainerConfig:
         entrypoint = (root / "docker" / "entrypoint.sh").read_text(encoding="utf-8")
         dockerfile = (root / "Dockerfile").read_text(encoding="utf-8")
 
-        assert "/root/.fluxbox/apps" in entrypoint
+        assert "/home/jobflow/.fluxbox/apps" in entrypoint
         assert "[Position] (UPPERLEFT) {0 0}" in entrypoint
         assert "[Dimensions] {1280 800}" in entrypoint
         assert "/usr/share/novnc/index.html" in dockerfile

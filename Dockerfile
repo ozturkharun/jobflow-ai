@@ -18,7 +18,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-liberation \
     fonts-crosextra-carlito \
     fonts-crosextra-caladea \
-    && rm -rf /var/lib/apt/lists/*
+    gosu \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -u 1000 -s /bin/bash jobflow
 
 WORKDIR /app
 

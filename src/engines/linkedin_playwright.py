@@ -1528,6 +1528,129 @@ class LinkedInPlaywrightEngine:
             except Exception:
                 pass
 
+    async def detect_submission_confirmation(self, page: Page) -> bool:
+        """Detect post-submission confirmation using narrow EN/TR heading labels only."""
+        from src.engines.selectors import CONFIRMATION_HEADING_LABELS
+
+        for label in CONFIRMATION_HEADING_LABELS:
+            try:
+                heading = page.get_by_role("heading", name=label, exact=True).first
+                if await heading.count() > 0 and await heading.is_visible():
+                    return True
+                text_loc = page.get_by_text(label, exact=True).first
+                if await text_loc.count() > 0 and await text_loc.is_visible():
+                    return True
+            except Exception:
+                continue
+        return False
+
+    async def close_active_easy_apply_modal(self) -> bool:
+        """Safely dismiss any open Easy Apply modal without ever clicking Submit."""
+        try:
+            page = await self._get_page()
+            if not await self._any_dialog_visible(page):
+                return False
+            modal = page.locator(self._MODAL_CONTAINER_SELECTOR).first
+            await self._dismiss_modal(page, modal)
+            return not await self._any_dialog_visible(page)
+        except Exception:
+            return False
+
+    async def prepare_easy_apply_session(
+        self,
+        job_url: str,
+        *,
+        resume_source: str = "linkedin_default",
+        linkedin_resume_name: str | None = None,
+        resume_file_path: str | None = None,
+        qa_answers: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Open Easy Apply, select resume, fill known QA answers, and STOP before Submit."""
+        page = await self._get_page()
+        await page.goto(job_url, wait_until="domcontentloaded", timeout=30000)
+        await page.wait_for_timeout(1200)
+        needs_login, needs_captcha = await self._detect_gate(page)
+        if needs_captcha:
+            return {"status": "captcha_required", "missing_fields": []}
+        if needs_login:
+            return {"status": "login_required", "missing_fields": []}
+
+        apply_btn = page.locator(
+            'button.jobs-apply-button, button[aria-label*="Easy Apply"], '
+            'button[aria-label*="Kolay Başvur"]'
+        ).first
+        if await apply_btn.count() == 0 or not await apply_btn.is_visible():
+            return {"status": "apply_button_not_found", "missing_fields": []}
+        await apply_btn.click(timeout=5000)
+        await page.wait_for_timeout(1200)
+
+        modal = page.locator(self._MODAL_CONTAINER_SELECTOR).first
+        if await modal.count() == 0:
+            return {"status": "modal_not_opened", "missing_fields": []}
+
+        answers_map = {str(k).strip().lower(): str(v) for k, v in (qa_answers or {}).items()}
+        for _step in range(8):
+            try:
+                await self._handle_resume_step(
+                    modal,
+                    resume_source=resume_source,
+                    linkedin_resume_name=linkedin_resume_name,
+                    resume_file_path=resume_file_path,
+                )
+            except Exception:
+                pass
+
+            fields = await self._extract_modal_fields(modal)
+            unanswered: list[str] = []
+            for f in fields:
+                label_text = (f.label or "").strip()
+                norm = label_text.lower()
+                if f.required and not f.current_value:
+                    val = answers_map.get(norm, "")
+                    if not val:
+                        for k, v in answers_map.items():
+                            if k and k in norm:
+                                val = v
+                                break
+                    if val and f.selector:
+                        try:
+                            loc = modal.locator(f.selector).first
+                            if await loc.count() > 0:
+                                await loc.fill(val)
+                                continue
+                        except Exception:
+                            pass
+                    if label_text:
+                        unanswered.append(label_text)
+
+            if unanswered:
+                await self._dismiss_modal(page, modal)
+                return {"status": "needs_human_input", "missing_fields": unanswered}
+
+            # Advance ONLY non-submit buttons; never click Submit / Gönder
+            advanced = False
+            buttons = modal.locator("button")
+            btn_count = await buttons.count()
+            for idx in range(btn_count):
+                btn = buttons.nth(idx)
+                try:
+                    if not await btn.is_visible() or await btn.is_disabled():
+                        continue
+                    txt = (await btn.inner_text(timeout=1000)).strip()
+                    if self._is_forbidden_submit_label(txt):
+                        return {"status": "ready_to_submit", "missing_fields": []}
+                    if txt.lower() in {"next", "continue to next step", "review", "ileri", "sonraki", "incele"}:
+                        await btn.click(timeout=3000)
+                        await page.wait_for_timeout(800)
+                        advanced = True
+                        break
+                except Exception:
+                    continue
+            if not advanced:
+                return {"status": "ready_to_submit", "missing_fields": []}
+
+        return {"status": "ready_to_submit", "missing_fields": []}
+
     async def submit_easy_apply(
         self, job_url: str, answers: FormAnswers
     ) -> ApplyResult:

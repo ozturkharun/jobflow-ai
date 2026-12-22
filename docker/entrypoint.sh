@@ -9,15 +9,16 @@ rm -f /tmp/.X99-lock
 Xvfb "${DISPLAY}" -screen 0 1280x800x24 -ac +extension GLX +render -noreset >/tmp/xvfb.log 2>&1 &
 sleep 1
 
-mkdir -p /root/.fluxbox
-cat <<'EOF' > /root/.fluxbox/apps
+mkdir -p /app/data /app/browser_profile /app/output /home/jobflow/.fluxbox
+cat <<'EOF' > /home/jobflow/.fluxbox/apps
 [app] (name=.*) (class=Chromium|chromium|Chromium-browser|Google-chrome|chrome)
   [Position] (UPPERLEFT) {0 0}
   [Dimensions] {1280 800}
 [end]
 EOF
+chown -R jobflow:jobflow /home/jobflow/.fluxbox /app/data /app/browser_profile /app/output 2>/dev/null || true
 
-fluxbox >/tmp/fluxbox.log 2>&1 &
+gosu jobflow fluxbox >/tmp/fluxbox.log 2>&1 &
 
 if [ -z "${VNC_PASSWORD:-}" ]; then
     VNC_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(6)[:8])')"
@@ -33,7 +34,7 @@ websockify --web=/usr/share/novnc/ 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
 echo "Display ${DISPLAY} ready: noVNC listening on port 6080 -> VNC 5900"
 
 if [ -f /app/alembic.ini ]; then
-    alembic upgrade head || true
+    gosu jobflow alembic upgrade head || true
 fi
 
-exec "$@"
+exec gosu jobflow "$@"

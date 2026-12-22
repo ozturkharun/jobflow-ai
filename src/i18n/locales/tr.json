@@ -235,6 +235,15 @@
       "outreach_recruiter_msg": "İK / Recruiter Tanıtım Mesajı",
       "outreach_copy_btn": "Kopyala",
       "outreach_copied": "Panoya kopyalandı.",
+      "outreach_generating": "Oluşturuluyor...",
+      "interview_prep_title": "Mülakat Hazırlığı & Şirket Özeti",
+      "interview_prep_generate_btn": "Mülakat Hazırlığı Oluştur",
+      "interview_prep_regenerate_btn": "Yeniden Oluştur",
+      "interview_prep_generating": "Oluşturuluyor...",
+      "interview_prep_company_brief": "Şirket Özeti",
+      "interview_prep_questions": "Olası Sorular",
+      "interview_prep_talking_points": "Vurgulanacak Noktalar",
+      "interview_prep_ask": "Sorulabilecek Sorular",
       "ai_summary_label": "AI Eşleşme Özeti",
       "prefilter_label": "Ön Filtre Uyarısı",
       "no_description": "Bu ilan için açıklama metni kaydedilmemiş. Detaylar için ilan bağlantısını açabilirsiniz.",
@@ -259,6 +268,19 @@
       "sort_posted_newest": "Yayınlanma Tarihi (En Yeni)",
       "sort_scanned_newest": "Son Tarananlar",
       "empty": "Bu filtrede ilan bulunamadı."
+    },
+    "analytics": {
+      "title": "Başvuru Analitiği",
+      "total_jobs": "Toplam",
+      "open": "Açık",
+      "applied": "Başvurulan",
+      "avg_score": "Ort. Skor",
+      "details_toggle": "Öne Çıkan Şirketler & CV A/B",
+      "top_companies_title": "Öne Çıkan Şirketler",
+      "cv_ab_title": "CV A/B Dağılımı",
+      "cv_ab_version": "CV Sürümü",
+      "cv_ab_apps": "Başvuru",
+      "cv_ab_empty": "Henüz başvuru verisi yok."
     },
     "cv": {
       "upload_title": "CV Yükle",
@@ -434,7 +456,13 @@
       "max_adjust_rounds_label": "Maks. Sayfa Dengeleme Turu",
       "strict_factual_label": "Katı Gerçekçilik (Uydurma beceri/deneyim yok)",
       "use_qa_memory_label": "Öğrenilmiş Soru-Cevap Hafızasını Kullan",
-      "cv_parser_note": "Yüklenen özgeçmişleri CanonicalResume yapısına dönüştürmek için seçili API ve modeli kullanır."
+      "cv_parser_note": "Yüklenen özgeçmişleri CanonicalResume yapısına dönüştürmek için seçili API ve modeli kullanır.",
+      "usage_title": "Tahmini AI Kullanımı & Maliyet",
+      "usage_calls": "Çağrı",
+      "usage_tokens": "Token",
+      "usage_est_cost": "Tahmini Maliyet",
+      "usage_empty": "Henüz AI kullanımı kaydedilmedi.",
+      "advanced_ai_settings": "Gelişmiş AI Ayarları"
     },
     "companies": {
       "info_btn_title": "Eklenme nedeni",
