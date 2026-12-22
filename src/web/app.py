@@ -1848,12 +1848,25 @@ def create_app() -> FastAPI:
         file_bytes, artifact_ref = _read_version_bytes(rv, user_id, storage)
         ext = Path(artifact_ref).suffix.lower()
         if ext == ".docx":
-            pdf_bytes = convert_docx_to_pdf_bytes(file_bytes)
-            if pdf_bytes is None:
-                raise HTTPException(
-                    status_code=422,
-                    detail=t("backend.cv.docx_preview_libreoffice_missing", lang),
-                )
+            import hashlib as _hashlib
+
+            digest = _hashlib.sha256(file_bytes).hexdigest()
+            cache_dir = Path(get_settings().storage_local_dir) / ".pdf_cache"
+            cache_file = cache_dir / f"{digest}.pdf"
+            if cache_file.is_file():
+                pdf_bytes = cache_file.read_bytes()
+            else:
+                pdf_bytes = await asyncio.to_thread(convert_docx_to_pdf_bytes, file_bytes)
+                if pdf_bytes is None:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=t("backend.cv.docx_preview_libreoffice_missing", lang),
+                    )
+                try:
+                    cache_dir.mkdir(parents=True, exist_ok=True)
+                    cache_file.write_bytes(pdf_bytes)
+                except OSError:
+                    pass
         elif ext == ".pdf":
             pdf_bytes = file_bytes
         else:
@@ -1921,13 +1934,20 @@ def create_app() -> FastAPI:
     @app.get("/api/jobs")
     async def list_jobs(
         status_filter: str | None = Query(default=None, alias="status"),
+        limit: int = Query(default=100, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
         user_id: str = Depends(get_current_user),
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
-        stmt = select(Job).where(Job.user_id == user_id)
+        base_stmt = select(Job).where(Job.user_id == user_id)
         if status_filter:
-            stmt = stmt.where(Job.status == status_filter)
-        jobs = session.scalars(stmt.order_by(Job.id.desc())).all()
+            base_stmt = base_stmt.where(Job.status == status_filter)
+        total_count = int(
+            session.scalar(select(func.count()).select_from(base_stmt.subquery())) or 0
+        )
+        jobs = session.scalars(
+            base_stmt.order_by(Job.id.desc()).offset(offset).limit(limit)
+        ).all()
         policy = session.scalars(
             select(CompanyPolicy).where(CompanyPolicy.user_id == user_id)
         ).first()
@@ -1941,6 +1961,9 @@ def create_app() -> FastAPI:
         items = [_serialize_job(session, job, user_id) for job in jobs]
         return {
             "count": len(items),
+            "total": total_count,
+            "limit": limit,
+            "offset": offset,
             "company_ai_enabled": company_ai_enabled,
             "jobs": items,
         }

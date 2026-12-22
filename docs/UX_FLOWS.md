@@ -117,9 +117,14 @@ stateDiagram-v2
     NEEDS_HUMAN_INPUT --> FAILED : İşlem hatası
 
     APPLYING --> APPLIED : Başvuru başarıyla gönderildi
+    APPLYING --> READY_TO_SUBMIT : Form dolduruldu (Yardımlı Başvuru)
     APPLYING --> NEEDS_HUMAN_INPUT : Ek soru / onay gerekiyor
     APPLYING --> OPEN : İptal edildi / vazgeçildi
     APPLYING --> FAILED : Gönderim / tarayıcı hatası veya açılışta kurtarma
+
+    READY_TO_SUBMIT --> APPLIED : Kullanıcı onayladı / gönderildi
+    READY_TO_SUBMIT --> OPEN : İptal veya açılışta kurtarma
+    READY_TO_SUBMIT --> FAILED : Gönderim hatası
 
     APPLIED --> OPEN : Yalnızca 'applied_by_user' için 'Başvuruyu Geri Al'
     SKIPPED_BY_USER --> OPEN : 'Geri Al' (/api/jobs/{id}/unskip)

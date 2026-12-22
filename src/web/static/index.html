@@ -1187,7 +1187,10 @@
         </div>
         <div id="scanLiveMetrics" class="row" style="gap: 6px; flex-wrap: wrap; margin-bottom: 10px;"></div>
         <div id="scanLiveCurrentStep" style="font-size: 13px; color: var(--text-soft); margin-bottom: 10px; word-break: break-word;"></div>
-        <div id="scanLiveEvents" style="max-height: 220px; overflow-y: auto; font-family: monospace; font-size: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;"></div>
+        <details>
+          <summary class="muted" style="cursor: pointer; font-size: 12px;">Technical Details</summary>
+          <div id="scanLiveEvents" style="margin-top: 8px; max-height: 220px; overflow-y: auto; font-family: monospace; font-size: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px 10px;"></div>
+        </details>
       </div>
 
       <div class="jobs-toolbar">
@@ -1310,7 +1313,7 @@
           <p class="muted" style="margin: 8px 0 0; font-size: 12px;" data-i18n="ui.system.dry_run_hint">When enabled, no real applications are submitted.</p>
         </div>
 
-        <div class="card hidden" id="schedulerSettingsCard">
+        <div class="card" id="schedulerSettingsCard">
           <div class="card-header">
             <h3 class="card-title" data-i18n="ui.system.scheduler_title">Automatic Scan Scheduler</h3>
           </div>
@@ -5364,7 +5367,7 @@
     applyTheme(localStorage.getItem("jobflow_theme") || "dark");
     restoreSavedNavigation();
     refreshAll();
-    setInterval(loadNotifications, 15000);
+    setInterval(() => { if (!document.hidden) loadNotifications(); }, 15000);
   </script>
 </body>
 </html>

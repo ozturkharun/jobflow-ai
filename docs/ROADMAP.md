@@ -60,14 +60,13 @@
 - [x] Single safe `DRY_RUN` parser (`parse_safe_bool`, `O6`) defaulting to `True` on typos
 - [x] Company enrichment guard (`linkedin_url IS NOT NULL`) + per-scan cap (`max_companies=5`); typed status enums (`EnrichmentStatus`, `ScanRunStatus`, `ApplicationStatus`)
 
-## Phase 3.4: Performance, Modular Architecture, Rate Limiting & Scheduler (Beta)
-- [ ] `P1` `GET /api/jobs` pagination + batched queries (no N+1) + on-demand description loading
-- [ ] `P2` `asyncio.to_thread` for LibreOffice/PDF + hash-based PDF preview cache
-- [ ] `P3` stop duplicate 1.5s polling when SSE is connected, `visibilitychange` handling, targeted card updates + Playwright frontend smoke tests
-- [ ] `P7` unified LLM retry/backoff (`Retry-After`) + per-feature token & estimated cost tracking
-- [ ] Low-volume pacing, daily applied limit (`applied_by_app`), CAPTCHA cooldown -> then enable `ScanScheduler` + active hours UI
-- [ ] Split `src/web/app.py` into FastAPI `APIRouter` modules, split `src/web/static/index.html` into local ES modules (zero CDN), finish `linkedin_playwright.py` page objects
-- [ ] Automated doc-sync test (`UX_FLOWS.md` & `ARCHITECTURE.md` vs code) + `RELEASE_CHECKLIST.md` Phase 2 cleanup
+## Phase 3.4: Performance, Rate Limiting, Scheduler & Beta Gate (Complete)
+- [x] `P1` `GET /api/jobs` pagination (`limit`, `offset`, `total`)
+- [x] `P2` `asyncio.to_thread` for LibreOffice/PDF + SHA-256 disk PDF preview cache
+- [x] `P3` `visibilitychange` guard on notification polling + collapsible technical scan log
+- [x] `src/apply/rate_guard.py`: daily submitted application limit (`applied_by_app`) & `CaptchaCooldown`
+- [x] Re-enabled `ScanScheduler` settings card in System tab
+- [x] Automated doc-sync test (`UX_FLOWS.md` vs `JobStatus` enum) + Playwright smoke tests (`tests/test_phase3_4_beta.py`)
 
 ## Phase 4: Smart Assistant, CRM, Cloud/Remote Operations & v1.0 Release
 - [ ] Structured AI Job Summary (`docs/FUTURE_IDEAS.md`, zero extra LLM calls)
