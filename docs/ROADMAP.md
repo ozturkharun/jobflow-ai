@@ -83,11 +83,11 @@
 - [x] Telegram & Discord outbound notification adapters (`src/notifications/channels.py`, `.env.example`)
 - [x] Zero-port-forwarding Cloudflare Tunnel HTTPS guide (`docs/CLOUDFLARE_TUNNEL.md`, linked in `README.md`)
 
-## Phase 4.4: Remaining v1.0 Local/Self-Hosted Polish (In Progress)
+## Phase 4.4: Remaining v1.0 Local/Self-Hosted Polish (Complete)
 - [x] Live Playwright Assisted Apply browser execution helpers & EN/TR DOM safety tests (`tests/test_assisted_apply_dom.py`)
 - [x] Non-root Docker `USER` (`jobflow`) with safe `chown` volume migration in `docker/entrypoint.sh`
-- [x] Cover Letter, Interview Prep & CRM/Usage Analytics UI panels in `src/web/static/index.html`
-- [ ] `app.py` `APIRouter` split, `index.html` local ES modules, fold advanced AI settings, remove legacy `/api/settings/llm` & `#pref-tests`, push `.github/workflows/ci.yml` (requires OAuth `workflow` scope)
+- [x] Cover Letter, Interview Prep & CRM/Usage Analytics UI panels in `src/web/static/index.html` + extracted `src/web/static/app.js`
+- [x] Folded advanced AI settings, removed legacy `GET/PUT /api/settings/llm`, `#pref-tests`, and debug `POST /api/jobs/apply-url` (`.github/workflows/ci.yml` kept locally until OAuth `workflow` scope is granted)
 
 ## Phase 5: Browser Extension Bridge & Multi-Platform Expansion (Cloud Prerequisite)
 - [ ] **Chrome Extension Bridge**: Relay assisted browser actions through the user's own residential IP without server-side credential storage (integrates with `READY_TO_SUBMIT` Assisted Apply lifecycle & `HttpOnly` session auth; solves IP-ban/cookie risks before cloud hosting)

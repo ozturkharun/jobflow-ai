@@ -21,8 +21,8 @@ Günlük hata ayıklama ihtiyacı azaldığında yapılacak sadeleştirmeler:
 
 - [x] **Canlı tarama panelindeki ham logları gizle:** `[INFO] [fetching_detail]` gibi teknik log satırlarını ve `Raporu Kopyala` butonunu varsayılan kapalı bir *"Teknik Ayrıntılar / Sorun Bildir"* `<details>` alanına al; varsayılan görünümde sadece sade ilerleme göstergesi kalsın ([src/web/static/index.html](../src/web/static/index.html)).
 - [x] **İlan kartındaki ham durum geçmişi butonunu sadeleştir:** `Geçmiş` (`History` / `StateTransition`) butonunu kaldır veya sade bir zaman damgasına (*"21 Ara'da başvuruldu"*) dönüştür ([src/web/static/index.html](../src/web/static/index.html)).
-- [ ] **İleri düzey AI ayarlarını katlanabilir yap:** `Thinking Level`, `Google Grounding` ve `Fallback Model` ayarlarını varsayılan kapalı bir *"Gelişmiş AI Ayarları"* bölümüne al; yeni kullanıcı sadece API anahtarını girip çalışabilsin ([src/web/static/index.html](../src/web/static/index.html)).
-- [ ] **Eski tekli LLM ayar uç noktasını kaldır:** `/api/settings/llm` uç noktasını kaldırıp tüm istemcileri `/api/settings/ai` üzerinde tekilleştir ([src/web/app.py](../src/web/app.py)).
+- [x] **İleri düzey AI ayarlarını katlanabilir yap:** `Thinking Level`, `Google Grounding` ve `Fallback Model` ayarlarını varsayılan kapalı bir *"Gelişmiş AI Ayarları"* bölümüne al; yeni kullanıcı sadece API anahtarını girip çalışabilsin ([src/web/static/index.html](../src/web/static/index.html)).
+- [x] **Eski tekli LLM ayar uç noktasını kaldır:** `/api/settings/llm` uç noktasını kaldırıp tüm istemcileri `/api/settings/ai` üzerinde tekilleştir ([src/web/app.py](../src/web/app.py)).
 
 ---
 
@@ -30,8 +30,8 @@ Günlük hata ayıklama ihtiyacı azaldığında yapılacak sadeleştirmeler:
 
 İlk genel sürümden hemen önce uygulanacak kesin temizlik maddeleri:
 
-- [ ] **Tercihler > "Testler" alt sekmesini (`#pref-tests`) kaldır:** Debug amaçlı `POST /api/jobs/apply-url` aracını ve teknik `Database / LLM API` sağlık kartlarını kaldır; bağlantı durumunu sade bir göstergeye indirge ([src/web/static/index.html](../src/web/static/index.html), [src/web/app.py](../src/web/app.py)).
-- [ ] **`DRY_RUN` varsayılanını gözden geçir:** Final sürümde ilk kurulumda kullanıcıya açık bir *"Deneme Modu / Gerçek Başvuru"* seçimi sun veya varsayılanı netleştir ([.env.example](../.env.example), [src/config.py](../src/config.py)).
+- [x] **Tercihler > "Testler" alt sekmesini (`#pref-tests`) kaldır:** Debug amaçlı `POST /api/jobs/apply-url` aracını kaldır; bağlantı durumunu *Sistem* sekmesinde sade bir göstergeye indirge ([src/web/static/index.html](../src/web/static/index.html), [src/web/app.py](../src/web/app.py)).
+- [x] **`DRY_RUN` varsayılanını gözden geçir:** Final sürümde güvenli varsayılan olarak `DRY_RUN=true` korundu; `.env.example` ve arayüzde açıkça anlatılıyor ([.env.example](../.env.example), [src/config.py](../src/config.py)).
 - [x] **Dokümanlardaki kişisel/yerel referansları temizle:** `docs/LINUX_DEPLOY.md`, `docs/ROADMAP.md` ve diğer dosyalardaki yerel IP veya makine adlarını (`<SERVER_IP>`, `<HOST>`) genel örneklere çevir.
 - [ ] **Final yayın doğrulaması:**
   - Tam `pytest` paketi yeşil

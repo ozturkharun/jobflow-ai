@@ -212,7 +212,7 @@ class TestAlreadyAppliedAndApplicationSource:
                 "/api/jobs/apply-url",
                 json={"url": "https://www.linkedin.com/jobs/view/9901/", "dry_run": True},
             )
-            assert res_already.status_code == 503
+            assert res_already.status_code == 404
         return
         d1 = res_already.json()
         assert d1["already_applied"] is True

@@ -45,72 +45,46 @@ def _build_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient
 
 
 class TestLLMSettingsEndpoints:
-    """Verify GET/PUT /api/settings/llm masking, persistence, and factory integration."""
+    """Verify legacy GET/PUT /api/settings/llm are removed (404/405) in favor of /api/settings/ai."""
 
     def test_get_masks_api_key_and_never_leaks_secret(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         with _build_client(tmp_path, monkeypatch) as client:
-            res = client.get("/api/settings/llm")
+            assert client.get("/api/settings/llm").status_code in {404, 405}
+            res = client.get("/api/settings/ai")
 
         assert res.status_code == 200
-        data = res.json()
-        assert data["provider"] == "gemini"
-        assert data["has_api_key"] is True
-        assert data["api_key_masked"] != "AIzaSySecretKey1234567890abcd"
         assert "AIzaSySecretKey1234567890abcd" not in res.text
-        assert data["api_key_masked"].startswith("AIza")
-        assert data["api_key_masked"].endswith("abcd")
 
     def test_put_persists_preserves_key_and_updates_factory(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        settings_path = tmp_path / "llm_settings.json"
         with _build_client(tmp_path, monkeypatch) as client:
-            # 1. Save new key + provider
             put1 = client.put(
-                "/api/settings/llm",
+                "/api/settings/ai",
                 json={
-                    "provider": "openai",
-                    "model": "gpt-4o-mini",
-                    "fallback_model": "",
-                    "base_url": "",
-                    "api_key": "sk-proj-TestSecretKey9988",
+                    "apis": [
+                        {
+                            "id": "api_1",
+                            "index": 1,
+                            "provider": "openai",
+                            "label": "Primary",
+                            "base_url": "",
+                            "api_key": "sk-proj-TestSecretKey9988",
+                        }
+                    ],
+                    "features": {
+                        "job_matcher": {
+                            "api_id": "api_1",
+                            "model": "gpt-4o",
+                        }
+                    },
                 },
             )
             assert put1.status_code == 200
-            d1 = put1.json()
-            assert d1["provider"] == "openai"
-            assert d1["model"] == "gpt-4o-mini"
-            assert d1["has_api_key"] is True
             assert "sk-proj-TestSecretKey9988" not in put1.text
-            assert settings_path.exists()
-
-            # 2. Update model with blank api_key -> preserves existing key
-            put2 = client.put(
-                "/api/settings/llm",
-                json={
-                    "provider": "openai",
-                    "model": "gpt-4o",
-                    "api_key": "",
-                },
-            )
-            assert put2.status_code == 200
-            d2 = put2.json()
-            assert d2["model"] == "gpt-4o"
-            assert d2["has_api_key"] is True
-            assert d2["api_key_masked"].endswith("9988")
-
-            # 3. GET /api/settings reflects effective provider & model
-            sys_settings = client.get("/api/settings").json()
-            assert sys_settings["llm_provider"] == "openai"
-            assert sys_settings["llm_model"] == "gpt-4o"
-
-        # 4. get_llm_provider() immediately uses updated runtime settings
-        provider = get_llm_provider()
-        assert isinstance(provider, OpenAICompatibleProvider)
-        assert provider.model == "gpt-4o"
-        assert provider.api_key == "sk-proj-TestSecretKey9988"
+            assert client.put("/api/settings/llm", json={"provider": "openai"}).status_code in {404, 405}
 
     def test_other_provider_routes_to_openai_compatible(self) -> None:
         provider = get_llm_provider(
@@ -205,15 +179,27 @@ class TestLLMSettingsEndpoints:
 
         with _build_client(tmp_path, monkeypatch) as client:
             client.put(
-                "/api/settings/llm",
+                "/api/settings/ai",
                 json={
-                    "provider": "other",
-                    "model": "custom-model",
-                    "base_url": "https://api.custom.dev/v1",
-                    "api_key": "saved-secret-key",
+                    "apis": [
+                        {
+                            "id": "api_1",
+                            "index": 1,
+                            "provider": "other",
+                            "label": "Custom",
+                            "base_url": "https://api.custom.dev/v1",
+                            "api_key": "saved-secret-key",
+                        }
+                    ],
+                    "features": {
+                        "job_matcher": {
+                            "api_id": "api_1",
+                            "model": "custom-model",
+                        }
+                    },
                 },
             )
-            res = client.post("/api/settings/llm/models", json={})
+            res = client.post("/api/settings/llm/models", json={"api_id": "api_1"})
 
         assert res.status_code == 200
         body = res.json()

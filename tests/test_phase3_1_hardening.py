@@ -180,7 +180,7 @@ def test_o1_apply_url_temporarily_disabled(tmp_path: Path, monkeypatch: pytest.M
                 "/api/jobs/apply-url",
                 json={"url": "https://www.linkedin.com/jobs/view/123456/", "dry_run": True},
             )
-            assert res.status_code == 503
+            assert res.status_code == 404
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
