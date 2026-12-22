@@ -1,6 +1,6 @@
 # UI & UX Standards
 
-1. **First-Time User Perspective & Radical Simplicity**: Design every view for someone opening the app for the first time — maximum simplicity, zero internal jargon, zero redundant buttons, and clear visual hierarchy.
+1. **First-Time User Perspective & End-User-First Delivery**: Design and build every view directly for the end user from day one — maximum simplicity, zero internal jargon, zero redundant buttons, and clear visual hierarchy. Never ship temporary developer/debug UI (raw JSON editors, dev jargon, unfinished active controls, or separate test tabs) intending to clean it up later.
 2. **Tooltips (`ⓘ`) vs Accordions (`▾`)**: `ⓘ` is for short contextual tooltips (hover/focus on desktop, tap-accessible on touch devices) — NEVER a button that expands a drawer/accordion panel downward. Use `▾` (`<details>`) for expandable sections.
 3. **Primary Action on Title**: In any list (Jobs, CVs, Companies, etc.), clicking the item's Title/Name performs its primary open/view action; never add redundant `"Open"`, `"Go to"`, or `"Preview"` buttons alongside it.
 4. **No Unnecessary Manual Refresh (`↻`) Buttons**: Lists that already auto-refresh on tab switch, user actions, and polling must not have manual refresh buttons; keep `↻` only for on-demand external network syncs (e.g., LLM model discovery, LinkedIn CV sync).
