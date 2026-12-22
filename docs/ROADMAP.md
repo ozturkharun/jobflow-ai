@@ -44,3 +44,10 @@
 - [ ] **Cross-Platform Job Deduplication**: Detect and link identical job postings appearing across different platforms (e.g., LinkedIn, Greenhouse, Kariyer.net, Indeed) — to be designed in detail when Phase 5 starts.
 - [ ] **Chrome Extension Bridge**: Relay browser actions through hosted users' own residential IP without server-side credential storage.
 - [ ] **Billing, Quota & Rate-Limit Layer**: `plan_tier`, daily scan/apply quotas, and Stripe / LemonSqueezy webhook hooks for `hosted_saas` mode.
+
+## Release & Pre-Launch Cleanup Gates
+
+Track dev/debug removals and end-user polish items in [docs/RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md):
+- **Aşama 1 (Şimdi Yapılabilir):** Raw CV JSON editor, `DRY RUN` wording, `Full-Auto` lock, AI company test relocation.
+- **Aşama 2 (Beta / Özellik Dondurma):** Collapsible scan logs, simplified job history, advanced AI settings fold, legacy `/api/settings/llm` removal.
+- **Aşama 3 (v1.0 Final):** Remove `#pref-tests` & `/api/jobs/apply-url`, review `DRY_RUN` default, scrub local IPs/hostnames from docs, final clean-install verification.
