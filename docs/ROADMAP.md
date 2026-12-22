@@ -66,24 +66,23 @@
 - [x] Re-enabled `ScanScheduler` settings card in System tab
 - [x] Automated doc-sync test (`UX_FLOWS.md` vs `JobStatus` enum) + Playwright smoke tests (`tests/test_phase3_4_beta.py`)
 
-## Phase 4: Polish, Smart Assistant, CRM, Cloud/Remote Operations & v1.0 Release
+## Phase 4: Core Polish, Smart Assistant & v1.0 (Local / Self-Hosted)
 - [ ] **Carry-Over from Phase 3.2–3.4 (UI & Wiring):** Frontend `#securitySetupModal`, `HttpOnly` cookie login/logout UI, `READY_TO_SUBMIT` confirm/cancel buttons, live Playwright Assisted Apply wiring inside `src/apply/service.py` (with real-DOM EN/TR fixtures), and `rate_guard.py` wired into live apply & scan cooldown
-- [ ] **Remaining Structural/Beta Hardening:** `_serialize_job` N+1 batching, `app.py` `APIRouter` split, `index.html` local ES modules, unified LLM retry + per-feature token/cost tracking, non-root Docker `USER` with volume ownership migration, push `.github/workflows/ci.yml` (requires OAuth `workflow` scope), and finish `RELEASE_CHECKLIST.md` Phase 2 (legacy `/api/settings/llm`, `History` button, advanced AI fold)
-- [ ] Structured AI Job Summary (`docs/FUTURE_IDEAS.md`, zero extra LLM calls)
-- [ ] Cover Letter & Recruiter Intro Message Generation
-- [ ] Application CRM & CV A/B Performance Analytics + 20–30 item matching quality benchmark suite
-- [ ] Cloudflare Tunnel Setup, Supabase PostgreSQL + Auth + Storage Migration, Telegram / Discord / Email Notification Adapters
-- [ ] v1.0 Release Gate (`RELEASE_CHECKLIST.md` Phase 3): remove `#pref-tests` & `/api/jobs/apply-url`, finalize `DRY_RUN` default, scrub local IPs/hostnames from docs, clean-install verification
+- [ ] **Remaining Structural/Beta Hardening:** `_serialize_job` N+1 batching, `app.py` `APIRouter` split, `index.html` local ES modules, unified LLM retry + per-feature token/cost tracking, non-root Docker `USER` with volume ownership migration, push `.github/workflows/ci.yml` (requires OAuth `workflow` scope)
+- [ ] **Smart Assistant Features:** Structured AI Job Summary (`docs/FUTURE_IDEAS.md`, zero extra LLM calls), Cover Letter & Recruiter Intro Message Generation, Application CRM & CV A/B Performance Analytics + 20–30 item matching quality benchmark suite, Interview Prep & Company Briefs
+- [ ] **Self-Hosted Remote Conveniences (No Supabase Required):** Cloudflare Tunnel guide + Telegram / Discord / Email notification adapters
+- [ ] **v1.0 Local/Self-Hosted Release Gate (`RELEASE_CHECKLIST.md` Phase 2 & Phase 3):** collapse/clean legacy debug UI, remove `#pref-tests` & `/api/jobs/apply-url`, finalize `DRY_RUN` default, scrub local IPs/hostnames from docs, clean-install verification
 
-## Phase 5: Browser Extension Bridge, Multi-Platform & Hosted SaaS
-- [ ] **Chrome Extension Bridge**: Relay assisted browser actions through the user's own residential IP without server-side credential storage (integrates with `READY_TO_SUBMIT` Assisted Apply lifecycle & `HttpOnly` session auth)
-- [ ] **Additional Job Source Engines**: `JobSourceEngine` adapters for Greenhouse, Lever, Kariyer.net, and Indeed + cross-platform job deduplication (reusing `selectors.py`, `BrowserCoordinator`, and `rate_guard.py` contracts)
-- [ ] **Interview Prep & Company Briefs**: Automated company research summaries and role-specific interview prep guides
+## Phase 5: Browser Extension Bridge & Multi-Platform Expansion (Cloud Prerequisite)
+- [ ] **Chrome Extension Bridge**: Relay assisted browser actions through the user's own residential IP without server-side credential storage (integrates with `READY_TO_SUBMIT` Assisted Apply lifecycle & `HttpOnly` session auth; solves IP-ban/cookie risks before cloud hosting)
+- [ ] **Additional Job Source Engines**: `JobSourceEngine` adapters for Kariyer.net, Indeed, Greenhouse, and Lever + cross-platform job deduplication (reusing `selectors.py`, `BrowserCoordinator`, and `rate_guard.py`; validates multi-platform schema locally on SQLite before PostgreSQL/Supabase migration)
+
+## Phase 6: Cloud & Hosted SaaS (Optional Commercial Track)
+- [ ] **Supabase Migration:** PostgreSQL + Auth + Storage migration once extension bridge and multi-platform schema are stable
 - [ ] **Billing, Quota & Rate-Limit Layer**: `plan_tier`, daily scan/apply quotas, and Stripe / LemonSqueezy webhook hooks for `hosted_saas` mode
 
 ## Release & Pre-Launch Cleanup Gates
 
 Track dev/debug removals and end-user polish items in [docs/RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md):
 - **Aşama 1 (Complete):** Raw CV JSON editor, `DRY RUN` wording, `Full-Auto` lock, AI company test relocation.
-- **Aşama 2 (Phase 3.4 / Beta):** Collapsible scan logs, simplified job history, advanced AI settings fold, legacy `/api/settings/llm` removal.
-- **Aşama 3 (Phase 4 / v1.0 Final):** Remove `#pref-tests` & `/api/jobs/apply-url`, review `DRY_RUN` default, scrub local IPs/hostnames from docs, final clean-install verification.
+- **Aşama 2 & Aşama 3 (Phase 4 / v1.0 Local & Self-Hosted):** Collapsible scan logs, simplified job history, advanced AI settings fold, legacy `/api/settings/llm` removal, remove `#pref-tests` & `/api/jobs/apply-url`, review `DRY_RUN` default, scrub local IPs/hostnames from docs, final clean-install verification.
