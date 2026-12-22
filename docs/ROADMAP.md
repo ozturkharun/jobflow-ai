@@ -39,8 +39,6 @@
 - [x] `D1`/`D2`/`D4` timeout `OPEN->OPEN` fix, startup `ScanRun` recovery (`WARNING` log), atomic `system_settings.json` + corrupt JSON fallback
 - [x] `P4`/`P5`/`P6` SSE heartbeat timeout fix (no generator cancel), per-connection `busy_timeout=15000` + `WAL`, `BrowserCoordinator` lock on sync scan path
 - [x] Network & VNC defaults: `BIND_HOST` & `VNC_BIND_HOST` (default `127.0.0.1`), auto-generated visible `VNC_PASSWORD` (no `-nopw`), hide inactive Scheduler UI card until Phase 3.4
-  > [!WARNING]
-  > Until Phase 3.2 (app password protection) ships, setting `BIND_HOST=0.0.0.0` exposes the web panel without application-level authentication.
 
 ## Phase 3.2: Security Layer & First-Run Protection (Complete)
 - [x] First-run security setup flow: loopback offers *Protect with Password / Continue Without Password*; non-loopback (`BIND_HOST != 127.0.0.1`) refuses to start unless `INITIAL_ADMIN_PASSWORD` is configured or already initialized
@@ -68,7 +66,9 @@
 - [x] Re-enabled `ScanScheduler` settings card in System tab
 - [x] Automated doc-sync test (`UX_FLOWS.md` vs `JobStatus` enum) + Playwright smoke tests (`tests/test_phase3_4_beta.py`)
 
-## Phase 4: Smart Assistant, CRM, Cloud/Remote Operations & v1.0 Release
+## Phase 4: Polish, Smart Assistant, CRM, Cloud/Remote Operations & v1.0 Release
+- [ ] **Carry-Over from Phase 3.2–3.4 (UI & Wiring):** Frontend `#securitySetupModal`, `HttpOnly` cookie login/logout UI, `READY_TO_SUBMIT` confirm/cancel buttons, live Playwright Assisted Apply wiring inside `src/apply/service.py` (with real-DOM EN/TR fixtures), and `rate_guard.py` wired into live apply & scan cooldown
+- [ ] **Remaining Structural/Beta Hardening:** `_serialize_job` N+1 batching, `app.py` `APIRouter` split, `index.html` local ES modules, unified LLM retry + per-feature token/cost tracking, non-root Docker `USER` with volume ownership migration, push `.github/workflows/ci.yml` (requires OAuth `workflow` scope), and finish `RELEASE_CHECKLIST.md` Phase 2 (legacy `/api/settings/llm`, `History` button, advanced AI fold)
 - [ ] Structured AI Job Summary (`docs/FUTURE_IDEAS.md`, zero extra LLM calls)
 - [ ] Cover Letter & Recruiter Intro Message Generation
 - [ ] Application CRM & CV A/B Performance Analytics + 20–30 item matching quality benchmark suite
@@ -76,8 +76,8 @@
 - [ ] v1.0 Release Gate (`RELEASE_CHECKLIST.md` Phase 3): remove `#pref-tests` & `/api/jobs/apply-url`, finalize `DRY_RUN` default, scrub local IPs/hostnames from docs, clean-install verification
 
 ## Phase 5: Browser Extension Bridge, Multi-Platform & Hosted SaaS
-- [ ] **Chrome Extension Bridge**: Relay assisted browser actions through the user's own residential IP without server-side credential storage
-- [ ] **Additional Job Source Engines**: `JobSourceEngine` adapters for Greenhouse, Lever, Kariyer.net, and Indeed + cross-platform job deduplication
+- [ ] **Chrome Extension Bridge**: Relay assisted browser actions through the user's own residential IP without server-side credential storage (integrates with `READY_TO_SUBMIT` Assisted Apply lifecycle & `HttpOnly` session auth)
+- [ ] **Additional Job Source Engines**: `JobSourceEngine` adapters for Greenhouse, Lever, Kariyer.net, and Indeed + cross-platform job deduplication (reusing `selectors.py`, `BrowserCoordinator`, and `rate_guard.py` contracts)
 - [ ] **Interview Prep & Company Briefs**: Automated company research summaries and role-specific interview prep guides
 - [ ] **Billing, Quota & Rate-Limit Layer**: `plan_tier`, daily scan/apply quotas, and Stripe / LemonSqueezy webhook hooks for `hosted_saas` mode
 
