@@ -1005,7 +1005,7 @@
       <div class="brand">
         <span class="brand-logo">JF</span>
         <h1>JobFlow AI</h1>
-        <span id="dryRunBadge" class="badge badge-blue">DRY RUN</span>
+        <span id="dryRunBadge" class="badge badge-blue">Test Mode</span>
         <span id="browserBusyPill" class="badge badge-amber hidden" role="status" aria-live="polite"></span>
       </div>
       <nav class="tabs">
@@ -1220,7 +1220,6 @@
           <button id="openCvUploadModalBtn" onclick="openCvUploadModal()" data-i18n="ui.cv.upload_modal_btn">+ Upload New CV</button>
         </div>
         <div id="cvVersionsList"></div>
-        <pre id="cvStatusBox" class="hidden" style="margin-top: 12px;"></pre>
       </div>
     </section>
 
@@ -1290,7 +1289,7 @@
           </div>
           <div class="grid-3">
             <div class="field">
-              <label for="sysDryRun" data-i18n="ui.system.dry_run_label">Dry-Run (Safe Mode)</label>
+              <label for="sysDryRun" data-i18n="ui.system.dry_run_label">Test Mode (Safe Mode)</label>
               <label class="control-box">
                 <input id="sysDryRun" type="checkbox" checked onchange="syncSystemToggleLabels()" />
                 <span id="sysDryRunState" data-i18n="ui.common.enabled">Enabled</span>
@@ -1300,7 +1299,7 @@
               <label for="sysAppMode" data-i18n="ui.system.app_mode_label">Application Mode</label>
               <select id="sysAppMode">
                 <option value="semi_auto" data-i18n="ui.system.mode_semi">Semi-Auto (Require Approval)</option>
-                <option value="full_auto" data-i18n="ui.system.mode_full">Full-Auto</option>
+                <option value="full_auto" disabled data-i18n="ui.system.mode_full">Full-Auto (Coming Soon)</option>
               </select>
             </div>
             <div class="field">
@@ -1404,24 +1403,10 @@
           <div class="row" style="margin-top: 8px;">
             <label class="row" style="gap: 6px; font-size: 13px; cursor: pointer;">
               <input id="singleJobDryRun" type="checkbox" checked />
-              <span data-i18n="ui.scan.single_url_dry_run">Dry Run (Do not submit)</span>
+              <span data-i18n="ui.scan.single_url_dry_run">Test Mode (Do not submit)</span>
             </label>
           </div>
           <div id="singleJobUrlResult" class="audit-box hidden" style="margin-top: 10px;"></div>
-        </div>
-
-        <div class="card">
-          <div class="card-header">
-            <h3 class="card-title" data-i18n="ui.settings.ai_test_title">Test AI Company Criteria</h3>
-          </div>
-          <p id="qualifyConfigHint" class="muted" style="margin: 0 0 10px; font-size: 12px;"></p>
-          <div class="row" style="align-items: center; gap: 10px;">
-            <div class="field" style="flex: 1 1 260px;">
-              <input id="qualifyCompanyName" type="text" style="height: 40px;" onkeydown="if (event.key === 'Enter') testQualifyCompany()" data-i18n-placeholder="ui.settings.company_name_placeholder" placeholder="Company name (e.g., Stripe, Trendyol)..." />
-            </div>
-            <button id="qualifyBtn" type="button" style="height: 40px; flex-shrink: 0;" onclick="testQualifyCompany()" data-i18n="ui.settings.ai_test_btn">Test with AI</button>
-          </div>
-          <div id="qualifyResultBox" class="audit-box hidden" style="margin-top: 12px;"></div>
         </div>
       </div>
     </section>
@@ -1474,10 +1459,6 @@
           <label for="cvSkills" data-i18n="ui.cv.skills_label">Skills</label>
           <input id="cvSkills" type="text" placeholder="Python, FastAPI, PostgreSQL..." />
         </div>
-        <details style="margin-top: 12px;">
-          <summary class="muted" style="cursor: pointer;">CanonicalResume JSON</summary>
-          <textarea id="cvRawJson" rows="6" style="margin-top: 8px; font-family: monospace; font-size: 12px;"></textarea>
-        </details>
         <div class="row" style="margin-top: 14px; justify-content: flex-end;">
           <button type="button" class="secondary sm" onclick="closeCvUploadModal()" data-i18n="ui.cv.cancel_btn">Cancel</button>
           <button id="confirmCvBtn" type="button" class="success" onclick="confirmCV()" data-i18n="ui.cv.confirm_btn">Confirm Profile</button>
@@ -1827,7 +1808,7 @@
       const badge = document.getElementById("dryRunBadge");
       if (!badge) return;
       if (healthInfo.dry_run) {
-        badge.textContent = t("ui.header.dry_run_badge", {}, "DRY RUN");
+        badge.textContent = t("ui.header.dry_run_badge", {}, "Test Mode");
         badge.className = "badge badge-blue";
       } else {
         badge.textContent = t("ui.header.live_mode", {}, "LIVE MODE");
@@ -3062,7 +3043,7 @@
       document.getElementById("cvSummary").value = parsed.summary || parsed.headline || "";
       const skillsArr = Array.isArray(parsed.skills) ? parsed.skills : [];
       document.getElementById("cvSkills").value = skillsArr.join(", ");
-      document.getElementById("cvRawJson").value = JSON.stringify(parsed, null, 2);
+      currentParsedCV = JSON.parse(JSON.stringify(parsed));
     }
 
     let onboardingHealthOk = false;
@@ -3196,20 +3177,11 @@
       }
     }
 
+    let currentParsedCV = null;
+
     async function confirmCV() {
       showInlineError("cvUploadError", "");
-      let overrides = {};
-      const rawText = document.getElementById("cvRawJson").value.trim();
-      if (rawText) {
-        try {
-          overrides = JSON.parse(rawText);
-        } catch (_) {
-          const msg = t("ui.toast.error_generic", {}, "Operation failed.");
-          showInlineError("cvUploadError", msg);
-          showToast(msg, "error");
-          return;
-        }
-      }
+      let overrides = currentParsedCV ? JSON.parse(JSON.stringify(currentParsedCV)) : {};
       const fullName = document.getElementById("cvFullName").value.trim();
       const email = document.getElementById("cvEmail").value.trim();
       const phone = document.getElementById("cvPhone").value.trim();
@@ -3259,7 +3231,6 @@
       if (!res.ok) return;
       const data = await res.json();
       currentCVStatus = data;
-      document.getElementById("cvStatusBox").textContent = JSON.stringify(data, null, 2);
       renderCVBadge(data);
       populateCVEditor(data);
       updateOnboardingBanner(data);
@@ -4156,6 +4127,20 @@
                   <div id="blacklistItems" style="margin-top: 10px;"></div>
                 </div>
               </div>
+            </div>
+            <div style="border-top: 1px solid var(--border); margin-top: 14px; padding-top: 12px;">
+              <div class="row" style="justify-content: space-between; align-items: baseline; margin-bottom: 6px;">
+                <strong style="font-size: 13px;">${escapeHtml(t("ui.settings.ai_test_title", {}, "Test AI Company Criteria"))}</strong>
+                <span id="qualifyConfigHint" class="muted" style="font-size: 12px;"></span>
+              </div>
+              <div class="row" style="align-items: flex-end; gap: 10px;">
+                <div class="field" style="flex: 1 1 240px;">
+                  <label for="qualifyCompanyName">${escapeHtml(t("ui.settings.company_name_label", {}, "Company Name"))}</label>
+                  <input id="qualifyCompanyName" type="text" style="height: 40px;" onkeydown="if (event.key === 'Enter') testQualifyCompany()" placeholder="${escapeHtml(t("ui.settings.company_name_placeholder", {}, "Company name (e.g., Stripe, Trendyol)..."))}" />
+                </div>
+                <button id="qualifyBtn" type="button" class="secondary" style="height: 40px; flex-shrink: 0;" onclick="testQualifyCompany()">${escapeHtml(t("ui.settings.ai_test_btn", {}, "Test with AI"))}</button>
+              </div>
+              <div id="qualifyResultBox" class="audit-box hidden" style="margin-top: 10px;"></div>
             </div>
           </div>
         `;

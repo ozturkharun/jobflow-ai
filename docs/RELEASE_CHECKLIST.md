@@ -8,10 +8,10 @@ Geliştirme sürecinde eklenen ancak son kullanıcıya hitap etmeyen debug/geli�
 
 UX'i hemen iyileştiren ve geliştirme sürecini yavaşlatmayan sadeleştirmeler:
 
-- [ ] **CV onay penceresindeki ham JSON editörünü kaldır/gizle:** `#cvRawJson` ve `#cvStatusBox` alanlarını kaldır ([src/web/static/index.html](../src/web/static/index.html)); yalnızca okunabilir form alanları kalsın.
-- [ ] **`DRY RUN` jargonunu son kullanıcı diline çevir:** `DRY RUN` rozet ve ayar etiketlerini *"Deneme Modu"* / *"Test Mode"* olarak sadeleştir ([src/i18n/locales/tr.json](../src/i18n/locales/tr.json), [src/i18n/locales/en.json](../src/i18n/locales/en.json)).
-- [ ] **`Full-Auto` seçeneğini geçici olarak pasif/gizli yap:** Tam otonom başvuru motoru tamamen hazır olana kadar `#sysAppMode` içindeki `full_auto` seçeneğini *"Yakında"* olarak pasif tut veya gizle ([src/web/static/index.html](../src/web/static/index.html)).
-- [ ] **AI Şirket Kriteri testini doğru yere taşı:** Ayrı *Testler* sekmesinde tutmak yerine *Şirket Kuralları* kartının içine sade bir *"Örnek Şirket Dene"* kutusu olarak taşı ([src/web/static/index.html](../src/web/static/index.html)).
+- [x] **CV onay penceresindeki ham JSON editörünü kaldır/gizle:** `#cvRawJson` ve `#cvStatusBox` alanlarını kaldır ([src/web/static/index.html](../src/web/static/index.html)); yalnızca okunabilir form alanları kalsın.
+- [x] **`DRY RUN` jargonunu son kullanıcı diline çevir:** `DRY RUN` rozet ve ayar etiketlerini *"Deneme Modu"* / *"Test Mode"* olarak sadeleştir ([src/i18n/locales/tr.json](../src/i18n/locales/tr.json), [src/i18n/locales/en.json](../src/i18n/locales/en.json)).
+- [x] **`Full-Auto` seçeneğini geçici olarak pasif/gizli yap:** Tam otonom başvuru motoru tamamen hazır olana kadar `#sysAppMode` içindeki `full_auto` seçeneğini *"Yakında"* olarak pasif tut veya gizle ([src/web/static/index.html](../src/web/static/index.html)).
+- [x] **AI Şirket Kriteri testini doğru yere taşı:** Ayrı *Testler* sekmesinde tutmak yerine *Şirket Kuralları* kartının içine sade bir *"Örnek Şirket Dene"* kutusu olarak taşı ([src/web/static/index.html](../src/web/static/index.html)).
 
 ---
 
