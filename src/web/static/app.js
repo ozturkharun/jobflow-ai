@@ -269,6 +269,8 @@ let token = localStorage.getItem("jobflow_token") || "";
         healthInfo = await res.json();
         renderDryRunBadge();
         if (healthInfo.requires_setup) {
+          const skipBtn = document.getElementById("setupSkipBtn");
+          if (skipBtn) skipBtn.classList.toggle("hidden", healthInfo.allow_passwordless_setup === false);
           const setupModal = document.getElementById("securitySetupModal");
           if (setupModal) setupModal.classList.remove("hidden");
         } else if (healthInfo.auth_mode !== "none") {

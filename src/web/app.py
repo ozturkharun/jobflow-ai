@@ -730,6 +730,16 @@ class ApplyUrlRequest(BaseModel):
     dry_run: bool = True
 
 
+def _allows_passwordless_setup() -> bool:
+    bind_host = (os.getenv("BIND_HOST") or "127.0.0.1").strip()
+    allow_lan = (os.getenv("JOBFLOW_ALLOW_UNAUTHENTICATED_LAN") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+    return _is_loopback_host(bind_host) or allow_lan
+
+
 def _is_loopback_host(host: str) -> bool:
     h = (host or "").strip().lower()
     return h in {"", "127.0.0.1", "localhost", "::1"}
@@ -932,6 +942,7 @@ def create_app() -> FastAPI:
             "security_mode": sec_mode,
             "has_owner": has_owner,
             "requires_setup": requires_setup,
+            "allow_passwordless_setup": _allows_passwordless_setup(),
             "in_docker": (
                 Path("/.dockerenv").exists()
                 or os.getenv("JOBFLOW_IN_DOCKER", "").strip().lower() in {"1", "true", "yes"}
@@ -1479,6 +1490,7 @@ def create_app() -> FastAPI:
     @app.post("/api/auth/setup")
     async def auth_setup(
         payload: AuthSetupRequest,
+        request: Request,
         response: Response,
         session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
@@ -1490,12 +1502,12 @@ def create_app() -> FastAPI:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Security setup has already been completed.",
             )
-        bind_host = (os.getenv("BIND_HOST") or "127.0.0.1").strip()
+        lang = get_request_lang(request)
         if payload.mode == "none":
-            if not _is_loopback_host(bind_host):
+            if not _allows_passwordless_setup():
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="Passwordless mode is only allowed on loopback (127.0.0.1).",
+                    detail=t("backend.auth.passwordless_loopback_only", lang),
                 )
             base_sys = runtime_sys or SystemRuntimeSettings()
             base_sys.security_mode = "none"
@@ -1505,7 +1517,7 @@ def create_app() -> FastAPI:
         if len((payload.password or "").strip()) < 8:
             raise HTTPException(
                 status_code=422,
-                detail="Password must be at least 8 characters.",
+                detail=t("backend.auth.password_min_length", lang),
             )
         owner_id = f"user_{uuid.uuid4().hex[:12]}"
         owner = UserAccount(

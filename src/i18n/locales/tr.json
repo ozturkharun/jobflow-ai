@@ -40,6 +40,10 @@
     "jobs": {
       "not_found": "İlan bulunamadı.",
       "invalid_transition": "Geçersiz ilan durum geçişi: {error}"
+    },
+    "auth": {
+      "passwordless_loopback_only": "Şifresiz mod yalnızca yerel bağlantıda (127.0.0.1) kullanılabilir.",
+      "password_min_length": "Şifre en az 8 karakter olmalıdır."
     }
   },
   "ui": {

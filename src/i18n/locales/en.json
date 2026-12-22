@@ -40,6 +40,10 @@
     "jobs": {
       "not_found": "Job not found.",
       "invalid_transition": "Invalid job status transition: {error}"
+    },
+    "auth": {
+      "passwordless_loopback_only": "Passwordless mode is only allowed on loopback (127.0.0.1).",
+      "password_min_length": "Password must be at least 8 characters."
     }
   },
   "ui": {

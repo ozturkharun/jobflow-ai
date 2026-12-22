@@ -1422,7 +1422,7 @@
         <input id="setupOwnerPassword" type="password" autocomplete="new-password" data-i18n-placeholder="ui.security_setup.password_placeholder" placeholder="Enter a strong password..." onkeydown="if (event.key === 'Enter') submitSecuritySetup('password')" />
       </div>
       <div class="row" style="margin-top: 14px; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
-        <button type="button" class="secondary" onclick="submitSecuritySetup('none')" data-i18n="ui.security_setup.skip_btn">Continue Without Password</button>
+        <button id="setupSkipBtn" type="button" class="secondary" onclick="submitSecuritySetup('none')" data-i18n="ui.security_setup.skip_btn">Continue Without Password</button>
         <button id="setupProtectBtn" type="button" class="success" onclick="submitSecuritySetup('password')" data-i18n="ui.security_setup.protect_btn">Protect with Password</button>
       </div>
     </div>
