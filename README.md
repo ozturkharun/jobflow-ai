@@ -72,18 +72,21 @@ uvicorn src.web.app:app --host 0.0.0.0 --port 8000
 ```
 
 > [!NOTE]
+> **Unified Browser Flow (Docker & Local):** Both Docker (`noVNC :6080`) and local Windows/macOS/Linux installs (visible desktop Chrome window) run the exact same `HEADLESS=false` Playwright code and adapt automatically to the environment—no separate login or CAPTCHA workflow is needed.
+>
 > **`.docx` CV Preview:** On non-Docker local installs, in-app `.docx` preview requires **LibreOffice** (`libreoffice` / `soffice` on `PATH`). Docker already includes `libreoffice-writer-nogui`. `.pdf` preview works without LibreOffice.
 
 ## Documentation
 
 - [Architecture Overview](docs/ARCHITECTURE.md)
+- [UX & System Flows](docs/UX_FLOWS.md)
 - [Product & Engineering Roadmap](docs/ROADMAP.md)
 - [Linux Docker & noVNC Deployment](docs/LINUX_DEPLOY.md)
 
 ## Safety & Privacy
 
 - **Dry-Run by default**: Set `DRY_RUN=true` (default in `.env.example`) while testing; live submission is explicitly controlled by the user.
-- **No CAPTCHA bypass**: Login or anti-bot checkpoints pause and surface in noVNC for manual human completion.
+- **No CAPTCHA bypass**: Login or anti-bot checkpoints pause and surface for manual human completion (Docker: noVNC `:6080` · Local: visible desktop browser window).
 - **Local-only personal data**: `.env`, `data/`, `*.db`, `browser_profile/`, `storage_state*.json`, `profile.json`, `*.pdf`, `*.docx`, `output/`, and `*.xlsx` are gitignored.
 
 ## License

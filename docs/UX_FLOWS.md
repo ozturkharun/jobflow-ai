@@ -13,7 +13,7 @@ flowchart TD
     Start(["JobFlow AI Açılışı"]) --> CheckSetup{"İlk kurulum tamam mı?"}
 
     subgraph Setup["İlk Kurulum (4 Adımlı Hızlı Kurulum Banner)"]
-        S1["1. LinkedIn Girişi (noVNC oturumu aç; ilk sağlıklı kontrolde CV listesi otomatik çekilir)"]
+        S1["1. LinkedIn Oturumu / CAPTCHA (Docker: noVNC :6080 · Yerel: Tarayıcı Penceresi — ilk sağlıklı kontrolde CV listesi otomatik çekilir)"]
         S2["2. API Anahtarı (Tercihler > AI: API anahtarı ve model seç)"]
         S3["3. CV ve Onayla (PDF / DOCX yükle, AI ayrıştırmasını onayla)"]
         S4["4. İlk Tarama (Anahtar kelime gir ve taramayı başlat)"]
@@ -169,12 +169,12 @@ Kullanıcının gördüğü ön yüz (Frontstage) ile arka plandaki `BrowserCoor
 
 ```mermaid
 flowchart TD
-    subgraph Frontstage["Ön Yüz (Frontstage — Web Panel ve noVNC)"]
+    subgraph Frontstage["Ön Yüz (Frontstage — Web Panel ve Tarayıcı Görünümü)"]
         F1["İlan Tarama Formu, İptal ve Canlı İlerleme Paneli"]
         F2["İlan Listesi ve Üst Bar Tarayıcı Durum Rozeti (Meşgul / Sırada)"]
         F3["İlan Kartı (AI Analizi / İlan İçeriği + Çeviri / Şirket Bilgisi / Hata & Geri Al)"]
         F4["Başvuru Penceresi (Tekli şimdi; Toplu / Otomatik aynı kuyruğu kullanır)"]
-        F5["noVNC Tarayıcı Görünümü (Oturum açma / doğrulama / görsel kontrol)"]
+        F5["LinkedIn Oturumu / CAPTCHA (Docker: noVNC :6080 · Yerel: Tarayıcı Penceresi)"]
     end
 
     subgraph API["Uygulama / API Katmanı (FastAPI)"]
@@ -225,7 +225,7 @@ flowchart TD
     subgraph Errors["Hata ve Takılma Geri Bildirim Döngüsü"]
         ER1["Modal / sayfa takılması veya timeout tespiti"]
         ER2["Canlı tarama günlüğüne WARN / ERROR + 'Raporu Kopyala'"]
-        ER3["Oturum düşmesi veya Captcha -> noVNC üzerinden kullanıcı müdahalesi"]
+        ER3["Oturum düşmesi veya CAPTCHA -> LinkedIn Oturumu / CAPTCHA (Docker: noVNC :6080 · Yerel: Tarayıcı Penceresi)"]
         ER4["Eksik form alanı -> NEEDS_HUMAN_INPUT ve QA Memory kaydı"]
         ER5["Sunucu açılışında APPLYING kalan ilanlar -> otomatik FAILED kurtarması"]
     end
