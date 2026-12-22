@@ -1415,6 +1415,25 @@
     </section>
   </main>
 
+  <!-- First-Run Security Setup Modal -->
+  <div id="securitySetupModal" class="modal-backdrop hidden">
+    <div class="modal-dialog" role="dialog" aria-modal="true" style="max-width: 460px;">
+      <div class="card-header">
+        <h3 class="card-title" data-i18n="ui.security_setup.title">Protect Your Workspace</h3>
+      </div>
+      <p class="muted" style="margin: 0 0 14px; font-size: 13px;" data-i18n="ui.security_setup.desc">Choose whether to protect JobFlow AI with a password or continue without one on this computer.</p>
+      <div id="securitySetupError" class="inline-error hidden" style="margin-bottom: 10px;"></div>
+      <div class="field">
+        <label for="setupOwnerPassword" data-i18n="ui.security_setup.password_label">Owner Password (min. 8 characters)</label>
+        <input id="setupOwnerPassword" type="password" autocomplete="new-password" data-i18n-placeholder="ui.security_setup.password_placeholder" placeholder="Enter a strong password..." onkeydown="if (event.key === 'Enter') submitSecuritySetup('password')" />
+      </div>
+      <div class="row" style="margin-top: 14px; justify-content: space-between; gap: 8px; flex-wrap: wrap;">
+        <button type="button" class="secondary" onclick="submitSecuritySetup('none')" data-i18n="ui.security_setup.skip_btn">Continue Without Password</button>
+        <button id="setupProtectBtn" type="button" class="success" onclick="submitSecuritySetup('password')" data-i18n="ui.security_setup.protect_btn">Protect with Password</button>
+      </div>
+    </div>
+  </div>
+
   <!-- CV Upload Modal Wizard -->
   <div id="cvUploadModal" class="modal-backdrop hidden" onclick="if (event.target === this) closeCvUploadModal()">
     <div class="modal-dialog" role="dialog" aria-modal="true">
@@ -1825,11 +1844,11 @@
         if (!res.ok) return;
         healthInfo = await res.json();
         renderDryRunBadge();
-        if (healthInfo.auth_mode !== "none") {
+        if (healthInfo.requires_setup) {
+          const setupModal = document.getElementById("securitySetupModal");
+          if (setupModal) setupModal.classList.remove("hidden");
+        } else if (healthInfo.auth_mode !== "none") {
           document.getElementById("logoutBtn").classList.toggle("hidden", !token);
-          if (!token) {
-            document.getElementById("authCard").classList.remove("hidden");
-          }
         }
       } catch (_) {}
     }
@@ -1865,9 +1884,8 @@
         })
       });
       if (res.ok) {
-        const data = await res.json();
-        token = data.access_token;
-        localStorage.setItem("jobflow_token", token);
+        token = "";
+        localStorage.removeItem("jobflow_token");
         document.getElementById("authCard").classList.add("hidden");
         document.getElementById("logoutBtn").classList.remove("hidden");
         showToast(t("ui.toast.saved", {}, "Saved."), "success");
@@ -1875,7 +1893,36 @@
       }
     }
 
-    function logoutUser() {
+    async function submitSecuritySetup(mode) {
+      const errEl = document.getElementById("securitySetupError");
+      if (errEl) { errEl.classList.add("hidden"); errEl.textContent = ""; }
+      const pw = (document.getElementById("setupOwnerPassword")?.value || "").trim();
+      if (mode === "password" && pw.length < 8) {
+        const msg = t("ui.security_setup.short_pw_error", {}, "Password must be at least 8 characters.");
+        if (errEl) { errEl.textContent = msg; errEl.classList.remove("hidden"); }
+        return;
+      }
+      const res = await fetch("/api/auth/setup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(mode === "password" ? { mode: "password", password: pw } : { mode: "none" })
+      });
+      if (res.ok) {
+        document.getElementById("securitySetupModal")?.classList.add("hidden");
+        if (mode === "password") {
+          document.getElementById("logoutBtn")?.classList.remove("hidden");
+        }
+        showToast(t("ui.toast.saved", {}, "Saved."), "success");
+        refreshAll();
+      } else {
+        let msg = t("ui.toast.error_generic", {}, "Operation failed.");
+        try { const d = await res.json(); if (d?.detail) msg = d.detail; } catch (_) {}
+        if (errEl) { errEl.textContent = msg; errEl.classList.remove("hidden"); }
+      }
+    }
+
+    async function logoutUser() {
+      try { await fetch("/api/auth/logout", { method: "POST" }); } catch (_) {}
       token = "";
       localStorage.removeItem("jobflow_token");
       document.getElementById("logoutBtn").classList.add("hidden");
@@ -2457,8 +2504,24 @@
       }
       if (activeTab === "desc") {
         const desc = (j.description || "").trim();
+        const hasSummary = Boolean((j.role_summary || "").trim() || (j.key_responsibilities || []).length || (j.core_requirements || []).length);
+        let summaryHtml = "";
+        if (hasSummary) {
+          const rs = (j.role_summary || "").trim();
+          const resp = (j.key_responsibilities || []).map(x => `<li>${escapeHtml(x)}</li>`).join("");
+          const reqs = (j.core_requirements || []).map(x => `<li>${escapeHtml(x)}</li>`).join("");
+          const nice = (j.nice_to_have || []).map(x => `<li>${escapeHtml(x)}</li>`).join("");
+          summaryHtml = `
+            <div class="kv-box" style="margin-bottom: 12px;">
+              ${rs ? `<div style="margin-bottom:8px;"><strong>${escapeHtml(t("ui.jobs.summary_role", {}, "Role Summary"))}:</strong> ${escapeHtml(rs)}</div>` : ""}
+              ${resp ? `<div style="margin-bottom:6px;"><strong>${escapeHtml(t("ui.jobs.summary_responsibilities", {}, "Key Responsibilities"))}</strong><ul style="margin:4px 0 0 18px;padding:0;">${resp}</ul></div>` : ""}
+              ${reqs ? `<div style="margin-bottom:6px;"><strong>${escapeHtml(t("ui.jobs.summary_requirements", {}, "Core Requirements"))}</strong><ul style="margin:4px 0 0 18px;padding:0;">${reqs}</ul></div>` : ""}
+              ${nice ? `<div><strong>${escapeHtml(t("ui.jobs.summary_nice_to_have", {}, "Nice to Have"))}</strong><ul style="margin:4px 0 0 18px;padding:0;">${nice}</ul></div>` : ""}
+            </div>
+          `;
+        }
         if (!desc) {
-          return `<div class="job-tab-panel"><div class="muted">${escapeHtml(t("ui.jobs.no_description", {}, "Job description was not captured for this listing. Open the job link to view full details."))}</div></div>`;
+          return `<div class="job-tab-panel">${summaryHtml}<div class="muted">${escapeHtml(t("ui.jobs.no_description", {}, "Job description was not captured for this listing. Open the job link to view full details."))}</div></div>`;
         }
         const uiLang = currentLang === "en" ? "en" : "tr";
         const descLang = j.description_lang || null;
@@ -2559,17 +2622,21 @@
         const isAppliedByUser = j.status === "APPLIED" && j.application_source === "applied_by_user";
         const isSkipped = j.status === "SKIPPED_BY_USER";
         const isFailed = j.status === "FAILED";
+        const isReady = j.status === "READY_TO_SUBMIT";
         const primaryActionHtml = isOpen
           ? (j.apply_type === "external"
             ? `<button class="success sm" onclick="markJobApplied(${j.id})">${escapeHtml(t("ui.jobs.mark_applied_btn", {}, "Mark Applied"))}</button>`
             : `<button class="success sm" onclick="openApplyModal(${j.id})">${escapeHtml(t("ui.jobs.choose_cv_apply_btn", {}, "Easy Apply"))}</button>`)
-          : (isAppliedByUser && j.apply_type === "external"
-            ? `<button class="sm btn-applied-undo" onclick="unmarkJobApplied(${j.id})" title="${escapeHtml(t("ui.jobs.unmark_applied_title", {}, "Click to undo applied status"))}">✓ ${escapeHtml(t("ui.jobs.unmark_applied_btn", {}, "Undo Applied"))}</button>`
-            : (isFailed
-              ? (j.apply_type === "external"
-                ? `<button class="success sm" onclick="markJobApplied(${j.id})">${escapeHtml(t("ui.jobs.retry_btn", {}, "Retry"))}</button>`
-                : `<button class="success sm" onclick="openApplyModal(${j.id})">↻ ${escapeHtml(t("ui.jobs.retry_btn", {}, "Retry"))}</button>`)
-              : ""));
+          : (isReady
+            ? `<button class="success sm" onclick="confirmJobSubmitted(${j.id})">${escapeHtml(t("ui.jobs.confirm_submitted_btn", {}, "✓ Submitted"))}</button>
+               <button class="secondary sm" onclick="cancelJobReady(${j.id})">${escapeHtml(t("ui.jobs.cancel_ready_btn", {}, "Cancel"))}</button>`
+            : (isAppliedByUser && j.apply_type === "external"
+              ? `<button class="sm btn-applied-undo" onclick="unmarkJobApplied(${j.id})" title="${escapeHtml(t("ui.jobs.unmark_applied_title", {}, "Click to undo applied status"))}">✓ ${escapeHtml(t("ui.jobs.unmark_applied_btn", {}, "Undo Applied"))}</button>`
+              : (isFailed
+                ? (j.apply_type === "external"
+                  ? `<button class="success sm" onclick="markJobApplied(${j.id})">${escapeHtml(t("ui.jobs.retry_btn", {}, "Retry"))}</button>`
+                  : `<button class="success sm" onclick="openApplyModal(${j.id})">↻ ${escapeHtml(t("ui.jobs.retry_btn", {}, "Retry"))}</button>`)
+                : "")));
         const skipBtnHtml = isSkipped
           ? `<button class="secondary sm" onclick="unskipJob(${j.id})" title="${escapeHtml(t("ui.jobs.unskip_title", {}, "Restore this job back to open"))}">↩ ${escapeHtml(t("ui.jobs.unskip_btn", {}, "Undo Skip"))}</button>`
           : (j.status !== "APPLIED"
@@ -2614,7 +2681,6 @@
                 ${primaryActionHtml}
                 ${reevalBtnHtml}
                 ${skipBtnHtml}
-                <button class="ghost sm" onclick="toggleTransitions(${j.id})">${escapeHtml(t("ui.jobs.history_btn", {}, "History"))}</button>
               </div>
             </div>
             <div class="job-tabs-bar" role="tablist">
@@ -2870,7 +2936,14 @@
           body: JSON.stringify(bodyPayload)
         });
         if (res.ok) {
-          showToast(t("ui.toast.job_approved", {}, "Application processed."), "success");
+          const data = await res.json();
+          if (data.dry_run) {
+            showToast(t("ui.toast.dry_run_preview_done", {}, "Test mode preview completed — no real application was sent."), "info");
+          } else if (data.status === "READY_TO_SUBMIT") {
+            showToast(t("ui.toast.ready_to_submit_done", {}, "Prepared for submission. Confirm once you submit on LinkedIn."), "success");
+          } else {
+            showToast(t("ui.toast.job_approved", {}, "Application processed."), "success");
+          }
           closeApplyModal();
           loadJobs();
         } else {
@@ -2893,6 +2966,21 @@
       if (res.ok) {
         showToast(t("ui.toast.job_approved", {}, "Application processed."), "success");
         loadJobs();
+      }
+    }
+
+    async function confirmJobSubmitted(jobId) {
+      const res = await api(`/api/jobs/${jobId}/confirm-submitted`, { method: "POST" });
+      if (res.ok) {
+        showToast(t("ui.toast.job_approved", {}, "Application processed."), "success");
+        await loadJobs();
+      }
+    }
+
+    async function cancelJobReady(jobId) {
+      const res = await api(`/api/jobs/${jobId}/cancel-ready`, { method: "POST" });
+      if (res.ok) {
+        await loadJobs();
       }
     }
 

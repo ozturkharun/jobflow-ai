@@ -24,7 +24,9 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.apply.qa_memory import save_qa_memory
+from src.apply.rate_guard import count_todays_applied_jobs, get_captcha_cooldown
 from src.apply.service import (
+    DailyApplyLimitExceededError,
     cancel_assisted_submission,
     confirm_assisted_submission,
     prepare_or_submit_application,
@@ -571,6 +573,10 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
         "matched_skills": list(details.get("matched_skills") or []),
         "missing_skills": list(details.get("missing_skills") or []),
         "recommended_action": details.get("recommended_action"),
+        "role_summary": str(details.get("role_summary") or ""),
+        "key_responsibilities": list(details.get("key_responsibilities") or []),
+        "core_requirements": list(details.get("core_requirements") or []),
+        "nice_to_have": list(details.get("nice_to_have") or []),
         "form_snapshot": latest_app.form_snapshot if latest_app else None,
         "company": (
             {
@@ -1054,13 +1060,17 @@ def create_app() -> FastAPI:
 
     @app.get("/api/settings/system")
     async def get_system_settings_endpoint(
-        _user_id: str = Depends(get_current_user),
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
     ) -> dict[str, Any]:
         settings = get_settings()
+        _, cooldown_secs = get_captcha_cooldown().is_in_cooldown(user_id)
         return {
             "dry_run": settings.dry_run,
             "application_mode": settings.application_mode,
             "daily_apply_limit": settings.daily_apply_limit,
+            "applied_today": count_todays_applied_jobs(session, user_id),
+            "captcha_cooldown_seconds": cooldown_secs,
             "active_hours_start": settings.active_hours_start,
             "active_hours_end": settings.active_hours_end,
             "scheduler_enabled": settings.scheduler_enabled,
@@ -2314,6 +2324,7 @@ def create_app() -> FastAPI:
                 linkedin_resume_name=linkedin_resume_name,
                 resume_version_id=chosen_rv_id,
                 dry_run=settings.dry_run,
+                daily_apply_limit=settings.daily_apply_limit,
                 actor=user_id,
             )
             get_event_bus().publish(
@@ -2322,6 +2333,11 @@ def create_app() -> FastAPI:
                 user_id=user_id,
             )
             return result
+        except DailyApplyLimitExceededError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=str(exc),
+            ) from exc
         except HTTPException:
             raise
         except Exception as exc:

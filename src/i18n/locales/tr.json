@@ -199,6 +199,13 @@
       "skip_btn": "Atla",
       "unskip_btn": "Geri Al",
       "unskip_title": "İlanı tekrar açık listeye döndür",
+      "confirm_submitted_btn": "✓ Gönderdim",
+      "cancel_ready_btn": "Vazgeç",
+      "status_ready_to_submit": "Gönderime Hazır",
+      "summary_role": "Rol Özeti",
+      "summary_responsibilities": "Temel Sorumluluklar",
+      "summary_requirements": "Temel Gereksinimler",
+      "summary_nice_to_have": "Tercih Sebebi",
       "retry_btn": "Tekrar Dene",
       "qa_memory_hint": "Verdiğiniz cevaplar Soru-Cevap Hafızasına kaydedilir ve sonraki başvurularda otomatik kullanılır.",
       "failed_prefix": "Hata:",
@@ -465,7 +472,18 @@
       "linkedin_cvs_synced": "{count} LinkedIn CV'si güncellendi.",
       "linkedin_cvs_sync_failed": "LinkedIn CV'leri güncellenemedi: {error}",
       "job_unskipped": "İlan tekrar açık listeye alındı.",
+      "dry_run_preview_done": "Deneme modu tamamlandı — gerçek başvuru gönderilmedi.",
+      "ready_to_submit_done": "Başvuru gönderime hazır. LinkedIn'de gönderince onaylayın.",
       "error_generic": "İşlem başarısız oldu."
+    },
+    "security_setup": {
+      "title": "Çalışma Alanınızı Koruyun",
+      "desc": "JobFlow AI'yi şifreyle korumayı seçebilir veya yalnızca bu bilgisayarda şifresiz devam edebilirsiniz.",
+      "password_label": "Yönetici Şifresi (en az 8 karakter)",
+      "password_placeholder": "Güçlü bir şifre girin...",
+      "protect_btn": "Şifre ile Koru",
+      "skip_btn": "Şifresiz Devam Et",
+      "short_pw_error": "Şifre en az 8 karakter olmalıdır."
     },
     "common": {
       "enabled": "Etkin",

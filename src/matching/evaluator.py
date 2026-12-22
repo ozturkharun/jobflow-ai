@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from src.config import get_settings
@@ -17,7 +17,10 @@ from src.resume.schemas import CanonicalResume
 _EVALUATION_SYSTEM_PROMPT = (
     "You are an expert technical recruiter and career coach. "
     "Evaluate how well the candidate's canonical resume matches the job posting. "
-    "Be realistic, objective, and concise. Score from 0 to 100."
+    "Be realistic, objective, and concise. Score from 0 to 100. "
+    "Also populate concise structured summary fields: `role_summary` (1-2 sentences), "
+    "`key_responsibilities` (3-5 short bullets), `core_requirements` (3-5 short bullets), "
+    "and `nice_to_have` (optional short bullets), all in the same language as `reasoning`."
 )
 
 
@@ -29,6 +32,30 @@ class EvaluationResult(BaseModel):
     matched_skills: list[str] = Field(default_factory=list)
     missing_skills: list[str] = Field(default_factory=list)
     recommended_action: Literal["apply", "review", "reject"] = "review"
+    role_summary: str = ""
+    key_responsibilities: list[str] = Field(default_factory=list)
+    core_requirements: list[str] = Field(default_factory=list)
+    nice_to_have: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _coerce_nulls(cls, data: object) -> object:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        for key in ("reasoning", "role_summary"):
+            if out.get(key) is None:
+                out[key] = ""
+        for key in (
+            "matched_skills",
+            "missing_skills",
+            "key_responsibilities",
+            "core_requirements",
+            "nice_to_have",
+        ):
+            if out.get(key) is None:
+                out[key] = []
+        return out
 
 
 class JobEvaluator:

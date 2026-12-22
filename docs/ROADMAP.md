@@ -66,12 +66,18 @@
 - [x] Re-enabled `ScanScheduler` settings card in System tab
 - [x] Automated doc-sync test (`UX_FLOWS.md` vs `JobStatus` enum) + Playwright smoke tests (`tests/test_phase3_4_beta.py`)
 
-## Phase 4: Core Polish, Smart Assistant & v1.0 (Local / Self-Hosted)
-- [ ] **Carry-Over from Phase 3.2–3.4 (UI & Wiring):** Frontend `#securitySetupModal`, `HttpOnly` cookie login/logout UI, `READY_TO_SUBMIT` confirm/cancel buttons, live Playwright Assisted Apply wiring inside `src/apply/service.py` (with real-DOM EN/TR fixtures), and `rate_guard.py` wired into live apply & scan cooldown
-- [ ] **Remaining Structural/Beta Hardening:** `_serialize_job` N+1 batching, `app.py` `APIRouter` split, `index.html` local ES modules, unified LLM retry + per-feature token/cost tracking, non-root Docker `USER` with volume ownership migration, push `.github/workflows/ci.yml` (requires OAuth `workflow` scope)
-- [ ] **Smart Assistant Features:** Structured AI Job Summary (`docs/FUTURE_IDEAS.md`, zero extra LLM calls), Cover Letter & Recruiter Intro Message Generation, Application CRM & CV A/B Performance Analytics + 20–30 item matching quality benchmark suite, Interview Prep & Company Briefs
-- [ ] **Self-Hosted Remote Conveniences (No Supabase Required):** Cloudflare Tunnel guide + Telegram / Discord / Email notification adapters
-- [ ] **v1.0 Local/Self-Hosted Release Gate (`RELEASE_CHECKLIST.md` Phase 2 & Phase 3):** collapse/clean legacy debug UI, remove `#pref-tests` & `/api/jobs/apply-url`, finalize `DRY_RUN` default, scrub local IPs/hostnames from docs, clean-install verification
+## Phase 4.1: Security/Cookie UI, Assisted Apply Wiring, Rate Guard & Structured Summary (Complete)
+- [x] Frontend `#securitySetupModal`, `HttpOnly` cookie login/logout UI, `READY_TO_SUBMIT` confirm/cancel buttons, honest `dry_run` preview toast
+- [x] `rate_guard.py` daily apply limit enforced in live `/api/jobs/{id}/approve` (HTTP 429) + `applied_today` & `captcha_cooldown_seconds` in `/api/settings/system`
+- [x] Structured AI Job Summary (`role_summary`, `key_responsibilities`, `core_requirements`, `nice_to_have`, zero extra LLM calls) in `EvaluationResult`, `/api/jobs`, and Job Description tab
+- [x] Removed raw `History` button from main job card action bar (`RELEASE_CHECKLIST.md` Phase 2 item)
+
+## Phase 4.2: Core Polish, Smart Assistant & v1.0 (Local / Self-Hosted)
+- [ ] Live Playwright Assisted Apply browser execution inside `src/apply/service.py` (with saved real-DOM EN/TR fixtures)
+- [ ] Remaining Structural/Beta Hardening: `_serialize_job` N+1 batching, `app.py` `APIRouter` split, `index.html` local ES modules, unified LLM retry + per-feature token/cost tracking, non-root Docker `USER` with volume ownership migration, push `.github/workflows/ci.yml` (requires OAuth `workflow` scope)
+- [ ] Smart Assistant Features: Cover Letter & Recruiter Intro Message Generation, Application CRM & CV A/B Performance Analytics + 20–30 item matching quality benchmark suite, Interview Prep & Company Briefs
+- [ ] Self-Hosted Remote Conveniences (No Supabase Required): Cloudflare Tunnel guide + Telegram / Discord / Email notification adapters
+- [ ] v1.0 Local/Self-Hosted Release Gate (`RELEASE_CHECKLIST.md` Phase 2 & Phase 3): collapse/clean legacy debug UI, remove `#pref-tests` & `/api/jobs/apply-url`, finalize `DRY_RUN` default, scrub local IPs/hostnames from docs, clean-install verification
 
 ## Phase 5: Browser Extension Bridge & Multi-Platform Expansion (Cloud Prerequisite)
 - [ ] **Chrome Extension Bridge**: Relay assisted browser actions through the user's own residential IP without server-side credential storage (integrates with `READY_TO_SUBMIT` Assisted Apply lifecycle & `HttpOnly` session auth; solves IP-ban/cookie risks before cloud hosting)

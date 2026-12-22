@@ -7,6 +7,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from src.apply.rate_guard import check_daily_apply_limit
 from src.db.base import utcnow
 from src.db.models import Application, Job
 from src.workflow.state_machine import (
@@ -15,6 +16,15 @@ from src.workflow.state_machine import (
     JobStatus,
     transition_job_status,
 )
+
+
+class DailyApplyLimitExceededError(ValueError):
+    """Raised when live Assisted Apply exceeds the configured daily limit."""
+
+    def __init__(self, used: int, limit: int) -> None:
+        self.used = used
+        self.limit = limit
+        super().__init__(f"Daily apply limit reached ({used}/{limit}).")
 
 
 def prepare_or_submit_application(
@@ -26,6 +36,7 @@ def prepare_or_submit_application(
     linkedin_resume_name: str | None = None,
     resume_version_id: int | None = None,
     dry_run: bool = True,
+    daily_apply_limit: int | None = None,
     actor: str = "user",
 ) -> dict[str, Any]:
     """Prepare an Assisted Apply action with idempotency and honest DRY_RUN handling.
@@ -103,7 +114,11 @@ def prepare_or_submit_application(
             "needs_user_submit": False,
         }
 
-    # Live Assisted Apply: stop at READY_TO_SUBMIT for user's final Submit click
+    # Live Assisted Apply: enforce daily limit, stop at READY_TO_SUBMIT for user's Submit click
+    if daily_apply_limit is not None and daily_apply_limit > 0:
+        allowed, used, lim = check_daily_apply_limit(session, user_id, daily_apply_limit)
+        if not allowed:
+            raise DailyApplyLimitExceededError(used, lim)
     if job.status != JobStatus.APPLYING.value:
         transition_job_status(
             session, job, JobStatus.APPLYING, reason="Assisted Apply started", actor=actor

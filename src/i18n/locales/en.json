@@ -199,6 +199,13 @@
       "skip_btn": "Skip",
       "unskip_btn": "Undo Skip",
       "unskip_title": "Restore this job back to open",
+      "confirm_submitted_btn": "✓ Submitted",
+      "cancel_ready_btn": "Cancel",
+      "status_ready_to_submit": "Ready to Submit",
+      "summary_role": "Role Summary",
+      "summary_responsibilities": "Key Responsibilities",
+      "summary_requirements": "Core Requirements",
+      "summary_nice_to_have": "Nice to Have",
       "retry_btn": "Retry",
       "qa_memory_hint": "Your answers are saved to Q&A Memory and automatically reused in future applications.",
       "failed_prefix": "Failed:",
@@ -465,7 +472,18 @@
       "linkedin_cvs_synced": "Synced {count} LinkedIn CV(s).",
       "linkedin_cvs_sync_failed": "Could not sync LinkedIn CVs: {error}",
       "job_unskipped": "Job restored to open.",
+      "dry_run_preview_done": "Test mode preview completed — no real application was sent.",
+      "ready_to_submit_done": "Prepared for submission. Confirm once you submit on LinkedIn.",
       "error_generic": "Operation failed."
+    },
+    "security_setup": {
+      "title": "Protect Your Workspace",
+      "desc": "Choose whether to protect JobFlow AI with a password or continue without one on this computer.",
+      "password_label": "Owner Password (min. 8 characters)",
+      "password_placeholder": "Enter a strong password...",
+      "protect_btn": "Protect with Password",
+      "skip_btn": "Continue Without Password",
+      "short_pw_error": "Password must be at least 8 characters."
     },
     "common": {
       "enabled": "Enabled",
