@@ -10,6 +10,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from src.event_bus import get_event_bus
+
 MAX_SCAN_EVENTS = 250
 
 
@@ -250,6 +252,8 @@ class ScanRunTracker:
                 len(state.events) % 10 == 0 or norm_level in {"warn", "stall", "error"}
             ):
                 self._persist_locked(state)
+            snapshot = state.to_dict()
+        get_event_bus().publish("scan_progress", snapshot, user_id=user_id)
 
     def update_progress(self, user_id: str, **counts: int) -> None:
         with self._lock:
@@ -260,6 +264,8 @@ class ScanRunTracker:
                 if key in state.progress:
                     state.progress[key] = int(val)
             state.updated_at = _utcnow()
+            snapshot = state.to_dict()
+        get_event_bus().publish("scan_progress", snapshot, user_id=user_id)
 
     def increment_progress(self, user_id: str, **deltas: int) -> None:
         with self._lock:
@@ -270,6 +276,8 @@ class ScanRunTracker:
                 if key in state.progress:
                     state.progress[key] += int(delta)
             state.updated_at = _utcnow()
+            snapshot = state.to_dict()
+        get_event_bus().publish("scan_progress", snapshot, user_id=user_id)
 
     def finish(
         self,
@@ -320,7 +328,9 @@ class ScanRunTracker:
                 state.events = state.events[-MAX_SCAN_EVENTS:]
             if state.run_id is not None:
                 self._persist_locked(state)
-            return state.to_dict()
+            result = state.to_dict()
+        get_event_bus().publish("scan_progress", result, user_id=user_id)
+        return result
 
     def get_live_dict(self, user_id: str) -> dict[str, Any]:
         with self._lock:

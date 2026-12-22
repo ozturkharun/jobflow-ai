@@ -210,4 +210,5 @@ class TestPhase3PolishWebAPIs:
             assert [(t["from_status"], t["to_status"]) for t in transitions] == [
                 ("DISCOVERED", "OPEN"),
                 ("OPEN", "APPLYING"),
+                ("APPLYING", "FAILED"),
             ]

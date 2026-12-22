@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from enum import Enum
+from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.db.models import Job, StateTransition
@@ -131,3 +133,46 @@ def transition_job_status(
     if commit:
         session.commit()
     return transition
+
+
+def recover_stale_applying_jobs(
+    session: Session,
+    *,
+    actor: str = "system_startup",
+    commit: bool = False,
+) -> list[int]:
+    """Recover jobs left stuck in APPLYING after an unexpected crash or restart."""
+    reason = "Recovered stale APPLYING state after server restart"
+    stale_jobs = session.scalars(
+        select(Job).where(Job.status == JobStatus.APPLYING.value)
+    ).all()
+    recovered_ids: list[int] = []
+    for job in stale_jobs:
+        meta = dict(job.metadata_json or {}) if isinstance(job.metadata_json, dict) else {}
+        meta["last_error"] = reason
+        job.metadata_json = meta
+        transition_job_status(
+            session,
+            job,
+            JobStatus.FAILED,
+            reason=reason,
+            actor=actor,
+            commit=False,
+        )
+        recovered_ids.append(job.id)
+    if recovered_ids and commit:
+        session.commit()
+    return recovered_ids
+
+
+def can_auto_apply(job: Job, company: Any | None = None) -> tuple[bool, str]:
+    """Guard check before an automated or bulk application starts for a job."""
+    if str(job.status or "") != JobStatus.OPEN.value:
+        return False, f"Job status must be OPEN (got {job.status})."
+    if getattr(job, "match_score", None) is None:
+        return False, "Job has not been scored by AI yet."
+    if str(getattr(job, "apply_type", "") or "") != "easy_apply":
+        return False, "Only Easy Apply jobs support automated application."
+    if company is not None and str(getattr(company, "list_status", "") or "") == "blacklist":
+        return False, "Company is blacklisted."
+    return True, ""

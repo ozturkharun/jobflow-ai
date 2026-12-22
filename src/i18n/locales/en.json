@@ -72,10 +72,11 @@
     },
     "onboarding": {
       "title": "Quick Setup",
-      "step1": "1. Upload CV",
-      "step2": "2. Confirm Profile",
-      "step3": "3. Run Scan",
-      "go_cv_btn": "Go to CV Tab"
+      "step1": "1. LinkedIn Login",
+      "step2": "2. API Key",
+      "step3": "3. CV & Confirm",
+      "step4": "4. First Scan",
+      "dismiss_title": "Hide setup guide"
     },
     "scan": {
       "title": "New Job Scan",
@@ -196,6 +197,18 @@
       "apply_now_btn": "Apply Now",
       "approve_btn": "Approve & Apply",
       "skip_btn": "Skip",
+      "unskip_btn": "Undo Skip",
+      "unskip_title": "Restore this job back to open",
+      "retry_btn": "Retry",
+      "qa_memory_hint": "Your answers are saved to Q&A Memory and automatically reused in future applications.",
+      "failed_prefix": "Failed:",
+      "browser_busy_label": "Browser",
+      "browser_queued_suffix": "+{count} queued",
+      "browser_task_scan": "Scanning",
+      "browser_task_apply": "Applying",
+      "browser_task_company_enrich": "Company info",
+      "browser_task_resume_sync": "CV sync",
+      "browser_task_health_check": "Session check",
       "history_btn": "History",
       "answer_placeholder": "Enter your answer...",
       "submit_answer_btn": "Save Answer",
@@ -451,6 +464,7 @@
       "translate_failed": "Translation failed: {error}",
       "linkedin_cvs_synced": "Synced {count} LinkedIn CV(s).",
       "linkedin_cvs_sync_failed": "Could not sync LinkedIn CVs: {error}",
+      "job_unskipped": "Job restored to open.",
       "error_generic": "Operation failed."
     },
     "common": {

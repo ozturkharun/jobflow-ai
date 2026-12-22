@@ -72,10 +72,11 @@
     },
     "onboarding": {
       "title": "Hızlı Kurulum",
-      "step1": "1. CV Yükle",
-      "step2": "2. Profili Onayla",
-      "step3": "3. Tarama Başlat",
-      "go_cv_btn": "CV Sekmesine Git"
+      "step1": "1. LinkedIn Girişi",
+      "step2": "2. API Anahtarı",
+      "step3": "3. CV & Onayla",
+      "step4": "4. İlk Tarama",
+      "dismiss_title": "Kurulum rehberini gizle"
     },
     "scan": {
       "title": "Yeni İş Taraması",
@@ -196,6 +197,18 @@
       "apply_now_btn": "Başvuruyu Gönder",
       "approve_btn": "Onayla ve Başvur",
       "skip_btn": "Atla",
+      "unskip_btn": "Geri Al",
+      "unskip_title": "İlanı tekrar açık listeye döndür",
+      "retry_btn": "Tekrar Dene",
+      "qa_memory_hint": "Verdiğiniz cevaplar Soru-Cevap Hafızasına kaydedilir ve sonraki başvurularda otomatik kullanılır.",
+      "failed_prefix": "Hata:",
+      "browser_busy_label": "Tarayıcı",
+      "browser_queued_suffix": "+{count} sırada",
+      "browser_task_scan": "Tarama",
+      "browser_task_apply": "Başvuru",
+      "browser_task_company_enrich": "Şirket bilgisi",
+      "browser_task_resume_sync": "CV eşitleme",
+      "browser_task_health_check": "Oturum kontrolü",
       "history_btn": "Geçmiş",
       "answer_placeholder": "Cevabınızı yazın...",
       "submit_answer_btn": "Cevabı Kaydet",
@@ -451,6 +464,7 @@
       "translate_failed": "Çeviri başarısız: {error}",
       "linkedin_cvs_synced": "{count} LinkedIn CV'si güncellendi.",
       "linkedin_cvs_sync_failed": "LinkedIn CV'leri güncellenemedi: {error}",
+      "job_unskipped": "İlan tekrar açık listeye alındı.",
       "error_generic": "İşlem başarısız oldu."
     },
     "common": {

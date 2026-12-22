@@ -410,6 +410,16 @@
     }
     .toast.success { border-color: var(--success-border); background: var(--toast-success-bg); color: var(--toast-success-text); }
     .toast.error { border-color: var(--danger-border); background: var(--toast-error-bg); color: var(--toast-error-text); }
+    .inline-error {
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--danger-border);
+      background: var(--danger-bg);
+      color: var(--badge-red-text);
+      font-size: 13px;
+      line-height: 1.45;
+    }
 
     @keyframes fadeIn {
       from { opacity: 0; transform: translateY(6px); }
@@ -996,6 +1006,7 @@
         <span class="brand-logo">JF</span>
         <h1>JobFlow AI</h1>
         <span id="dryRunBadge" class="badge badge-blue">DRY RUN</span>
+        <span id="browserBusyPill" class="badge badge-amber hidden" role="status" aria-live="polite"></span>
       </div>
       <nav class="tabs">
         <button id="nav-jobs" class="secondary tab-btn active" onclick="showTab('jobs')" data-i18n="ui.tabs.jobs">Jobs &amp; Applications</button>
@@ -1047,21 +1058,25 @@
         <div>
           <h3 class="card-title" data-i18n="ui.onboarding.title">Quick Setup</h3>
         </div>
-        <button id="onboardingGoCvBtn" class="sm" onclick="showTab('cv')" data-i18n="ui.onboarding.go_cv_btn">Go to CV Tab</button>
+        <button id="onboardingDismissBtn" type="button" class="ghost sm" onclick="dismissOnboardingBanner()" aria-label="Hide setup guide" title="Hide setup guide" data-i18n-title="ui.onboarding.dismiss_title">×</button>
       </div>
-      <div class="stepper">
-        <div id="step-1" class="step">
+      <div class="stepper" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;">
+        <button type="button" id="step-1" class="step" onclick="openOnboardingStep(1)" style="text-align:left;cursor:pointer;display:flex;align-items:center;gap:8px;">
           <span class="step-num">1</span>
-          <div style="font-size:13px;font-weight:700;" data-i18n="ui.onboarding.step1">1. Upload CV</div>
-        </div>
-        <div id="step-2" class="step">
+          <span style="font-size:13px;font-weight:700;" data-i18n="ui.onboarding.step1">1. LinkedIn Login</span>
+        </button>
+        <button type="button" id="step-2" class="step" onclick="openOnboardingStep(2)" style="text-align:left;cursor:pointer;display:flex;align-items:center;gap:8px;">
           <span class="step-num">2</span>
-          <div style="font-size:13px;font-weight:700;" data-i18n="ui.onboarding.step2">2. Confirm Profile</div>
-        </div>
-        <div id="step-3" class="step">
+          <span style="font-size:13px;font-weight:700;" data-i18n="ui.onboarding.step2">2. API Key</span>
+        </button>
+        <button type="button" id="step-3" class="step" onclick="openOnboardingStep(3)" style="text-align:left;cursor:pointer;display:flex;align-items:center;gap:8px;">
           <span class="step-num">3</span>
-          <div style="font-size:13px;font-weight:700;" data-i18n="ui.onboarding.step3">3. Run Scan</div>
-        </div>
+          <span style="font-size:13px;font-weight:700;" data-i18n="ui.onboarding.step3">3. CV &amp; Confirm</span>
+        </button>
+        <button type="button" id="step-4" class="step" onclick="openOnboardingStep(4)" style="text-align:left;cursor:pointer;display:flex;align-items:center;gap:8px;">
+          <span class="step-num">4</span>
+          <span style="font-size:13px;font-weight:700;" data-i18n="ui.onboarding.step4">4. First Scan</span>
+        </button>
       </div>
     </div>
 
@@ -2119,6 +2134,7 @@
       }).join("");
       return `
         <div class="human-input-box">
+          <p class="muted" style="margin:0 0 6px;font-size:12px;">${escapeHtml(t("ui.jobs.qa_memory_hint", {}, "Your answers are saved to Q&A Memory and automatically reused in future applications."))}</p>
           ${inputsHtml}
           <div class="row" style="margin-top: 10px;">
             <button class="sm" onclick="submitJobAnswers(${job.id})">${escapeHtml(t("ui.jobs.submit_answer_btn", {}, "Save Answer"))}</button>
@@ -2550,15 +2566,26 @@
         const activeTab = openJobCardTab[j.id] === undefined ? "ai" : openJobCardTab[j.id];
         const isCompEnriching = j.company && j.company.enrichment_status === "enriching";
         const isAppliedByUser = j.status === "APPLIED" && j.application_source === "applied_by_user";
+        const isSkipped = j.status === "SKIPPED_BY_USER";
+        const isFailed = j.status === "FAILED";
         const primaryActionHtml = isOpen
           ? (j.apply_type === "external"
             ? `<button class="success sm" onclick="markJobApplied(${j.id})">${escapeHtml(t("ui.jobs.mark_applied_btn", {}, "Mark Applied"))}</button>`
             : `<button class="success sm" onclick="openApplyModal(${j.id})">${escapeHtml(t("ui.jobs.choose_cv_apply_btn", {}, "Easy Apply"))}</button>`)
           : (isAppliedByUser && j.apply_type === "external"
             ? `<button class="sm btn-applied-undo" onclick="unmarkJobApplied(${j.id})" title="${escapeHtml(t("ui.jobs.unmark_applied_title", {}, "Click to undo applied status"))}">✓ ${escapeHtml(t("ui.jobs.unmark_applied_btn", {}, "Undo Applied"))}</button>`
+            : (isFailed
+              ? (j.apply_type === "external"
+                ? `<button class="success sm" onclick="markJobApplied(${j.id})">${escapeHtml(t("ui.jobs.retry_btn", {}, "Retry"))}</button>`
+                : `<button class="success sm" onclick="openApplyModal(${j.id})">↻ ${escapeHtml(t("ui.jobs.retry_btn", {}, "Retry"))}</button>`)
+              : ""));
+        const skipBtnHtml = isSkipped
+          ? `<button class="secondary sm" onclick="unskipJob(${j.id})" title="${escapeHtml(t("ui.jobs.unskip_title", {}, "Restore this job back to open"))}">↩ ${escapeHtml(t("ui.jobs.unskip_btn", {}, "Undo Skip"))}</button>`
+          : (j.status !== "APPLIED"
+            ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>`
             : "");
-        const skipBtnHtml = (j.status !== "SKIPPED_BY_USER" && j.status !== "APPLIED")
-          ? `<button class="danger sm" onclick="skipJob(${j.id})">${escapeHtml(t("ui.jobs.skip_btn", {}, "Skip"))}</button>`
+        const failedErrorHtml = (isFailed && j.last_error)
+          ? `<div class="inline-error" style="margin-top:8px;"><strong>${escapeHtml(t("ui.jobs.failed_prefix", {}, "Failed:"))}</strong> ${escapeHtml(j.last_error)}</div>`
           : "";
         const reevalBtnHtml = `
           <div class="reeval-menu-wrap">
@@ -2610,6 +2637,7 @@
                 ${isCompEnriching ? `<span class="spinner"></span>` : ""}${escapeHtml(t("ui.jobs.tab_company", {}, "Company Info"))}
               </button>
             </div>
+            ${failedErrorHtml}
             ${renderJobTabPanel(j, activeTab)}
             ${renderHumanInputForm(j)}
             <div id="transitions-${j.id}" class="audit-box hidden"></div>
@@ -2899,6 +2927,14 @@
       }
     }
 
+    async function unskipJob(id) {
+      const res = await api(`/api/jobs/${id}/unskip`, { method: "POST" });
+      if (res.ok) {
+        showToast(t("ui.toast.job_unskipped", {}, "Job restored to open."), "success");
+        loadJobs();
+      }
+    }
+
     async function tailorCV(id) {
       const res = await api(`/api/cv/tailor/${id}`, { method: "POST" });
       if (res.ok) {
@@ -3029,19 +3065,113 @@
       document.getElementById("cvRawJson").value = JSON.stringify(parsed, null, 2);
     }
 
+    let onboardingHealthOk = false;
+    let sseConnection = null;
+    let sseRefreshTimer = null;
+
+    function dismissOnboardingBanner() {
+      localStorage.setItem("jobflow_onboarding_dismissed", "1");
+      const banner = document.getElementById("onboardingBanner");
+      if (banner) banner.classList.add("hidden");
+    }
+
+    function openOnboardingStep(stepNum) {
+      if (stepNum === 1) {
+        const host = window.location.hostname || "localhost";
+        window.open(`http://${host}:6080/`, "_blank", "noopener,noreferrer");
+      } else if (stepNum === 2) {
+        showTab("settings");
+      } else if (stepNum === 3) {
+        showTab("cv");
+      } else if (stepNum === 4) {
+        showTab("jobs");
+        const kw = document.getElementById("scanKeywords");
+        if (kw) kw.focus();
+      }
+    }
+
     function updateOnboardingBanner(cvData) {
       const banner = document.getElementById("onboardingBanner");
-      const s1 = document.getElementById("step-1");
-      const s2 = document.getElementById("step-2");
-      const s3 = document.getElementById("step-3");
-      if (!cvData || cvData.is_confirmed) {
+      if (!banner) return;
+      if (localStorage.getItem("jobflow_onboarding_dismissed") === "1") {
+        banner.classList.add("hidden");
+        return;
+      }
+      const cv = cvData || currentCVStatus || {};
+      const hasLinkedIn = Boolean(
+        onboardingHealthOk ||
+        (Array.isArray(allJobs) && allJobs.length > 0) ||
+        (typeof linkedInResumesState !== "undefined" && Array.isArray(linkedInResumesState?.resumes) && linkedInResumesState.resumes.length > 0)
+      );
+      const apis = (typeof aiSettingsState !== "undefined" && aiSettingsState && Array.isArray(aiSettingsState.apis)) ? aiSettingsState.apis : [];
+      const hasApi = apis.some(a => a && (a.has_key || a.api_key_masked || a.provider === "ollama"));
+      const hasCvConfirmed = Boolean(cv.is_confirmed);
+      const hasScanned = Boolean((Array.isArray(allJobs) && allJobs.length > 0));
+
+      const doneFlags = [hasLinkedIn, hasApi, hasCvConfirmed, hasScanned];
+      if (doneFlags.every(Boolean)) {
         banner.classList.add("hidden");
         return;
       }
       banner.classList.remove("hidden");
-      s1.className = `step ${cvData.has_profile ? "done" : "active"}`;
-      s2.className = `step ${cvData.has_profile && !cvData.is_confirmed ? "active" : ""}`;
-      s3.className = "step";
+      const firstPendingIdx = doneFlags.findIndex(v => !v);
+      doneFlags.forEach((isDone, idx) => {
+        const el = document.getElementById(`step-${idx + 1}`);
+        if (!el) return;
+        const numEl = el.querySelector(".step-num");
+        el.className = `step ${isDone ? "done" : (idx === firstPendingIdx ? "active" : "")}`;
+        if (numEl) numEl.textContent = isDone ? "✓" : String(idx + 1);
+      });
+    }
+
+    function renderBrowserBusyPill(status) {
+      const pill = document.getElementById("browserBusyPill");
+      if (!pill) return;
+      if (!status || !status.busy || !status.active) {
+        pill.classList.add("hidden");
+        pill.textContent = "";
+        return;
+      }
+      const typeKey = `ui.jobs.browser_task_${status.active.task_type}`;
+      const taskLabel = t(typeKey, {}, status.active.label || status.active.task_type || "Working");
+      const prefix = t("ui.jobs.browser_busy_label", {}, "Browser");
+      const queuedPart = status.queued_count > 0
+        ? ` (${t("ui.jobs.browser_queued_suffix", { count: status.queued_count }, `+${status.queued_count} queued`)})`
+        : "";
+      pill.textContent = `${prefix}: ${taskLabel}${queuedPart}`;
+      pill.classList.remove("hidden");
+    }
+
+    function connectEventStream() {
+      if (typeof EventSource === "undefined" || sseConnection) return;
+      try {
+        const es = new EventSource("/api/events");
+        sseConnection = es;
+        es.addEventListener("browser_status", (e) => {
+          try {
+            renderBrowserBusyPill(JSON.parse(e.data));
+          } catch (_) {}
+        });
+        es.addEventListener("job_updated", () => {
+          if (sseRefreshTimer) clearTimeout(sseRefreshTimer);
+          sseRefreshTimer = setTimeout(() => { loadJobs(); }, 250);
+        });
+        es.addEventListener("company_updated", () => {
+          if (sseRefreshTimer) clearTimeout(sseRefreshTimer);
+          sseRefreshTimer = setTimeout(() => { loadJobs(); }, 350);
+        });
+        es.addEventListener("scan_progress", (e) => {
+          try {
+            const payload = JSON.parse(e.data);
+            if (typeof renderScanLivePanel === "function") renderScanLivePanel(payload);
+          } catch (_) {}
+        });
+        es.onerror = () => {
+          try { es.close(); } catch (_) {}
+          sseConnection = null;
+          setTimeout(connectEventStream, 5000);
+        };
+      } catch (_) {}
     }
 
     function renderCVBadge(data) {
@@ -5156,6 +5286,10 @@
       }
       const data = await res.json();
       renderHealthCardResult(kind, data);
+      if (kind === "linkedin" && data.ok) {
+        onboardingHealthOk = true;
+        updateOnboardingBanner(currentCVStatus);
+      }
       return data;
     }
 
@@ -5201,6 +5335,8 @@
         loadSettingsAndBlacklist()
       ]);
       await checkActiveScanLive();
+      updateOnboardingBanner(currentCVStatus);
+      connectEventStream();
       hasInitialized = true;
     }
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
+import json
 import logging
 import os
 from pathlib import Path
@@ -16,7 +17,7 @@ from urllib.parse import quote
 import uuid
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, HTTPException, Query, Request, Response, UploadFile, status
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.engine import Engine
@@ -25,6 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from src.apply.qa_memory import save_qa_memory
 from src.auth.dependencies import get_current_user
 from src.auth.security import create_access_token, hash_password, verify_password
+from src.browser_coordinator import get_browser_coordinator
 from src.companies.enricher import enrich_pending_companies
 from src.companies.qualifier import (
     CompanyQualifier,
@@ -60,6 +62,7 @@ from src.db.models import (
 )
 from src.db.session import create_db_engine, get_session_factory
 from src.engines.linkedin_playwright import LinkedInPlaywrightEngine, extract_job_id
+from src.event_bus import get_event_bus
 from src.i18n import get_supported_locales, load_locale, t
 from src.linkedin_resumes import load_linkedin_resumes, save_linkedin_resumes
 from src.llm.base import LLMError, LLMProvider
@@ -94,6 +97,7 @@ from src.system_settings import SystemRuntimeSettings, save_system_runtime_setti
 from src.workflow.state_machine import (
     ApplicationSource,
     JobStatus,
+    recover_stale_applying_jobs,
     transition_job_status,
 )
 
@@ -515,6 +519,18 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
             days_since_posted = max(0, (utcnow().date() - _date.fromisoformat(posted_date)).days)
         except ValueError:
             posted_date = None
+    last_error = meta.get("last_error") if isinstance(meta.get("last_error"), str) else None
+    if not last_error and job.status == JobStatus.FAILED.value:
+        failed_tr = session.scalars(
+            select(StateTransition)
+            .where(
+                StateTransition.job_id == job.id,
+                StateTransition.to_status == JobStatus.FAILED.value,
+            )
+            .order_by(StateTransition.id.desc())
+        ).first()
+        if failed_tr is not None and (failed_tr.reason or "").strip():
+            last_error = failed_tr.reason.strip()
     return {
         "id": job.id,
         "external_job_id": job.external_job_id,
@@ -532,6 +548,7 @@ def _serialize_job(session: Session, job: Job, user_id: str) -> dict[str, Any]:
         "status": job.status,
         "application_source": job.application_source,
         "display_status": display_status,
+        "last_error": last_error,
         "score": latest_eval.score if latest_eval else None,
         "passed_prefilter": bool(latest_eval.passed_prefilter) if latest_eval else True,
         "eval_decision": latest_eval.decision if latest_eval else None,
@@ -633,8 +650,15 @@ def create_app() -> FastAPI:
                     )
                 if stale_enriching or legacy_pending:
                     startup_session.commit()
+                recovered_jobs = recover_stale_applying_jobs(startup_session, commit=True)
+                if recovered_jobs:
+                    logger.warning(
+                        "Recovered %d stale APPLYING job(s) to FAILED: %s",
+                        len(recovered_jobs),
+                        recovered_jobs,
+                    )
         except Exception as exc:
-            logger.debug("Startup company enrichment recovery skipped: %s", exc)
+            logger.debug("Startup recovery skipped: %s", exc)
         scheduler: ScanScheduler | None = None
         if settings.scheduler_enabled:
             scheduler = ScanScheduler(settings)
@@ -728,46 +752,104 @@ def create_app() -> FastAPI:
             "detail": "",
         }
         engine: Any = None
-        try:
-            engine_provider_fn = request.app.dependency_overrides.get(
-                get_engine_dep, get_engine_dep
-            )
-            engine = engine_provider_fn()
-            status_obj = await engine.health_check()
-            is_ok = bool(status_obj.healthy and status_obj.authenticated)
-            if is_ok:
-                detail = t("backend.health.linkedin_ok", lang)
-                # Opportunistically sync LinkedIn CV names on first healthy check
+        async def _run_linkedin_check() -> dict[str, Any]:
+            nonlocal engine
+            try:
+                engine_provider_fn = request.app.dependency_overrides.get(
+                    get_engine_dep, get_engine_dep
+                )
+                engine = engine_provider_fn()
+                status_obj = await engine.health_check()
+                is_ok = bool(status_obj.healthy and status_obj.authenticated)
+                if is_ok:
+                    detail = t("backend.health.linkedin_ok", lang)
+                    # Opportunistically sync LinkedIn CV names on first healthy check
+                    try:
+                        existing_li = load_linkedin_resumes(user_id="default_user")
+                        if not existing_li.resumes and hasattr(engine, "fetch_linkedin_resumes"):
+                            items = await engine.fetch_linkedin_resumes()
+                            if items:
+                                save_linkedin_resumes(items, user_id="default_user", merge=False)
+                    except Exception:
+                        pass
+                elif status_obj.requires_captcha:
+                    detail = t("backend.health.linkedin_captcha_required", lang)
+                elif status_obj.requires_login:
+                    detail = t("backend.health.linkedin_login_required", lang)
+                else:
+                    detail = status_obj.message
+                return {
+                    "ok": is_ok,
+                    "authenticated": status_obj.authenticated,
+                    "requires_login": status_obj.requires_login,
+                    "requires_captcha": status_obj.requires_captcha,
+                    "detail": detail,
+                }
+            except Exception as exc:
+                return {
+                    **linkedin_res,
+                    "detail": t("backend.health.linkedin_error", lang, error=str(exc)),
+                }
+            finally:
+                if engine is not None and hasattr(engine, "close"):
+                    try:
+                        await engine.close()
+                    except Exception:
+                        pass
+
+        return await get_browser_coordinator().run_exclusive(
+            "health_check",
+            "LinkedIn health check",
+            _run_linkedin_check,
+        )
+
+    @app.get("/api/browser/status")
+    async def browser_status(
+        _user_id: str = Depends(get_current_user),
+    ) -> dict[str, Any]:
+        return get_browser_coordinator().get_status()
+
+    @app.get("/api/events")
+    async def sse_events(
+        request: Request,
+        once: bool = Query(default=False),
+        user_id: str = Depends(get_current_user),
+    ) -> StreamingResponse:
+        async def _event_stream():
+            init_payload = json.dumps(get_browser_coordinator().get_status())
+            yield f"event: browser_status\ndata: {init_payload}\n\n"
+            if once:
+                return
+            bus = get_event_bus()
+            sub_iter = bus.subscribe(user_id).__aiter__()
+            try:
+                while True:
+                    if await request.is_disconnected():
+                        break
+                    try:
+                        event_type, payload = await asyncio.wait_for(
+                            sub_iter.__anext__(), timeout=25.0
+                        )
+                        yield f"event: {event_type}\ndata: {json.dumps(payload, default=str)}\n\n"
+                    except asyncio.TimeoutError:
+                        yield ": heartbeat\n\n"
+                    except StopAsyncIteration:
+                        break
+            finally:
                 try:
-                    existing_li = load_linkedin_resumes(user_id="default_user")
-                    if not existing_li.resumes and hasattr(engine, "fetch_linkedin_resumes"):
-                        items = await engine.fetch_linkedin_resumes()
-                        if items:
-                            save_linkedin_resumes(items, user_id="default_user", merge=False)
+                    await sub_iter.aclose()
                 except Exception:
                     pass
-            elif status_obj.requires_captcha:
-                detail = t("backend.health.linkedin_captcha_required", lang)
-            elif status_obj.requires_login:
-                detail = t("backend.health.linkedin_login_required", lang)
-            else:
-                detail = status_obj.message
-            linkedin_res = {
-                "ok": is_ok,
-                "authenticated": status_obj.authenticated,
-                "requires_login": status_obj.requires_login,
-                "requires_captcha": status_obj.requires_captcha,
-                "detail": detail,
-            }
-        except Exception as exc:
-            linkedin_res["detail"] = t("backend.health.linkedin_error", lang, error=str(exc))
-        finally:
-            if engine is not None and hasattr(engine, "close"):
-                try:
-                    await engine.close()
-                except Exception:
-                    pass
-        return linkedin_res
+
+        return StreamingResponse(
+            _event_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "X-Accel-Buffering": "no",
+                "Connection": "keep-alive",
+            },
+        )
 
     @app.post("/api/system/health-check/db")
     async def system_health_check_db(
@@ -1903,6 +1985,7 @@ def create_app() -> FastAPI:
             JobStatus.OPEN.value,
             JobStatus.DISCOVERED.value,
             JobStatus.NEEDS_HUMAN_INPUT.value,
+            JobStatus.FAILED.value,
         }
         if job.status not in allowed_approve_statuses:
             raise HTTPException(
@@ -1983,6 +2066,11 @@ def create_app() -> FastAPI:
                 actor=user_id,
                 commit=True,
             )
+            get_event_bus().publish(
+                "job_updated",
+                {"job_id": job.id, "status": job.status, "action": "approved"},
+                user_id=user_id,
+            )
             return {
                 "job_id": job.id,
                 "status": job.status,
@@ -1996,6 +2084,31 @@ def create_app() -> FastAPI:
             raise
         except Exception as exc:
             session.rollback()
+            try:
+                failed_job = session.get(Job, job_id)
+                if failed_job is not None and failed_job.status == JobStatus.APPLYING.value:
+                    meta = (
+                        dict(failed_job.metadata_json or {})
+                        if isinstance(failed_job.metadata_json, dict)
+                        else {}
+                    )
+                    meta["last_error"] = str(exc)
+                    failed_job.metadata_json = meta
+                    transition_job_status(
+                        session,
+                        failed_job,
+                        JobStatus.FAILED,
+                        reason=str(exc)[:300],
+                        actor=user_id,
+                        commit=True,
+                    )
+                    get_event_bus().publish(
+                        "job_updated",
+                        {"job_id": failed_job.id, "status": failed_job.status, "action": "failed"},
+                        user_id=user_id,
+                    )
+            except Exception:
+                session.rollback()
             raise HTTPException(
                 status_code=500, detail=t("backend.scan.failed", get_request_lang(request), error=str(exc))
             ) from exc
@@ -2017,19 +2130,28 @@ def create_app() -> FastAPI:
                 status_code=501,
                 detail="LinkedIn resume sync is not supported by this engine.",
             )
+        async def _sync_resumes() -> list[Any]:
+            try:
+                return await engine.fetch_linkedin_resumes()
+            finally:
+                if hasattr(engine, "close"):
+                    try:
+                        await engine.close()
+                    except Exception:
+                        pass
+
         try:
-            items = await engine.fetch_linkedin_resumes()
+            items = await get_browser_coordinator().run_exclusive(
+                "resume_sync",
+                "Sync LinkedIn CVs",
+                _sync_resumes,
+                user_id=user_id,
+            )
         except Exception as exc:
             raise HTTPException(
                 status_code=502,
                 detail=f"Could not sync LinkedIn CVs: {exc}",
             ) from exc
-        finally:
-            if hasattr(engine, "close"):
-                try:
-                    await engine.close()
-                except Exception:
-                    pass
         saved = save_linkedin_resumes(items, user_id=user_id, merge=False)
         return {
             "ok": True,
@@ -2077,6 +2199,11 @@ def create_app() -> FastAPI:
             actor=user_id,
             commit=True,
         )
+        get_event_bus().publish(
+            "job_updated",
+            {"job_id": job.id, "status": job.status, "action": "marked_applied"},
+            user_id=user_id,
+        )
         return {
             "job_id": job.id,
             "status": job.status,
@@ -2119,6 +2246,11 @@ def create_app() -> FastAPI:
             reason="Unmarked applied by user",
             actor=user_id,
             commit=True,
+        )
+        get_event_bus().publish(
+            "job_updated",
+            {"job_id": job.id, "status": job.status, "action": "unmarked_applied"},
+            user_id=user_id,
         )
         return {
             "job_id": job.id,
@@ -2306,6 +2438,40 @@ def create_app() -> FastAPI:
             actor=user_id,
             commit=True,
         )
+        get_event_bus().publish(
+            "job_updated",
+            {"job_id": job.id, "status": job.status, "action": "skipped"},
+            user_id=user_id,
+        )
+        return {"job_id": job.id, "status": job.status}
+
+    @app.post("/api/jobs/{job_id}/unskip")
+    async def unskip_job(
+        job_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        job = session.get(Job, job_id)
+        if job is None or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if job.status != JobStatus.SKIPPED_BY_USER.value:
+            raise HTTPException(
+                status_code=409,
+                detail="Only skipped jobs can be restored.",
+            )
+        transition_job_status(
+            session,
+            job,
+            JobStatus.OPEN,
+            reason="Unskipped via Web Panel",
+            actor=user_id,
+            commit=True,
+        )
+        get_event_bus().publish(
+            "job_updated",
+            {"job_id": job.id, "status": job.status, "action": "unskipped"},
+            user_id=user_id,
+        )
         return {"job_id": job.id, "status": job.status}
 
     @app.post("/api/jobs/{job_id}/answer")
@@ -2351,6 +2517,11 @@ def create_app() -> FastAPI:
             )
 
         session.commit()
+        get_event_bus().publish(
+            "job_updated",
+            {"job_id": job.id, "status": job.status, "action": "answered"},
+            user_id=user_id,
+        )
         return {
             "job_id": job.id,
             "status": job.status,
@@ -2610,12 +2781,22 @@ def create_app() -> FastAPI:
         factory = _get_cached_session_factory(settings.database_url)
         engine_fn = request.app.dependency_overrides.get(get_engine_dep, get_engine_dep)
         llm_fn = lambda: _resolve_task_llm(request, "company_qualifier")
-        enriched = await enrich_pending_companies(
-            factory,
-            user_id,
-            engine_fn,
-            llm_factory=llm_fn,
-            company_ids=payload.company_ids if payload else None,
+        enriched = await get_browser_coordinator().run_exclusive(
+            "company_enrich",
+            "Enrich company profiles",
+            lambda: enrich_pending_companies(
+                factory,
+                user_id,
+                engine_fn,
+                llm_factory=llm_fn,
+                company_ids=payload.company_ids if payload else None,
+            ),
+            user_id=user_id,
+        )
+        get_event_bus().publish(
+            "company_updated",
+            {"enriched": enriched},
+            user_id=user_id,
         )
         return {"enriched": enriched}
 
@@ -2671,6 +2852,11 @@ def create_app() -> FastAPI:
         if payload.notes is not None:
             comp.notes = payload.notes
         session.commit()
+        get_event_bus().publish(
+            "company_updated",
+            {"company_id": comp.id, "list_status": comp.list_status},
+            user_id=user_id,
+        )
         return {
             "id": comp.id,
             "name": comp.name,
@@ -2833,27 +3019,45 @@ def create_app() -> FastAPI:
 
             async def _run_bg_scan() -> None:
                 try:
-                    with factory() as bg_session:
-                        orch = ScanOrchestrator(
-                            bg_session,
-                            engine,
-                            llm,
-                            company_llm=company_llm,
-                            min_match_score=payload.min_score,
-                            mode=scan_mode,  # type: ignore[arg-type]
-                            dry_run=settings.dry_run,
-                            user_id=user_id,
-                            tracker=tracker,
-                            session_factory=factory,
-                        )
-                        await orch.run_scan(criteria)
+                    async def _do_scan() -> None:
+                        with factory() as bg_session:
+                            orch = ScanOrchestrator(
+                                bg_session,
+                                engine,
+                                llm,
+                                company_llm=company_llm,
+                                min_match_score=payload.min_score,
+                                mode=scan_mode,  # type: ignore[arg-type]
+                                dry_run=settings.dry_run,
+                                user_id=user_id,
+                                tracker=tracker,
+                                session_factory=factory,
+                            )
+                            await orch.run_scan(criteria)
+
+                    await get_browser_coordinator().run_exclusive(
+                        "scan",
+                        f"Scan: {payload.keywords or 'LinkedIn'}",
+                        _do_scan,
+                        user_id=user_id,
+                    )
                     if not has_engine_override:
                         try:
-                            await enrich_pending_companies(
-                                factory,
-                                user_id,
-                                get_engine_dep,
-                                lambda: _resolve_task_llm(request, "company_qualifier"),
+                            await get_browser_coordinator().run_exclusive(
+                                "company_enrich",
+                                "Enrich company profiles",
+                                lambda: enrich_pending_companies(
+                                    factory,
+                                    user_id,
+                                    get_engine_dep,
+                                    lambda: _resolve_task_llm(request, "company_qualifier"),
+                                ),
+                                user_id=user_id,
+                            )
+                            get_event_bus().publish(
+                                "company_updated",
+                                {"action": "post_scan_enrich"},
+                                user_id=user_id,
                             )
                         except Exception:
                             logger.exception("Post-scan company enrichment failed")

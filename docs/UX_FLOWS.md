@@ -6,31 +6,31 @@ JobFlow AI için yaşayan UX, durum makinesi ve sistem akış referansı. Yeni e
 
 ## 1. Kullanıcı Akışı (User Flow)
 
-İlk kurulumdan günlük iş arama, değerlendirme ve başvuru deneyimine kadar kullanıcının uçtan uca akışı:
+İlk kurulumdan (4 adımlı Hızlı Kurulum banner'ı) günlük iş arama, değerlendirme ve başvuru deneyimine kadar kullanıcının uçtan uca akışı:
 
 ```mermaid
 flowchart TD
     Start(["JobFlow AI Açılışı"]) --> CheckSetup{"İlk kurulum tamam mı?"}
 
-    subgraph Setup["İlk Kurulum (Tek Seferlik)"]
-        S1["noVNC üzerinden LinkedIn oturumu aç"]
-        S2["Kayıtlı LinkedIn CV listesini ilk kez çek"]
-        S3["Tercihler > API Bağlantıları: API anahtarı ekle"]
-        S4["AI Özellikleri (1-6) için model ve düşünme seviyesi seç"]
-        S5["CV ve Uyarlama > + Yeni CV Yükle (PDF / DOCX)"]
-        S6["AI ayrıştırmasını incele ve profili onayla"]
-        S1 --> S2 --> S3 --> S4 --> S5 --> S6
+    subgraph Setup["İlk Kurulum (4 Adımlı Hızlı Kurulum Banner)"]
+        S1["1. LinkedIn Girişi (noVNC oturumu aç; ilk sağlıklı kontrolde CV listesi otomatik çekilir)"]
+        S2["2. API Anahtarı (Tercihler > AI: API anahtarı ve model seç)"]
+        S3["3. CV ve Onayla (PDF / DOCX yükle, AI ayrıştırmasını onayla)"]
+        S4["4. İlk Tarama (Anahtar kelime gir ve taramayı başlat)"]
+        S1 --> S2 --> S3 --> S4
     end
 
     CheckSetup -- "Hayır" --> S1
-    S6 --> ScanStart
+    S4 --> LiveProgress
     CheckSetup -- "Evet" --> ScanStart
 
     subgraph Daily["Günlük Kullanım (İlanlar ve Başvurular)"]
         ScanStart["Filtreleri ayarla ve Taramayı Başlat"]
-        LiveProgress["Canlı Tarama İlerlemesi: Found / Processed / Hata günlüğü"]
+        ScanCancel["İsteğe bağlı: Taramayı İptal Et"]
+        LiveProgress["Canlı Tarama İlerlemesi (SSE): Found / Processed / Hata günlüğü"]
         ListView["Anlık güncellenen İlan Listesi (Varsayılan: İş Uyumu yüksekten düşüğe)"]
         ScanStart --> LiveProgress --> ListView
+        LiveProgress -. "İptal" .-> ScanCancel
 
         Review["İlan Kartını İncele (Sekmeler: AI Eşleşme Analizi / İlan İçeriği / Şirket Bilgisi)"]
         ListView --> Review
@@ -44,10 +44,12 @@ flowchart TD
         ActionChoice{"Kullanıcı kararı"}
         ReEval["Yeniden Değerlendir (Şirket / İlan / Tümü)"]
         Skip["Atla (SKIPPED_BY_USER)"]
+        Unskip["Geri Al (OPEN — /unskip)"]
         ApplyType{"Başvuru tipi"}
 
         ActionChoice -- "Skoru güncelle" --> ReEval --> Review
         ActionChoice -- "İlgilenmiyorum" --> Skip
+        Skip -. "Geri alma" .-> Unskip --> Review
         ActionChoice -- "Başvur" --> ApplyType
 
         subgraph EasyApplyFlow["Kolay Başvur (Easy Apply)"]
@@ -56,15 +58,18 @@ flowchart TD
             EA_LI["LinkedIn'de kayıtlı CV (Varsayılan: son kullanılan CV; Yenile butonu ile güncelle)"]
             EA_App["Uygulamadaki kayıtlı CV'lerden seç"]
             EA_Tailor["Bu ilan için yeni CV uyarla (AI)"]
-            EA_Submit["Başvuru akışını başlat"]
+            EA_Submit["Başvuru akışını başlat (/approve)"]
             EA_Input["Eksik form alanı varsa kullanıcıdan girdi iste (NEEDS_HUMAN_INPUT)"]
+            EA_QA["Cevaplar Soru-Cevap Hafızasına (QA Memory) kaydedilir ve sonraki başvurularda otomatik kullanılır"]
+            EA_Fail["Hata olursa FAILED + son hata mesajı ve 'Tekrar Dene'"]
             EA_Done["APPLIED (applied_by_app)"]
 
             EA_Modal --> EA_CV
             EA_CV --> EA_LI --> EA_Submit
             EA_CV --> EA_App --> EA_Submit
             EA_CV --> EA_Tailor --> EA_Submit
-            EA_Submit --> EA_Input --> EA_Submit
+            EA_Submit --> EA_Input --> EA_QA --> EA_Submit
+            EA_Submit --> EA_Fail -. "Tekrar Dene" .-> EA_Submit
             EA_Submit --> EA_Done
         end
 
@@ -86,6 +91,8 @@ flowchart TD
 
 ### 2.1 İlan Durum Makinesi (`JobStatus` — `src/workflow/state_machine.py`)
 
+> Sunucu açılışında (`lifespan`), beklenmedik kapanış nedeniyle `APPLYING` durumunda asılı kalmış ilanlar `recover_stale_applying_jobs()` ile otomatik olarak `FAILED` durumuna çekilir ve `last_error` kaydedilir. Gelecekteki otomatik/toplu başvuru akışları için `can_auto_apply()` koruma kuralı yalnızca `OPEN`, AI skoru atanmış, `easy_apply` ve kara listede olmayan şirketleri kabul eder.
+
 ```mermaid
 stateDiagram-v2
     [*] --> DISCOVERED : İlan taramada bulundu
@@ -98,12 +105,12 @@ stateDiagram-v2
     DISCOVERED --> FAILED : İşlem hatası
 
     OPEN --> NEEDS_HUMAN_INPUT : Formda eksik alan bulundu
-    OPEN --> APPLYING : Kolay Başvur başlatıldı
+    OPEN --> APPLYING : Kolay Başvur başlatıldı (Otomatikte can_auto_apply)
     OPEN --> APPLIED : Kullanıcı 'Başvurdum' işaretledi
     OPEN --> SKIPPED_BY_USER : Kullanıcı atladı
     OPEN --> FAILED : İşlem hatası
 
-    NEEDS_HUMAN_INPUT --> OPEN : İptal veya bilgi tamamlandı
+    NEEDS_HUMAN_INPUT --> OPEN : İptal veya QA Memory cevabı kaydedildi
     NEEDS_HUMAN_INPUT --> APPLYING : Girdiyle başvuruya devam
     NEEDS_HUMAN_INPUT --> APPLIED : Kullanıcı dışarıda başvurdu
     NEEDS_HUMAN_INPUT --> SKIPPED_BY_USER : Kullanıcı atladı
@@ -112,13 +119,13 @@ stateDiagram-v2
     APPLYING --> APPLIED : Başvuru başarıyla gönderildi
     APPLYING --> NEEDS_HUMAN_INPUT : Ek soru / onay gerekiyor
     APPLYING --> OPEN : İptal edildi / vazgeçildi
-    APPLYING --> FAILED : Gönderim veya tarayıcı hatası
+    APPLYING --> FAILED : Gönderim / tarayıcı hatası veya açılışta kurtarma
 
     APPLIED --> OPEN : Yalnızca 'applied_by_user' için 'Başvuruyu Geri Al'
-    SKIPPED_BY_USER --> OPEN : Geri al / tekrar aç
+    SKIPPED_BY_USER --> OPEN : 'Geri Al' (/api/jobs/{id}/unskip)
 
     FAILED --> OPEN : Yeniden sıraya al
-    FAILED --> APPLYING : Başvuruyu tekrar dene
+    FAILED --> APPLYING : 'Tekrar Dene'
     FAILED --> SKIPPED_BY_USER : Kullanıcı atladı
 ```
 
@@ -136,7 +143,7 @@ flowchart LR
     subgraph CompList["Company.list_status (Şirket Kuralı)"]
         CL0["neutral (Nötr — AI değerlendirmesine tabi)"]
         CL1["whitelist (Beyaz Liste — öncelikli)"]
-        CL2["blacklist (Kara Liste — uyarı gösterilir, kullanıcı yine de başvurabilir)"]
+        CL2["blacklist (Kara Liste — uyarı gösterilir, otomatik başvuru engellenir)"]
         CL0 --> CL1
         CL0 --> CL2
         CL1 --> CL0
@@ -158,27 +165,32 @@ flowchart LR
 
 ## 3. Hizmet Planı (Service Blueprint)
 
-Kullanıcının gördüğü ön yüz (Frontstage) ile arka plandaki Playwright, 3'lü paralel AI ve şirket zenginleştirme hatlarının (Backstage) eşzamanlı çalışması ve hata/takılma geri bildirim döngüleri:
+Kullanıcının gördüğü ön yüz (Frontstage) ile arka plandaki `BrowserCoordinator` (global Chrome kilidi ve FIFO kuyruk), `EventBus` (SSE), Playwright, 3'lü paralel AI ve şirket zenginleştirme hatlarının (Backstage) eşzamanlı çalışması:
 
 ```mermaid
 flowchart TD
     subgraph Frontstage["Ön Yüz (Frontstage — Web Panel ve noVNC)"]
-        F1["İlan Tarama Formu ve Canlı İlerleme Paneli"]
-        F2["İlan Listesi (Skorlar gelene kadar yükleniyor göstergesi)"]
-        F3["İlan Kartı (AI Analizi / İlan İçeriği + Çeviri / Şirket Bilgisi)"]
-        F4["Başvuru Penceresi (Tekli şimdi; Toplu / Otomatik gelecekte aynı kuyruğu kullanır)"]
+        F1["İlan Tarama Formu, İptal ve Canlı İlerleme Paneli"]
+        F2["İlan Listesi ve Üst Bar Tarayıcı Durum Rozeti (Meşgul / Sırada)"]
+        F3["İlan Kartı (AI Analizi / İlan İçeriği + Çeviri / Şirket Bilgisi / Hata & Geri Al)"]
+        F4["Başvuru Penceresi (Tekli şimdi; Toplu / Otomatik aynı kuyruğu kullanır)"]
         F5["noVNC Tarayıcı Görünümü (Oturum açma / doğrulama / görsel kontrol)"]
     end
 
     subgraph API["Uygulama / API Katmanı (FastAPI)"]
-        A1["POST /api/scan (Arka plan tarama görevi)"]
-        A2["GET /api/jobs ve GET /api/scan/status (Anlık yoklama)"]
+        A1["POST /api/scan/trigger ve POST /api/scan/cancel"]
+        A2["GET /api/jobs, GET /api/scan/live ve GET /api/browser/status"]
         A3["POST /api/jobs/{id}/translate ve /reevaluate"]
-        A4["POST /api/jobs/{id}/apply ve /mark-applied ve /unmark-applied"]
-        A5["GET / POST /api/linkedin/resumes (CV listesi ve senkron)"]
+        A4["POST /api/jobs/{id}/approve, /answer, /skip, /unskip, /mark-applied, /unmark-applied"]
+        A5["GET / POST /api/linkedin/resumes(/sync) ve /api/companies/enrich"]
+        A6["GET /api/events (Server-Sent Events — tek canlı kanal)"]
     end
 
-    subgraph Backstage["Arka Plan (Backstage — Paralel Hatlar)"]
+    subgraph Backstage["Arka Plan (Backstage — Koordineli Paralel Hatlar)"]
+        subgraph Coord["BrowserCoordinator (Global asyncio.Lock + FIFO Kuyruk)"]
+            C1["Tek Chrome oturumunu korur: scan, apply, company_enrich, resume_sync, health_check"]
+        end
+
         subgraph P1["Hat 1: Playwright Tarama Motoru"]
             B1["LinkedIn araması ve ilan listesi toplama"]
             B2["İlan detaylarını çek ve metni normalize et"]
@@ -199,32 +211,33 @@ flowchart TD
             E2["Mevcut company_profile_json alanlarını koruyarak birleştir"]
         end
 
-        subgraph P4["Başvuru Yürütücü (Gelecek: Toplu / Otomatik Başvuru Kuyruğu)"]
-            Q1["Tekli veya sıralı başvuru kuyruğu (hız limiti + durum takibi)"]
-            Q2["Dry-run / canlı gönderim anahtarı"]
+        subgraph Bus["EventBus (In-Process Pub/Sub)"]
+            EB1["browser_status / scan_progress / job_updated / company_updated"]
         end
     end
 
     subgraph Storage["Kalıcı Katman (Veritabanı ve Ayarlar)"]
-        DB1["jobs (status, application_source, metadata_json, translations)"]
+        DB1["jobs (status, application_source, metadata_json, last_error, translations)"]
         DB2["companies (list_status, enrichment_status, company_profile_json)"]
-        DB3["cv_versions ve settings (API anahtarları, modeller, tercihler)"]
+        DB3["cv_versions, qa_memory ve settings (API anahtarları, modeller, tercihler)"]
     end
 
     subgraph Errors["Hata ve Takılma Geri Bildirim Döngüsü"]
         ER1["Modal / sayfa takılması veya timeout tespiti"]
         ER2["Canlı tarama günlüğüne WARN / ERROR + 'Raporu Kopyala'"]
         ER3["Oturum düşmesi veya Captcha -> noVNC üzerinden kullanıcı müdahalesi"]
-        ER4["Eksik form alanı -> NEEDS_HUMAN_INPUT durumu ve bildirim"]
+        ER4["Eksik form alanı -> NEEDS_HUMAN_INPUT ve QA Memory kaydı"]
+        ER5["Sunucu açılışında APPLYING kalan ilanlar -> otomatik FAILED kurtarması"]
     end
 
-    F1 --> A1 --> B1 --> B2 --> DB1
+    F1 --> A1 --> C1 --> B1 --> B2 --> DB1
     B2 --> B3 --> DB3
     B2 -. "Beklemeden tetikle" .-> AI2
     B2 -. "Beklemeden tetikle" .-> AI3
     AI2 --> DB2
     AI3 --> DB1
-    B1 -. "Tarama bitince" .-> E1 --> E2 --> DB2
+    B1 -. "Tarama bitince" .-> C1
+    C1 --> E1 --> E2 --> DB2
 
     F2 --> A2 --> DB1
     A2 --> DB2
@@ -232,12 +245,19 @@ flowchart TD
     A3 --> AI2
     A3 --> AI3
 
-    F4 --> A4 --> Q1 --> Q2 --> AI6 --> DB1
-    F4 --> A5 --> B3
+    F4 --> A4 --> AI6 --> DB1
+    A4 --> DB3
+    F4 --> A5 --> C1
     AI5 --> DB3
     AI1 --> DB3
 
+    C1 -. "Durum yayını" .-> EB1
+    A4 -. "Değişiklik yayını" .-> EB1
+    EB1 --> A6 --> F2
+    A6 --> F1
+
     B1 -. "Takılma / hata" .-> ER1 --> ER2 --> F1
-    Q1 -. "Oturum / doğrulama" .-> ER3 --> F5
+    C1 -. "Oturum / doğrulama" .-> ER3 --> F5
     AI6 -. "Eksik alan" .-> ER4 --> F4
+    ER5 --> DB1
 ```
