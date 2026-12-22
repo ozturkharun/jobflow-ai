@@ -23,6 +23,7 @@ Local, zero-dependency design intelligence powered by `.agents/skills/ui-ux-pro-
    - Do **not** run `scripts/search.py` for tiny 1–2 line UI tweaks (copy, label, single CSS fix).
    - Run targeted searches (`-n 3`) **only** when designing a new view, modal, complex component, or major redesign.
    - Never persist or commit generated `design-system/` files unless the user explicitly asks.
+4. **UX Akış Referansı**: Yeni ekran, akış veya durum değişikliği yaparken önce `docs/UX_FLOWS.md` içindeki ilgili diyagramı oku, ona sadık kal ve akış değiştiyse diyagramı da güncelle.
 
 ## When Designing a New View or Major Redesign
 
