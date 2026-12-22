@@ -78,11 +78,15 @@
 - [x] Cached Cover Letter & Recruiter Intro Message generator (`src/apply/outreach.py`, `POST /api/jobs/{id}/outreach`)
 - [x] Application CRM & CV A/B Analytics endpoint (`GET /api/analytics/summary`)
 
-## Phase 4.3: Remaining v1.0 Local/Self-Hosted Polish
+## Phase 4.3: Interview Prep, Notification Adapters & Cloudflare Tunnel Guide (Complete)
+- [x] Interview Prep & Company Brief generator (`src/apply/interview_prep.py`, `POST /api/jobs/{id}/interview-prep`, cached per language)
+- [x] Telegram & Discord outbound notification adapters (`src/notifications/channels.py`, `.env.example`)
+- [x] Zero-port-forwarding Cloudflare Tunnel HTTPS guide (`docs/CLOUDFLARE_TUNNEL.md`, linked in `README.md`)
+
+## Phase 4.4: Remaining v1.0 Local/Self-Hosted Polish
 - [ ] Live Playwright Assisted Apply browser execution inside `src/apply/service.py` (with saved real-DOM EN/TR fixtures)
 - [ ] `app.py` `APIRouter` split, `index.html` local ES modules, unified LLM retry + non-root Docker `USER` with volume ownership migration, push `.github/workflows/ci.yml` (requires OAuth `workflow` scope)
-- [ ] Cover Letter & CRM Analytics UI panels + 20–30 item matching quality benchmark suite + Interview Prep & Company Briefs
-- [ ] Self-Hosted Remote Conveniences (No Supabase Required): Cloudflare Tunnel guide + Telegram / Discord / Email notification adapters
+- [ ] Cover Letter, Interview Prep & CRM Analytics UI panels + 20–30 item matching quality benchmark suite
 - [ ] v1.0 Local/Self-Hosted Release Gate (`RELEASE_CHECKLIST.md` Phase 2 & Phase 3): collapse/clean legacy debug UI, remove `#pref-tests` & `/api/jobs/apply-url`, finalize `DRY_RUN` default, scrub local IPs/hostnames from docs, clean-install verification
 
 ## Phase 5: Browser Extension Bridge & Multi-Platform Expansion (Cloud Prerequisite)

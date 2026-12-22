@@ -82,6 +82,7 @@ uvicorn src.web.app:app --host 0.0.0.0 --port 8000
 - [UX & System Flows](docs/UX_FLOWS.md)
 - [Product & Engineering Roadmap](docs/ROADMAP.md)
 - [Linux Docker & noVNC Deployment](docs/LINUX_DEPLOY.md)
+- [Cloudflare Tunnel Remote Access](docs/CLOUDFLARE_TUNNEL.md)
 
 ## Safety & Privacy
 

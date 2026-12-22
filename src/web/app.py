@@ -23,6 +23,7 @@ from sqlalchemy import delete, func, or_, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+from src.apply.interview_prep import generate_interview_prep
 from src.apply.outreach import generate_outreach
 from src.apply.qa_memory import save_qa_memory
 from src.apply.rate_guard import count_todays_applied_jobs, get_captcha_cooldown
@@ -594,6 +595,7 @@ def _serialize_job(
         "core_requirements": list(details.get("core_requirements") or []),
         "nice_to_have": list(details.get("nice_to_have") or []),
         "outreach": meta.get("outreach") if isinstance(meta.get("outreach"), dict) else {},
+        "interview_prep": meta.get("interview_prep") if isinstance(meta.get("interview_prep"), dict) else {},
         "form_snapshot": latest_app.form_snapshot if latest_app else None,
         "company": (
             {
@@ -2123,6 +2125,61 @@ def create_app() -> FastAPI:
             "cover_letter": draft.cover_letter,
             "recruiter_message": draft.recruiter_message,
         }
+
+    @app.post("/api/jobs/{job_id}/interview-prep")
+    async def generate_job_interview_prep_endpoint(
+        job_id: int,
+        request: Request,
+        payload: dict[str, Any] | None = None,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        job = session.get(Job, job_id)
+        if job is None or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        req_lang = str((payload or {}).get("lang") or get_request_lang(request) or "en").strip().lower()
+        target_lang = "tr" if req_lang.startswith("tr") else "en"
+        force = bool((payload or {}).get("force", False))
+
+        meta = dict(job.metadata_json or {}) if isinstance(job.metadata_json, dict) else {}
+        prep_map = dict(meta.get("interview_prep") or {}) if isinstance(meta.get("interview_prep"), dict) else {}
+        cached = prep_map.get(target_lang)
+        if not force and isinstance(cached, dict) and cached.get("company_brief"):
+            return {"job_id": job.id, "lang": target_lang, "cached": True, **cached}
+
+        canonical = _load_user_canonical_resume(session, user_id)
+        comp = (
+            session.get(Company, job.company_id)
+            if job.company_id is not None
+            else _find_company_by_name(session, user_id, job.company_name or "")
+        )
+        try:
+            llm = _resolve_task_llm(request, "cv_tailor")
+        except HTTPException:
+            llm = _resolve_task_llm(request, "match")
+        brief = await generate_interview_prep(
+            llm,
+            job,
+            canonical,
+            company_profile=comp.company_profile_json if comp else None,
+            lang=target_lang,
+        )
+        brief_dict = brief.model_dump(mode="json")
+        prep_map[target_lang] = brief_dict
+        meta["interview_prep"] = prep_map
+        job.metadata_json = meta
+        session.commit()
+        record_llm_usage(
+            "interview_prep",
+            getattr(llm, "provider", "llm"),
+            getattr(llm, "model", ""),
+        )
+        get_event_bus().publish(
+            "job_updated",
+            {"job_id": job.id, "action": "interview_prep_generated"},
+            user_id=user_id,
+        )
+        return {"job_id": job.id, "lang": target_lang, "cached": False, **brief_dict}
 
     @app.get("/api/analytics/summary")
     async def analytics_summary_endpoint(
