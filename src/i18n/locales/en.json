@@ -8,7 +8,7 @@
       "db_ok": "Database connection is active.",
       "db_error": "Database error: {error}",
       "linkedin_ok": "LinkedIn session is active.",
-      "linkedin_login_required": "LinkedIn login required (open noVNC on port 6080).",
+      "linkedin_login_required": "LinkedIn login required (Docker: open noVNC on port 6080 · Local: sign in via the opened browser window).",
       "linkedin_captcha_required": "LinkedIn CAPTCHA/security checkpoint detected.",
       "linkedin_error": "LinkedIn check failed: {error}",
       "llm_ok": "Connection successful: {reply}",

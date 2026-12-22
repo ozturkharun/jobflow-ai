@@ -8,7 +8,7 @@
       "db_ok": "Veritabanı bağlantısı aktif.",
       "db_error": "Veritabanı hatası: {error}",
       "linkedin_ok": "LinkedIn oturumu aktif.",
-      "linkedin_login_required": "LinkedIn girişi gerekli (6080 portundan noVNC açın).",
+      "linkedin_login_required": "LinkedIn girişi gerekli (Docker: 6080 portundan noVNC açın · Yerel: açılan tarayıcı penceresinden giriş yapın).",
       "linkedin_captcha_required": "LinkedIn CAPTCHA/güvenlik doğrulaması algılandı.",
       "linkedin_error": "LinkedIn kontrolü başarısız: {error}",
       "llm_ok": "Bağlantı başarılı: {reply}",

@@ -3077,8 +3077,15 @@
 
     function openOnboardingStep(stepNum) {
       if (stepNum === 1) {
-        const host = window.location.hostname || "localhost";
-        window.open(`http://${host}:6080/`, "_blank", "noopener,noreferrer");
+        if (healthInfo && healthInfo.in_docker) {
+          const host = window.location.hostname || "localhost";
+          window.open(`http://${host}:6080/`, "_blank", "noopener,noreferrer");
+        } else {
+          showTab("settings");
+          if (typeof checkSingleHealth === "function") {
+            checkSingleHealth("linkedin");
+          }
+        }
       } else if (stepNum === 2) {
         showTab("settings");
       } else if (stepNum === 3) {

@@ -688,6 +688,10 @@ def create_app() -> FastAPI:
             "auth_mode": settings.auth_mode,
             "deployment_mode": settings.deployment_mode,
             "dry_run": settings.dry_run,
+            "in_docker": (
+                Path("/.dockerenv").exists()
+                or os.getenv("JOBFLOW_IN_DOCKER", "").strip().lower() in {"1", "true", "yes"}
+            ),
         }
 
     @app.get("/api/i18n/locales")
