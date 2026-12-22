@@ -657,8 +657,18 @@ def create_app() -> FastAPI:
                         len(recovered_jobs),
                         recovered_jobs,
                     )
+                stale_runs = startup_session.scalars(
+                    select(ScanRun).where(ScanRun.status == "running")
+                ).all()
+                for run in stale_runs:
+                    run.status = "failed"
+                    run.finished_at = utcnow()
+                    run.error_message = "Recovered stale running scan after server restart"
+                if stale_runs:
+                    startup_session.commit()
+                    logger.warning("Recovered %d stale running ScanRun(s).", len(stale_runs))
         except Exception as exc:
-            logger.debug("Startup recovery skipped: %s", exc)
+            logger.warning("Startup recovery failed: %s", exc)
         scheduler: ScanScheduler | None = None
         if settings.scheduler_enabled:
             scheduler = ScanScheduler(settings)
@@ -825,25 +835,20 @@ def create_app() -> FastAPI:
             if once:
                 return
             bus = get_event_bus()
-            sub_iter = bus.subscribe(user_id).__aiter__()
+            q = bus.open_queue(user_id)
             try:
                 while True:
                     if await request.is_disconnected():
                         break
                     try:
                         event_type, payload = await asyncio.wait_for(
-                            sub_iter.__anext__(), timeout=25.0
+                            q.get(), timeout=25.0
                         )
                         yield f"event: {event_type}\ndata: {json.dumps(payload, default=str)}\n\n"
                     except asyncio.TimeoutError:
                         yield ": heartbeat\n\n"
-                    except StopAsyncIteration:
-                        break
             finally:
-                try:
-                    await sub_iter.aclose()
-                except Exception:
-                    pass
+                bus.close_queue(q, user_id)
 
         return StreamingResponse(
             _event_stream(),
@@ -932,6 +937,11 @@ def create_app() -> FastAPI:
         request: Request,
         _user_id: str = Depends(get_current_user),
     ) -> dict[str, Any]:
+        if payload.application_mode == "full_auto":
+            raise HTTPException(
+                status_code=422,
+                detail="Full-Auto mode is disabled until Assisted Apply and rate limiting are complete.",
+            )
         saved = save_system_runtime_settings(
             SystemRuntimeSettings(
                 dry_run=payload.dry_run,
@@ -976,9 +986,12 @@ def create_app() -> FastAPI:
             if cp.raw_cv_path:
                 file_paths.append(cp.raw_cv_path)
 
+        storage_root = Path(get_settings().storage_local_dir).resolve()
         for fp in file_paths:
             try:
-                Path(fp).unlink(missing_ok=True)
+                candidate = Path(fp).resolve()
+                if candidate.is_relative_to(storage_root):
+                    candidate.unlink(missing_ok=True)
             except Exception:
                 pass
 
@@ -1161,12 +1174,19 @@ def create_app() -> FastAPI:
             norm_saved = "other" if saved_provider == "custom" else saved_provider
             norm_target = "other" if provider == "custom" else provider
             if norm_target == norm_saved:
-                api_key = (
-                    req_key
-                    or matched_api.api_key.strip()
-                    or ((os.getenv("LLM_API_KEY") or "").strip() if matched_api.index == 1 else "")
-                )
-                base_url = req_base_url or matched_api.base_url.strip()
+                saved_base = matched_api.base_url.strip().rstrip("/")
+                target_base = req_base_url.rstrip("/")
+                base_changed = bool(target_base and target_base != saved_base)
+                if base_changed:
+                    api_key = req_key
+                    base_url = req_base_url
+                else:
+                    api_key = (
+                        req_key
+                        or matched_api.api_key.strip()
+                        or ((os.getenv("LLM_API_KEY") or "").strip() if matched_api.index == 1 else "")
+                    )
+                    base_url = req_base_url or matched_api.base_url.strip()
             else:
                 api_key = req_key
                 base_url = req_base_url
@@ -2270,7 +2290,15 @@ def create_app() -> FastAPI:
         session: Session = Depends(get_db_session),
         engine: JobSourceEngine = Depends(get_engine_dep),
     ) -> dict[str, Any]:
-        job_id_ext = extract_job_id(payload.url) or f"url_{uuid.uuid4().hex[:8]}"
+        if hasattr(engine, "close"):
+            try:
+                await engine.close()
+            except Exception:
+                pass
+        raise HTTPException(
+            status_code=503,
+            detail="Single URL Apply is temporarily disabled pending real-DOM Easy Apply verification (Phase 3.3).",
+        )
         job = session.scalars(
             select(Job).where(
                 Job.user_id == user_id,
@@ -3015,6 +3043,16 @@ def create_app() -> FastAPI:
             if payload.mode in {"semi_auto", "full_auto"}
             else settings.application_mode
         )
+        if scan_mode == "full_auto":
+            if hasattr(engine, "close"):
+                try:
+                    await engine.close()
+                except Exception:
+                    pass
+            raise HTTPException(
+                status_code=422,
+                detail="Full-Auto mode is disabled until Assisted Apply and rate limiting are complete.",
+            )
 
         if payload.async_mode:
             factory = _get_cached_session_factory(settings.database_url)
@@ -3094,18 +3132,26 @@ def create_app() -> FastAPI:
             }
 
         try:
-            orch = ScanOrchestrator(
-                session,
-                engine,
-                llm,
-                company_llm=company_llm,
-                min_match_score=payload.min_score,
-                mode=scan_mode,  # type: ignore[arg-type]
-                dry_run=settings.dry_run,
+            async def _run_sync_scan() -> Any:
+                orch = ScanOrchestrator(
+                    session,
+                    engine,
+                    llm,
+                    company_llm=company_llm,
+                    min_match_score=payload.min_score,
+                    mode=scan_mode,  # type: ignore[arg-type]
+                    dry_run=settings.dry_run,
+                    user_id=user_id,
+                    tracker=tracker,
+                )
+                return await orch.run_scan(criteria)
+
+            summary = await get_browser_coordinator().run_exclusive(
+                "scan",
+                f"Scan: {payload.keywords or 'LinkedIn'}",
+                _run_sync_scan,
                 user_id=user_id,
-                tracker=tracker,
             )
-            summary = await orch.run_scan(criteria)
             if get_engine_dep not in request.app.dependency_overrides:
                 factory = _get_cached_session_factory(settings.database_url)
                 background_tasks.add_task(

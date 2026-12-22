@@ -159,8 +159,13 @@ def save_llm_runtime_settings(
     target = resolve_llm_settings_path(path)
     existing = load_llm_runtime_settings(target)
     resolved_key = settings.api_key.strip()
-    if preserve_existing_key and not resolved_key:
-        if existing and existing.api_key.strip():
+    if preserve_existing_key and not resolved_key and existing and existing.api_key.strip():
+        same_provider = (
+            (settings.provider.strip().lower() or "gemini")
+            == (existing.provider.strip().lower() or "gemini")
+        )
+        same_base_url = settings.base_url.strip().rstrip("/") == existing.base_url.strip().rstrip("/")
+        if same_provider and same_base_url:
             resolved_key = existing.api_key.strip()
 
     apis = list(settings.apis)
@@ -213,28 +218,42 @@ def save_ai_runtime_settings(
 
     target = resolve_llm_settings_path(path)
     existing = load_llm_runtime_settings(target)
-    existing_keys_by_id: dict[str, str] = {}
+    existing_by_id: dict[str, APIConnectionConfig] = {}
     if existing:
         for item in existing.apis:
             if item.api_key.strip():
-                existing_keys_by_id[item.id] = item.api_key.strip()
-        if existing.api_key.strip() and "api-1" not in existing_keys_by_id:
-            existing_keys_by_id["api-1"] = existing.api_key.strip()
+                existing_by_id[item.id] = item
+        if existing.api_key.strip() and "api-1" not in existing_by_id:
+            existing_by_id["api-1"] = APIConnectionConfig(
+                id="api-1",
+                index=1,
+                provider=existing.provider,
+                label="",
+                api_key=existing.api_key.strip(),
+                base_url=existing.base_url,
+            )
 
     normalized_apis: list[APIConnectionConfig] = []
     for idx, conn in enumerate(apis, start=1):
         conn_id = conn.id.strip() or f"api-{idx}"
+        conn_provider = conn.provider.strip().lower() or "gemini"
+        conn_base = conn.base_url.strip()
         key = conn.api_key.strip()
         if preserve_existing_key and not key:
-            key = existing_keys_by_id.get(conn_id, "")
+            prev = existing_by_id.get(conn_id)
+            if prev is not None:
+                prev_prov = prev.provider.strip().lower() or "gemini"
+                prev_base = prev.base_url.strip().rstrip("/")
+                if conn_provider == prev_prov and conn_base.rstrip("/") == prev_base:
+                    key = prev.api_key.strip()
         normalized_apis.append(
             APIConnectionConfig(
                 id=conn_id,
                 index=idx,
-                provider=conn.provider.strip().lower() or "gemini",
+                provider=conn_provider,
                 label=conn.label.strip(),
                 api_key=key,
-                base_url=conn.base_url.strip(),
+                base_url=conn_base,
             )
         )
 

@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_SYSTEM_SETTINGS_PATH = Path("data/system_settings.json")
 
@@ -40,18 +44,30 @@ def load_system_runtime_settings(
     target = resolve_system_settings_path(path)
     if not target.exists():
         return None
-    raw = target.read_text(encoding="utf-8").strip()
-    if not raw:
+    try:
+        raw = target.read_text(encoding="utf-8").strip()
+        if not raw:
+            return None
+        return SystemRuntimeSettings.model_validate_json(raw)
+    except Exception as exc:
+        logger.warning("Corrupt system settings at %s (%s); falling back to defaults.", target, exc)
         return None
-    return SystemRuntimeSettings.model_validate_json(raw)
 
 
 def save_system_runtime_settings(
     settings: SystemRuntimeSettings,
     path: Path | None = None,
 ) -> SystemRuntimeSettings:
-    """Persist runtime system settings to JSON and return the saved model."""
+    """Atomically persist runtime system settings to JSON and return the saved model."""
     target = resolve_system_settings_path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(settings.model_dump_json(indent=2), encoding="utf-8")
+    content = settings.model_dump_json(indent=2)
+    with NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=str(target.parent), delete=False, suffix=".tmp"
+    ) as tmp:
+        tmp.write(content)
+        tmp.flush()
+        os.fsync(tmp.fileno())
+        tmp_path = Path(tmp.name)
+    os.replace(tmp_path, target)
     return settings

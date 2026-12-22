@@ -470,15 +470,16 @@ class ScanOrchestrator:
                         job_title=job.title,
                         company=job.company_name,
                     )
-                    transition_job_status(
-                        work_session,
-                        job,
-                        JobStatus.OPEN,
-                        reason="Easy Apply form inspection timed out after 60s",
-                        actor="orchestrator",
-                    )
-                    if owns_session:
-                        work_session.commit()
+                    if job.status != JobStatus.OPEN.value:
+                        transition_job_status(
+                            work_session,
+                            job,
+                            JobStatus.OPEN,
+                            reason="Easy Apply form inspection timed out after 60s",
+                            actor="orchestrator",
+                        )
+                        if owns_session:
+                            work_session.commit()
                     continue
 
                 if spec.already_applied:

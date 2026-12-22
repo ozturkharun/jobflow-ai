@@ -67,7 +67,7 @@ async def list_available_models(
                 if not key:
                     raise LLMError("Gemini model listesi için API anahtarı gerekli.")
                 root = url_base or "https://generativelanguage.googleapis.com/v1beta"
-                resp = await client.get(f"{root}/models", params={"key": key})
+                resp = await client.get(f"{root}/models", headers={"x-goog-api-key": key})
                 if resp.status_code >= 400:
                     raise LLMError(
                         f"Gemini model listesi alınamadı ({resp.status_code}): {resp.text[:300]}"

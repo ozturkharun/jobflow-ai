@@ -155,7 +155,7 @@ class LinkedInPlaywrightEngine:
         timeout_ms: int = 20_000,
         fetch_descriptions: bool = True,
         allow_live_submit: bool = False,
-        walk_apply_steps: bool = True,
+        walk_apply_steps: bool = False,
     ) -> None:
         """Initialize engine configuration without launching the browser yet."""
         self.profile_dir = Path(profile_dir)
@@ -1377,18 +1377,23 @@ class LinkedInPlaywrightEngine:
 
         return filled
 
-    _DISCARD_CONFIRM_SELECTOR = (
-        'button[data-control-name="discard_application_confirm_btn"], '
-        'button:has-text("Discard application"), '
-        'button:has-text("Discard"), '
-        'button:has-text("Başvuruyu iptal et"), '
-        'button:has-text("Başvuruyu sil"), '
-        'button:has-text("Kaydetmeden çık"), '
-        'button:has-text("İptal et"), '
-        'button:has-text("Vazgeç"), '
-        'button:has-text("Sil"), '
-        'button:has-text("At"), '
-        'button:has-text("Çık")'
+    _DISCARD_EXACT_LABELS = (
+        "Discard application",
+        "Discard",
+        "Başvuruyu iptal et",
+        "Başvuruyu sil",
+        "Kaydetmeden çık",
+        "İptal et",
+        "Vazgeç",
+        "Sil",
+        "At",
+        "Çık",
+    )
+    _SUBMIT_DENY_TOKENS = (
+        "submit",
+        "send application",
+        "gönder",
+        "başvuruyu gönder",
     )
     _MODAL_CONTAINER_SELECTOR = (
         'dialog[open], dialog[data-testid="dialog"], '
@@ -1398,6 +1403,10 @@ class LinkedInPlaywrightEngine:
         'button[aria-label="Dismiss"], button[aria-label="Kapat"], '
         'button[data-testid="dialog-close-button"], button.artdeco-modal__dismiss'
     )
+
+    def _is_forbidden_submit_label(self, text: str) -> bool:
+        low = (text or "").strip().lower()
+        return any(tok in low for tok in self._SUBMIT_DENY_TOKENS)
 
     async def _any_dialog_visible(self, page: Page) -> bool:
         try:
@@ -1411,18 +1420,42 @@ class LinkedInPlaywrightEngine:
         return False
 
     async def _click_discard_if_visible(self, page: Page) -> bool:
+        """Click an exact discard confirmation button inside a visible modal, never Submit."""
         try:
-            discard_btn = page.locator(self._DISCARD_CONFIRM_SELECTOR).first
-            if await discard_btn.count() > 0 and await discard_btn.is_visible():
-                self._emit(
-                    "info",
-                    "inspecting_form",
-                    "Discard confirmation dialog detected; clicking discard.",
-                    url=page.url,
-                )
-                await discard_btn.click(timeout=2000)
-                await page.wait_for_timeout(500)
-                return True
+            dialogs = page.locator(self._MODAL_CONTAINER_SELECTOR)
+            d_count = await dialogs.count()
+            for idx in range(min(d_count, 5)):
+                dlg = dialogs.nth(idx)
+                if not await dlg.is_visible():
+                    continue
+                ctrl_btn = dlg.locator('button[data-control-name="discard_application_confirm_btn"]').first
+                if await ctrl_btn.count() > 0 and await ctrl_btn.is_visible():
+                    btn_text = (await ctrl_btn.inner_text() or "") + " " + (await ctrl_btn.get_attribute("aria-label") or "")
+                    if not self._is_forbidden_submit_label(btn_text):
+                        self._emit(
+                            "info",
+                            "inspecting_form",
+                            "Discard confirmation dialog detected; clicking discard.",
+                            url=page.url,
+                        )
+                        await ctrl_btn.click(timeout=2000)
+                        await page.wait_for_timeout(500)
+                        return True
+                for label in self._DISCARD_EXACT_LABELS:
+                    btn = dlg.get_by_role("button", name=label, exact=True).first
+                    if await btn.count() > 0 and await btn.is_visible():
+                        btn_text = (await btn.inner_text() or "") + " " + (await btn.get_attribute("aria-label") or "")
+                        if self._is_forbidden_submit_label(btn_text):
+                            continue
+                        self._emit(
+                            "info",
+                            "inspecting_form",
+                            f"Discard confirmation dialog detected; clicking exact '{label}'.",
+                            url=page.url,
+                        )
+                        await btn.click(timeout=2000)
+                        await page.wait_for_timeout(500)
+                        return True
         except Exception:
             pass
         return False

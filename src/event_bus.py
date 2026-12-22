@@ -54,23 +54,40 @@ class EventBus:
                 pass
         return delivered
 
+    def open_queue(
+        self,
+        user_id: str = "*",
+    ) -> asyncio.Queue[tuple[str, dict[str, Any]]]:
+        """Register and return a raw subscriber queue for timeout-safe SSE loops."""
+        q: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(
+            maxsize=self._max_queue_size
+        )
+        self._subscribers.setdefault(user_id, set()).add(q)
+        return q
+
+    def close_queue(
+        self,
+        q: asyncio.Queue[tuple[str, dict[str, Any]]],
+        user_id: str = "*",
+    ) -> None:
+        """Unregister a queue previously obtained from `open_queue`."""
+        bucket = self._subscribers.get(user_id)
+        if bucket is not None:
+            bucket.discard(q)
+            if not bucket:
+                self._subscribers.pop(user_id, None)
+
     async def subscribe(
         self,
         user_id: str = "*",
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         """Yield `(event_type, payload)` tuples until the consumer disconnects."""
-        q: asyncio.Queue[tuple[str, dict[str, Any]]] = asyncio.Queue(
-            maxsize=self._max_queue_size
-        )
-        bucket = self._subscribers.setdefault(user_id, set())
-        bucket.add(q)
+        q = self.open_queue(user_id)
         try:
             while True:
                 yield await q.get()
         finally:
-            bucket.discard(q)
-            if not bucket:
-                self._subscribers.pop(user_id, None)
+            self.close_queue(q, user_id)
 
     def clear(self) -> None:
         """Remove all subscribers (useful in tests)."""

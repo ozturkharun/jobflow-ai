@@ -60,7 +60,7 @@ def _build_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient
 
 PAYLOAD = {
     "dry_run": False,
-    "application_mode": "full_auto",
+    "application_mode": "semi_auto",
     "daily_apply_limit": 25,
     "active_hours_start": "09:30",
     "active_hours_end": "18:45",
@@ -78,7 +78,7 @@ class TestSystemRuntimeSettings:
         loaded = load_system_runtime_settings(path)
         assert loaded is not None
         assert loaded.model_dump() == PAYLOAD
-        assert json.loads(path.read_text(encoding="utf-8"))["application_mode"] == "full_auto"
+        assert json.loads(path.read_text(encoding="utf-8"))["application_mode"] == "semi_auto"
 
     def test_get_put_persist_and_health_reflects_live(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -88,6 +88,11 @@ class TestSystemRuntimeSettings:
             assert res.status_code == 200
             assert res.json()["dry_run"] is True
             assert res.json()["application_mode"] == "semi_auto"
+
+            rejected = client.put(
+                "/api/settings/system", json={**PAYLOAD, "application_mode": "full_auto"}
+            )
+            assert rejected.status_code == 422
 
             res = client.put("/api/settings/system", json=PAYLOAD)
             assert res.status_code == 200, res.text
@@ -137,6 +142,7 @@ class TestSystemRuntimeSettings:
         monkeypatch.setenv("AUTH_MODE", "none")
         monkeypatch.setenv("JOBFLOW_SYSTEM_SETTINGS_PATH", str(sys_path))
         monkeypatch.setenv("JOBFLOW_LLM_SETTINGS_PATH", str(llm_path))
+        monkeypatch.setenv("STORAGE_LOCAL_DIR", str(tmp_path))
 
         sys_path.write_text(json.dumps({"dry_run": False, "daily_apply_limit": 22}), encoding="utf-8")
         llm_path.write_text(json.dumps({"provider": "gemini", "model": "gemini-3.5-flash"}), encoding="utf-8")

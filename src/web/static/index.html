@@ -1310,7 +1310,7 @@
           <p class="muted" style="margin: 8px 0 0; font-size: 12px;" data-i18n="ui.system.dry_run_hint">When enabled, no real applications are submitted.</p>
         </div>
 
-        <div class="card">
+        <div class="card hidden" id="schedulerSettingsCard">
           <div class="card-header">
             <h3 class="card-title" data-i18n="ui.system.scheduler_title">Automatic Scan Scheduler</h3>
           </div>
@@ -2332,6 +2332,13 @@
         renderJobFilters();
         renderJobs();
       }
+    }
+
+    async function reevaluateCompanyById(companyId) {
+      const comp = (typeof cachedCompanies !== "undefined" && Array.isArray(cachedCompanies))
+        ? cachedCompanies.find(x => x.id === companyId)
+        : null;
+      return reevaluateCompanyByName(companyId, comp ? comp.name : "");
     }
 
     async function reevaluateCompanyByName(companyId, companyName) {
@@ -4701,7 +4708,7 @@
 
       wlEl.innerHTML = whitelisted.length
         ? whitelisted.map(c => companyRowHtml(c, `
-            <button class="ghost sm" ${reevaluatingCompanies.has(c.id) ? "disabled" : ""} onclick="reevaluateCompanyByName(${c.id}, ${JSON.stringify(c.name).replace(/"/g, '&quot;')})" title="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}" aria-label="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}">${reevaluatingCompanies.has(c.id) ? '<span class="spinner"></span>' : '↻'}</button>
+            <button class="ghost sm" ${reevaluatingCompanies.has(c.id) ? "disabled" : ""} onclick="reevaluateCompanyById(${c.id})" title="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}" aria-label="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}">${reevaluatingCompanies.has(c.id) ? '<span class="spinner"></span>' : '↻'}</button>
             <button class="ghost sm" onclick="patchCompany(${c.id}, {is_blacklisted: true, is_whitelisted: false})">${escapeHtml(t("ui.settings.toggle_blacklist_btn", {}, "Move to Blacklist"))}</button>
             <button class="danger sm" onclick="patchCompany(${c.id}, {is_whitelisted: false})" title="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}" aria-label="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}">✕</button>
           `)).join("")
@@ -4709,7 +4716,7 @@
 
       blEl.innerHTML = blacklisted.length
         ? blacklisted.map(c => companyRowHtml(c, `
-            <button class="ghost sm" ${reevaluatingCompanies.has(c.id) ? "disabled" : ""} onclick="reevaluateCompanyByName(${c.id}, ${JSON.stringify(c.name).replace(/"/g, '&quot;')})" title="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}" aria-label="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}">${reevaluatingCompanies.has(c.id) ? '<span class="spinner"></span>' : '↻'}</button>
+            <button class="ghost sm" ${reevaluatingCompanies.has(c.id) ? "disabled" : ""} onclick="reevaluateCompanyById(${c.id})" title="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}" aria-label="${escapeHtml(t("ui.companies.reevaluate_btn", {}, "Re-evaluate company"))}">${reevaluatingCompanies.has(c.id) ? '<span class="spinner"></span>' : '↻'}</button>
             <button class="ghost sm" onclick="patchCompany(${c.id}, {is_whitelisted: true, is_blacklisted: false})">${escapeHtml(t("ui.settings.toggle_whitelist_btn", {}, "Move to Whitelist"))}</button>
             <button class="secondary sm" onclick="patchCompany(${c.id}, {is_blacklisted: false})" title="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}" aria-label="${escapeHtml(t("ui.prefs.remove_api_btn", {}, "Remove"))}">✕</button>
           `)).join("")

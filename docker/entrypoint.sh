@@ -19,11 +19,14 @@ EOF
 
 fluxbox >/tmp/fluxbox.log 2>&1 &
 
-if [ -n "${VNC_PASSWORD:-}" ]; then
-    x11vnc -display "${DISPLAY}" -forever -shared -rfbport 5900 -passwd "${VNC_PASSWORD}" >/tmp/x11vnc.log 2>&1 &
-else
-    x11vnc -display "${DISPLAY}" -forever -shared -rfbport 5900 -nopw >/tmp/x11vnc.log 2>&1 &
+if [ -z "${VNC_PASSWORD:-}" ]; then
+    VNC_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(6)[:8])')"
+    echo "================================================================"
+    echo "Generated VNC password for noVNC (:6080): ${VNC_PASSWORD}"
+    echo "Set VNC_PASSWORD in .env to use a fixed password."
+    echo "================================================================"
 fi
+x11vnc -display "${DISPLAY}" -forever -shared -rfbport 5900 -passwd "${VNC_PASSWORD}" >/tmp/x11vnc.log 2>&1 &
 
 websockify --web=/usr/share/novnc/ 6080 localhost:5900 >/tmp/novnc.log 2>&1 &
 

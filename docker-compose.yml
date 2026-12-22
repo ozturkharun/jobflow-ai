@@ -6,8 +6,11 @@ services:
     env_file:
       - .env
     ports:
-      - "8000:8000"
-      - "6080:6080"
+      - "${BIND_HOST:-127.0.0.1}:8000:8000"
+      - "${VNC_BIND_HOST:-127.0.0.1}:6080:6080"
+    environment:
+      - BIND_HOST=${BIND_HOST:-127.0.0.1}
+      - VNC_BIND_HOST=${VNC_BIND_HOST:-127.0.0.1}
     command: ["uvicorn", "src.web.app:app", "--host", "0.0.0.0", "--port", "8000"]
     volumes:
       - ./data:/app/data
