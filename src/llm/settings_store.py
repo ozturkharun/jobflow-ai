@@ -198,6 +198,10 @@ def save_llm_runtime_settings(
     )
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(to_save.model_dump_json(indent=2), encoding="utf-8")
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
     return to_save
 
 
@@ -307,4 +311,8 @@ def save_ai_runtime_settings(
     )
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(to_save.model_dump_json(indent=2), encoding="utf-8")
+    try:
+        os.chmod(target, 0o600)
+    except OSError:
+        pass
     return to_save

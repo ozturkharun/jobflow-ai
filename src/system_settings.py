@@ -25,6 +25,7 @@ class SystemRuntimeSettings(BaseModel):
     active_hours_end: str = "22:00"
     scheduler_enabled: bool = False
     scan_interval_minutes: int = Field(default=120, ge=15, le=1440)
+    security_mode: Literal["unset", "none", "password"] = "unset"
 
 
 def resolve_system_settings_path(path: Path | None = None) -> Path:

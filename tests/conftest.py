@@ -21,3 +21,4 @@ def _isolate_runtime_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
         "JOBFLOW_LINKEDIN_RESUMES_PATH", str(runtime_dir / "linkedin_resumes.json")
     )
     monkeypatch.setenv("JOBFLOW_SCAN_LOG_DIR", str(runtime_dir / "scan_logs"))
+    monkeypatch.setenv("JOBFLOW_JWT_SECRET_PATH", str(runtime_dir / ".jwt_secret"))

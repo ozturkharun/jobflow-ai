@@ -25,7 +25,13 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from src.apply.qa_memory import save_qa_memory
 from src.auth.dependencies import get_current_user
-from src.auth.security import create_access_token, hash_password, verify_password
+from src.auth.security import (
+    LoginRateLimiter,
+    SESSION_COOKIE_NAME,
+    create_access_token,
+    hash_password,
+    verify_password,
+)
 from src.browser_coordinator import get_browser_coordinator
 from src.companies.enricher import enrich_pending_companies
 from src.companies.qualifier import (
@@ -93,7 +99,11 @@ from src.resume.template_tailor import convert_docx_to_pdf_bytes
 from src.scheduler import ScanScheduler
 from src.storage import get_storage_backend
 from src.storage.base import StorageBackend
-from src.system_settings import SystemRuntimeSettings, save_system_runtime_settings
+from src.system_settings import (
+    SystemRuntimeSettings,
+    load_system_runtime_settings,
+    save_system_runtime_settings,
+)
 from src.workflow.state_machine import (
     ApplicationSource,
     JobStatus,
@@ -226,7 +236,7 @@ class CompanyPolicyRequest(BaseModel):
     )
     whitelist_prompt: str | None = None
     blacklist_prompt: str | None = None
-    auto_add: bool = True
+    auto_add: bool = False
 
 
 class CompanyQualifyRequest(BaseModel):
@@ -622,8 +632,56 @@ class ApplyUrlRequest(BaseModel):
     dry_run: bool = True
 
 
+def _is_loopback_host(host: str) -> bool:
+    h = (host or "").strip().lower()
+    return h in {"", "127.0.0.1", "localhost", "::1"}
+
+
+def _migrate_default_user_data(session: Session, new_user_id: str) -> None:
+    """Transfer existing `default_user` records to the newly created owner account."""
+    if not new_user_id or new_user_id == "default_user":
+        return
+    for model in (
+        Job,
+        Company,
+        CandidateProfile,
+        ResumeVersion,
+        Application,
+        Notification,
+        StateTransition,
+        ScanRun,
+        QAMemory,
+        CompanyPolicy,
+        SearchProfile,
+    ):
+        if hasattr(model, "user_id"):
+            rows = session.scalars(
+                select(model).where(model.user_id == "default_user")
+            ).all()
+            for row in rows:
+                row.user_id = new_user_id
+    session.flush()
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        path="/",
+    )
+
+
+class AuthSetupRequest(BaseModel):
+    mode: Literal["password", "none"]
+    email: str = "admin@local"
+    password: str = ""
+
+
 def create_app() -> FastAPI:
     """Create and configure the JobFlow AI FastAPI application."""
+    login_limiter = LoginRateLimiter()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -667,6 +725,47 @@ def create_app() -> FastAPI:
                 if stale_runs:
                     startup_session.commit()
                     logger.warning("Recovered %d stale running ScanRun(s).", len(stale_runs))
+
+                # Phase 3.2: INITIAL_ADMIN_PASSWORD bootstrap & non-loopback safety lock
+                init_pw = (os.getenv("INITIAL_ADMIN_PASSWORD") or "").strip()
+                existing_owner = startup_session.scalars(select(UserAccount)).first()
+                runtime_sys = load_system_runtime_settings()
+                if init_pw and existing_owner is None:
+                    owner_id = f"user_{uuid.uuid4().hex[:12]}"
+                    owner_email = (os.getenv("INITIAL_ADMIN_EMAIL") or "admin@local").strip().lower()
+                    owner = UserAccount(
+                        user_id=owner_id,
+                        email=owner_email,
+                        password_hash=hash_password(init_pw),
+                        full_name="Owner",
+                    )
+                    startup_session.add(owner)
+                    startup_session.flush()
+                    _migrate_default_user_data(startup_session, owner_id)
+                    startup_session.commit()
+                    base_sys = runtime_sys or SystemRuntimeSettings()
+                    base_sys.security_mode = "password"
+                    save_system_runtime_settings(base_sys)
+                    runtime_sys = base_sys
+                    existing_owner = owner
+
+                bind_host = (os.getenv("BIND_HOST") or "127.0.0.1").strip()
+                allow_lan_no_auth = (
+                    os.getenv("JOBFLOW_ALLOW_UNAUTHENTICATED_LAN") or ""
+                ).strip().lower() in {"1", "true", "yes"}
+                if (
+                    not _is_loopback_host(bind_host)
+                    and settings.auth_mode == "none"
+                    and not allow_lan_no_auth
+                    and existing_owner is None
+                    and (runtime_sys is None or runtime_sys.security_mode != "password")
+                ):
+                    raise RuntimeError(
+                        "Refusing to start on non-loopback BIND_HOST without password protection. "
+                        "Set INITIAL_ADMIN_PASSWORD in .env or bind to 127.0.0.1."
+                    )
+        except RuntimeError:
+            raise
         except Exception as exc:
             logger.warning("Startup recovery failed: %s", exc)
         scheduler: ScanScheduler | None = None
@@ -684,6 +783,29 @@ def create_app() -> FastAPI:
 
     app = FastAPI(title="JobFlow AI Web Panel", version="0.3.5", lifespan=lifespan)
 
+    @app.middleware("http")
+    async def _origin_check_middleware(request: Request, call_next):
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            origin = (request.headers.get("origin") or "").strip()
+            if origin:
+                from urllib.parse import urlparse
+
+                origin_host = (urlparse(origin).hostname or "").lower()
+                req_host = (request.headers.get("host") or "").split(":")[0].strip().lower()
+                allowed_env = {
+                    h.strip().lower()
+                    for h in (os.getenv("ALLOWED_HOSTS") or "").split(",")
+                    if h.strip()
+                }
+                if origin_host and origin_host != req_host and origin_host not in allowed_env:
+                    from fastapi.responses import JSONResponse
+
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "Cross-origin request blocked."},
+                    )
+        return await call_next(request)
+
     @app.get("/", response_class=HTMLResponse)
     async def index() -> str:
         if _STATIC_INDEX.exists():
@@ -691,13 +813,22 @@ def create_app() -> FastAPI:
         return "<h1>JobFlow AI Web Panel</h1>"
 
     @app.get("/api/health")
-    async def health() -> dict[str, Any]:
+    async def health(session: Session = Depends(get_db_session)) -> dict[str, Any]:
         settings = get_settings()
+        runtime_sys = load_system_runtime_settings()
+        sec_mode = runtime_sys.security_mode if runtime_sys is not None else "unset"
+        has_owner = session.scalars(select(UserAccount)).first() is not None
+        requires_setup = (
+            settings.auth_mode == "none" and sec_mode == "unset" and not has_owner
+        )
         return {
             "status": "ok",
-            "auth_mode": settings.auth_mode,
+            "auth_mode": "local_jwt" if sec_mode == "password" else settings.auth_mode,
             "deployment_mode": settings.deployment_mode,
             "dry_run": settings.dry_run,
+            "security_mode": sec_mode,
+            "has_owner": has_owner,
+            "requires_setup": requires_setup,
             "in_docker": (
                 Path("/.dockerenv").exists()
                 or os.getenv("JOBFLOW_IN_DOCKER", "").strip().lower() in {"1", "true", "yes"}
@@ -1261,11 +1392,77 @@ def create_app() -> FastAPI:
                 "detail": str(exc),
             }
 
+    @app.post("/api/auth/setup")
+    async def auth_setup(
+        payload: AuthSetupRequest,
+        response: Response,
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        runtime_sys = load_system_runtime_settings()
+        sec_mode = runtime_sys.security_mode if runtime_sys is not None else "unset"
+        has_owner = session.scalars(select(UserAccount)).first() is not None
+        if has_owner or sec_mode != "unset":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Security setup has already been completed.",
+            )
+        bind_host = (os.getenv("BIND_HOST") or "127.0.0.1").strip()
+        if payload.mode == "none":
+            if not _is_loopback_host(bind_host):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Passwordless mode is only allowed on loopback (127.0.0.1).",
+                )
+            base_sys = runtime_sys or SystemRuntimeSettings()
+            base_sys.security_mode = "none"
+            save_system_runtime_settings(base_sys)
+            return {"status": "ok", "security_mode": "none"}
+
+        if len((payload.password or "").strip()) < 8:
+            raise HTTPException(
+                status_code=422,
+                detail="Password must be at least 8 characters.",
+            )
+        owner_id = f"user_{uuid.uuid4().hex[:12]}"
+        owner = UserAccount(
+            user_id=owner_id,
+            email=(payload.email or "admin@local").strip().lower(),
+            password_hash=hash_password(payload.password.strip()),
+            full_name="Owner",
+        )
+        session.add(owner)
+        session.flush()
+        _migrate_default_user_data(session, owner_id)
+        session.commit()
+        base_sys = runtime_sys or SystemRuntimeSettings()
+        base_sys.security_mode = "password"
+        save_system_runtime_settings(base_sys)
+        token = create_access_token(owner_id, email=owner.email)
+        _set_session_cookie(response, token)
+        return {
+            "status": "ok",
+            "security_mode": "password",
+            "user_id": owner_id,
+            "access_token": token,
+            "token_type": "bearer",
+        }
+
     @app.post("/api/auth/register")
     async def register(
         payload: RegisterRequest,
+        response: Response,
         session: Session = Depends(get_db_session),
     ) -> dict[str, str]:
+        runtime_sys = load_system_runtime_settings()
+        if (
+            runtime_sys is not None
+            and runtime_sys.security_mode == "password"
+            and session.scalars(select(UserAccount)).first() is not None
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Public registration is closed after owner setup.",
+            )
         existing = session.scalars(
             select(UserAccount).where(UserAccount.email == payload.email.lower())
         ).first()
@@ -1283,7 +1480,8 @@ def create_app() -> FastAPI:
         )
         session.add(user)
         session.commit()
-        token = create_access_token(user.user_id)
+        token = create_access_token(user.user_id, email=user.email)
+        _set_session_cookie(response, token)
         return {
             "access_token": token,
             "token_type": "bearer",
@@ -1293,22 +1491,43 @@ def create_app() -> FastAPI:
     @app.post("/api/auth/login")
     async def login(
         payload: LoginRequest,
+        request: Request,
+        response: Response,
         session: Session = Depends(get_db_session),
     ) -> dict[str, str]:
+        client_host = request.client.host if request.client else "unknown"
+        rate_key = f"{client_host}:{payload.email.lower()}"
+        if login_limiter.is_blocked(rate_key):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Too many failed login attempts. Please wait 5 minutes.",
+            )
         user = session.scalars(
             select(UserAccount).where(UserAccount.email == payload.email.lower())
         ).first()
-        if user is None or not verify_password(payload.password, user.password_hash):
+        if (
+            user is None
+            or not user.is_active
+            or not verify_password(payload.password, user.password_hash)
+        ):
+            login_limiter.record_failure(rate_key)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid email or password.",
             )
-        token = create_access_token(user.user_id)
+        login_limiter.clear(rate_key)
+        token = create_access_token(user.user_id, email=user.email)
+        _set_session_cookie(response, token)
         return {
             "access_token": token,
             "token_type": "bearer",
             "user_id": user.user_id,
         }
+
+    @app.post("/api/auth/logout")
+    async def logout(response: Response) -> dict[str, bool]:
+        response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        return {"ok": True}
 
     @app.get("/api/auth/me")
     async def me(user_id: str = Depends(get_current_user)) -> dict[str, str]:
@@ -1374,7 +1593,21 @@ def create_app() -> FastAPI:
                 status_code=400,
                 detail=t("backend.cv.invalid_extension", lang),
             )
-        raw_bytes = await file.read()
+        max_cv_bytes = 10 * 1024 * 1024
+        chunks: list[bytes] = []
+        total_bytes = 0
+        while True:
+            chunk = await file.read(65536)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > max_cv_bytes:
+                raise HTTPException(
+                    status_code=413,
+                    detail="CV file exceeds the 10 MB size limit.",
+                )
+            chunks.append(chunk)
+        raw_bytes = b"".join(chunks)
         saved_upload_path = storage.save_bytes(
             f"uploads/{user_id}/{int(time.time())}_{orig_name}", raw_bytes
         )
@@ -2913,7 +3146,7 @@ def create_app() -> FastAPI:
                 "filter_mode": "blacklist_only",
                 "whitelist_prompt": "",
                 "blacklist_prompt": "",
-                "auto_add": True,
+                "auto_add": False,
             }
         return {
             "user_id": policy.user_id,

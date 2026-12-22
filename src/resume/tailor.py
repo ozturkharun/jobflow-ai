@@ -59,14 +59,16 @@ def render_resume_pdf(
     styles = getSampleStyleSheet()
     story: list = []
 
-    name = canonical.full_name or "Candidate Resume"
+    from xml.sax.saxutils import escape as _xml_escape
+
+    name = _xml_escape(canonical.full_name or "Candidate Resume")
     story.append(Paragraph(f"<b>{name}</b>", styles["Title"]))
-    contact_parts = [p for p in (canonical.email, canonical.phone, canonical.location) if p]
+    contact_parts = [_xml_escape(p) for p in (canonical.email, canonical.phone, canonical.location) if p]
     if contact_parts:
         story.append(Paragraph(" | ".join(contact_parts), styles["Normal"]))
     story.append(Spacer(1, 10))
 
-    summary_text = (tailored.summary if tailored and tailored.summary else canonical.summary) or ""
+    summary_text = _xml_escape((tailored.summary if tailored and tailored.summary else canonical.summary) or "")
     if summary_text:
         story.append(Paragraph("<b>Summary</b>", styles["Heading2"]))
         story.append(Paragraph(summary_text, styles["Normal"]))
@@ -79,7 +81,7 @@ def render_resume_pdf(
     )
     if skills:
         story.append(Paragraph("<b>Skills</b>", styles["Heading2"]))
-        story.append(Paragraph(", ".join(skills), styles["Normal"]))
+        story.append(Paragraph(_xml_escape(", ".join(skills)), styles["Normal"]))
         story.append(Spacer(1, 8))
 
     experiences = (

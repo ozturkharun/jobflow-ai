@@ -70,7 +70,7 @@ async def list_available_models(
                 resp = await client.get(f"{root}/models", headers={"x-goog-api-key": key})
                 if resp.status_code >= 400:
                     raise LLMError(
-                        f"Gemini model listesi alınamadı ({resp.status_code}): {resp.text[:300]}"
+                        f"Gemini model list could not be fetched (HTTP {resp.status_code})."
                     )
                 data = resp.json()
                 models = [
@@ -93,7 +93,7 @@ async def list_available_models(
                 resp = await client.get(f"{root}/models", headers=headers)
                 if resp.status_code >= 400:
                     raise LLMError(
-                        f"Model listesi alınamadı ({resp.status_code}): {resp.text[:300]}"
+                        f"Model list could not be fetched (HTTP {resp.status_code})."
                     )
                 data = resp.json()
                 models = [

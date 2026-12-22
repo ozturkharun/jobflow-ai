@@ -1,13 +1,14 @@
-"""FastAPI authentication dependencies for none, local_jwt, and supabase modes."""
+"""FastAPI authentication dependencies for none, local_jwt, cookie, and supabase modes."""
 
 from __future__ import annotations
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from src.auth.security import decode_access_token
+from src.auth.security import SESSION_COOKIE_NAME, decode_access_token
 from src.config import get_settings
+from src.system_settings import load_system_runtime_settings
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -21,22 +22,32 @@ def verify_supabase_token(token: str) -> str:
 
 
 def get_current_user(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
 ) -> str:
-    """Resolve the active user_id according to AUTH_MODE."""
+    """Resolve the active user_id according to AUTH_MODE and runtime security_mode."""
     settings = get_settings()
+    runtime_sys = load_system_runtime_settings()
+    password_enforced = bool(
+        runtime_sys is not None and runtime_sys.security_mode == "password"
+    )
 
-    if settings.auth_mode == "none":
+    if settings.auth_mode == "none" and not password_enforced:
         return "default_user"
 
-    if credentials is None or not credentials.credentials:
+    token = ""
+    if credentials is not None and credentials.credentials:
+        token = credentials.credentials
+    else:
+        token = (request.cookies.get(SESSION_COOKIE_NAME) or "").strip()
+
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing Bearer authentication token.",
+            detail="Authentication required.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    token = credentials.credentials
     if settings.auth_mode == "supabase":
         return verify_supabase_token(token)
 

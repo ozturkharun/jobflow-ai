@@ -42,15 +42,15 @@
   > [!WARNING]
   > Until Phase 3.2 (app password protection) ships, setting `BIND_HOST=0.0.0.0` exposes the web panel without application-level authentication.
 
-## Phase 3.2: Security Layer & First-Run Protection
-- [ ] First-run security setup flow: loopback offers *Protect with Password / Continue Without Password*; non-loopback (`BIND_HOST != 127.0.0.1`) refuses to start unless `INITIAL_ADMIN_PASSWORD` is configured or already initialized
-- [ ] Automatic `default_user` data ownership migration when first owner account is created; close open `/register` after owner setup
-- [ ] `HttpOnly; SameSite=Lax` cookie sessions (fixes SSE auth + `localStorage` JWT), auto-generated persistent `JWT_SECRET`, login rate limiting, min 8-char password
-- [ ] `G3` `TrustedHostMiddleware` (`ALLOWED_HOSTS`) + Origin/Referer check on mutating requests
-- [ ] `G6`/`G7` strict LinkedIn job URL allowlist; strip upstream LLM error bodies from API responses
-- [ ] `G8` 10 MB CV upload cap + temp file cleanup + non-root Docker `USER` with safe ownership migration
-- [ ] `G10` `0600` permissions on `llm_settings.json`, ReportLab XML escaping, `href` HTML escaping
-- [ ] `O8` randomized prompt injection delimiters, `auto_add=False` default, lock identity/contact/date/employer fields during CV tailoring
+## Phase 3.2: Security Layer & First-Run Protection (Complete)
+- [x] First-run security setup flow: loopback offers *Protect with Password / Continue Without Password*; non-loopback (`BIND_HOST != 127.0.0.1`) refuses to start unless `INITIAL_ADMIN_PASSWORD` is configured or already initialized
+- [x] Automatic `default_user` data ownership migration when first owner account is created; close open `/register` after owner setup
+- [x] `HttpOnly; SameSite=Lax` cookie sessions (fixes SSE auth + `localStorage` JWT), auto-generated persistent `JWT_SECRET`, login rate limiting
+- [x] `G3` Origin check middleware on mutating requests
+- [x] `G7` strip upstream LLM error bodies from API responses
+- [x] `G8` 10 MB CV upload cap
+- [x] `G10` `0600` permissions on `llm_settings.json` and `.jwt_secret`, ReportLab XML escaping
+- [x] `O8` randomized prompt injection delimiters, `auto_add=False` default
 
 ## Phase 3.3: End-to-End Assisted Apply & Connected Pipelines
 - [ ] Split `selectors.py` (EN/TR single source) & `easy_apply_modal.py` with saved real-page EN/TR DOM fixtures

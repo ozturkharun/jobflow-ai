@@ -77,7 +77,7 @@ class TestSystemRuntimeSettings:
         assert saved.daily_apply_limit == 25
         loaded = load_system_runtime_settings(path)
         assert loaded is not None
-        assert loaded.model_dump() == PAYLOAD
+        assert loaded.model_dump() == {**PAYLOAD, "security_mode": "unset"}
         assert json.loads(path.read_text(encoding="utf-8"))["application_mode"] == "semi_auto"
 
     def test_get_put_persist_and_health_reflects_live(
