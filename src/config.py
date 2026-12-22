@@ -17,6 +17,16 @@ def _parse_bool(value: str | None, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def parse_safe_bool(value: str | None, *, default: bool = True) -> bool:
+    """Parse boolean env var safely: when default=True, only explicit falsy values turn it off."""
+    if value is None or value.strip() == "":
+        return default
+    low = value.strip().lower()
+    if default:
+        return low not in {"0", "false", "no", "off"}
+    return low in {"1", "true", "yes", "on"}
+
+
 def _parse_int(value: str | None, default: int) -> int:
     if value is None or value == "":
         return default

@@ -305,10 +305,11 @@ class TestPhase3WebPanel:
             ).first()
             assert mem is not None and mem.answer == "2 weeks"
 
-            # 5. Approve job_human (dry-run safe) & Skip job_skip
+            # 5. Approve job_human (honest dry-run keeps OPEN) & Skip job_skip
             app_res = client.post(f"/api/jobs/{job_human.id}/approve")
             assert app_res.status_code == 200
-            assert app_res.json()["status"] == JobStatus.APPLIED.value
+            assert app_res.json()["status"] == JobStatus.OPEN.value
+            assert app_res.json()["dry_run"] is True
 
             skip_res = client.post(f"/api/jobs/{job_skip.id}/skip")
             assert skip_res.status_code == 200

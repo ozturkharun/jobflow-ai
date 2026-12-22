@@ -24,6 +24,11 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from src.apply.qa_memory import save_qa_memory
+from src.apply.service import (
+    cancel_assisted_submission,
+    confirm_assisted_submission,
+    prepare_or_submit_application,
+)
 from src.auth.dependencies import get_current_user
 from src.auth.security import (
     LoginRateLimiter,
@@ -2278,65 +2283,22 @@ def create_app() -> FastAPI:
 
         settings = get_settings()
         try:
-            transition_job_status(
-                session, job, JobStatus.APPLYING, reason="Approved via Web Panel", actor=user_id
-            )
-            app_row = session.scalars(
-                select(Application)
-                .where(Application.job_id == job.id)
-                .order_by(Application.id.desc())
-            ).first()
-            if app_row is None:
-                app_row = Application(
-                    user_id=user_id,
-                    job_id=job.id,
-                    resume_version_id=chosen_rv_id,
-                    apply_channel=f"{job.source}_{job.apply_type}",
-                    status="dry_run" if settings.dry_run else "submitted",
-                    dry_run=settings.dry_run,
-                    form_snapshot={
-                        "resume_source": effective_source,
-                        "linkedin_resume_name": linkedin_resume_name,
-                    },
-                    submitted_at=utcnow(),
-                )
-                session.add(app_row)
-            else:
-                if effective_source == "app_cv":
-                    app_row.resume_version_id = chosen_rv_id
-                else:
-                    app_row.resume_version_id = None
-                snap = dict(app_row.form_snapshot or {}) if isinstance(app_row.form_snapshot, dict) else {}
-                snap["resume_source"] = effective_source
-                snap["linkedin_resume_name"] = linkedin_resume_name
-                app_row.form_snapshot = snap
-                app_row.apply_channel = f"{job.source}_{job.apply_type}"
-                app_row.status = "dry_run" if settings.dry_run else "submitted"
-                app_row.dry_run = settings.dry_run
-                app_row.submitted_at = utcnow()
-            job.application_source = ApplicationSource.APPLIED_BY_APP.value
-            transition_job_status(
+            result = prepare_or_submit_application(
                 session,
                 job,
-                JobStatus.APPLIED,
-                reason="Dry-run approved" if settings.dry_run else "Submitted",
+                user_id,
+                resume_source=effective_source,
+                linkedin_resume_name=linkedin_resume_name,
+                resume_version_id=chosen_rv_id,
+                dry_run=settings.dry_run,
                 actor=user_id,
-                commit=True,
             )
             get_event_bus().publish(
                 "job_updated",
-                {"job_id": job.id, "status": job.status, "action": "approved"},
+                {"job_id": job.id, "status": result["status"], "action": "approved"},
                 user_id=user_id,
             )
-            return {
-                "job_id": job.id,
-                "status": job.status,
-                "application_source": job.application_source,
-                "resume_source": effective_source,
-                "linkedin_resume_name": linkedin_resume_name,
-                "resume_version_id": app_row.resume_version_id,
-                "dry_run": settings.dry_run,
-            }
+            return result
         except HTTPException:
             raise
         except Exception as exc:
@@ -2369,6 +2331,50 @@ def create_app() -> FastAPI:
             raise HTTPException(
                 status_code=500, detail=t("backend.scan.failed", get_request_lang(request), error=str(exc))
             ) from exc
+
+    @app.post("/api/jobs/{job_id}/confirm-submitted")
+    async def confirm_submitted_endpoint(
+        job_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        job = session.get(Job, job_id)
+        if job is None or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if job.status != JobStatus.READY_TO_SUBMIT.value:
+            raise HTTPException(
+                status_code=409,
+                detail="Only READY_TO_SUBMIT jobs can be confirmed as submitted.",
+            )
+        result = confirm_assisted_submission(session, job, user_id)
+        get_event_bus().publish(
+            "job_updated",
+            {"job_id": job.id, "status": result["status"], "action": "confirmed_submitted"},
+            user_id=user_id,
+        )
+        return result
+
+    @app.post("/api/jobs/{job_id}/cancel-ready")
+    async def cancel_ready_endpoint(
+        job_id: int,
+        user_id: str = Depends(get_current_user),
+        session: Session = Depends(get_db_session),
+    ) -> dict[str, Any]:
+        job = session.get(Job, job_id)
+        if job is None or job.user_id != user_id:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        if job.status != JobStatus.READY_TO_SUBMIT.value:
+            raise HTTPException(
+                status_code=409,
+                detail="Only READY_TO_SUBMIT jobs can be cancelled.",
+            )
+        result = cancel_assisted_submission(session, job, user_id)
+        get_event_bus().publish(
+            "job_updated",
+            {"job_id": job.id, "status": result["status"], "action": "cancelled_ready"},
+            user_id=user_id,
+        )
+        return result
 
     @app.get("/api/linkedin/resumes")
     async def list_linkedin_resumes(

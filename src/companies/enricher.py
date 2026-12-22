@@ -21,6 +21,7 @@ async def enrich_pending_companies(
     llm_factory: Callable[[], Any] | None = None,
     *,
     company_ids: list[int] | None = None,
+    max_companies: int = 5,
 ) -> int:
     """Enrich pending Company rows with LinkedIn /about/ data and optional AI evaluation."""
     with session_factory() as session:
@@ -28,7 +29,12 @@ async def enrich_pending_companies(
         if company_ids:
             stmt = stmt.where(Company.id.in_(company_ids))
         else:
-            stmt = stmt.where(Company.enrichment_status == "pending")
+            stmt = stmt.where(
+                Company.enrichment_status == "pending",
+                Company.linkedin_url.is_not(None),
+            )
+            if max_companies > 0:
+                stmt = stmt.limit(max_companies)
         targets = session.scalars(stmt).all()
         if not targets:
             return 0

@@ -18,9 +18,40 @@ class JobStatus(str, Enum):
     OPEN = "OPEN"
     NEEDS_HUMAN_INPUT = "NEEDS_HUMAN_INPUT"
     APPLYING = "APPLYING"
+    READY_TO_SUBMIT = "READY_TO_SUBMIT"
     APPLIED = "APPLIED"
     SKIPPED_BY_USER = "SKIPPED_BY_USER"
     FAILED = "FAILED"
+
+
+class EnrichmentStatus(str, Enum):
+    """Company LinkedIn enrichment lifecycle states."""
+
+    IDLE = "idle"
+    PENDING = "pending"
+    ENRICHING = "enriching"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class ScanRunStatus(str, Enum):
+    """Background scan run lifecycle states."""
+
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class ApplicationStatus(str, Enum):
+    """Application record lifecycle states."""
+
+    DRY_RUN = "dry_run"
+    READY_TO_SUBMIT = "ready_to_submit"
+    SUBMITTED = "submitted"
+    NEEDS_INPUT = "needs_input"
+    REVERTED = "reverted"
+    FAILED = "failed"
 
 
 class ApplicationSource(str, Enum):
@@ -64,7 +95,15 @@ ALLOWED_TRANSITIONS: dict[JobStatus, frozenset[JobStatus]] = {
     JobStatus.APPLYING: frozenset(
         {
             JobStatus.APPLIED,
+            JobStatus.READY_TO_SUBMIT,
             JobStatus.NEEDS_HUMAN_INPUT,
+            JobStatus.OPEN,
+            JobStatus.FAILED,
+        }
+    ),
+    JobStatus.READY_TO_SUBMIT: frozenset(
+        {
+            JobStatus.APPLIED,
             JobStatus.OPEN,
             JobStatus.FAILED,
         }
@@ -141,7 +180,7 @@ def recover_stale_applying_jobs(
     actor: str = "system_startup",
     commit: bool = False,
 ) -> list[int]:
-    """Recover jobs left stuck in APPLYING after an unexpected crash or restart."""
+    """Recover jobs left stuck in APPLYING (or READY_TO_SUBMIT) after a crash/restart."""
     reason = "Recovered stale APPLYING state after server restart"
     stale_jobs = session.scalars(
         select(Job).where(Job.status == JobStatus.APPLYING.value)
@@ -160,6 +199,21 @@ def recover_stale_applying_jobs(
             commit=False,
         )
         recovered_ids.append(job.id)
+
+    stale_ready = session.scalars(
+        select(Job).where(Job.status == JobStatus.READY_TO_SUBMIT.value)
+    ).all()
+    for job in stale_ready:
+        transition_job_status(
+            session,
+            job,
+            JobStatus.OPEN,
+            reason="Recovered stale READY_TO_SUBMIT state after server restart",
+            actor=actor,
+            commit=False,
+        )
+        recovered_ids.append(job.id)
+
     if recovered_ids and commit:
         session.commit()
     return recovered_ids

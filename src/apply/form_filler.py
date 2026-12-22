@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from src.apply.qa_memory import lookup_qa_memory
 from src.core.models import ApplyFlowSpec, FormAnswers, FormField
 from src.llm.base import LLMProvider
 from src.resume.schemas import CanonicalResume
@@ -107,6 +108,8 @@ class FormFiller:
         resume_path: str | None = None,
         job_title: str = "",
         job_description: str = "",
+        session: Any | None = None,
+        user_id: str | None = None,
     ) -> FilledFormPlan:
         """Prepare FormAnswers for an ApplyFlowSpec and flag any missing required inputs."""
         prefs = preferences_json or {}
@@ -129,6 +132,13 @@ class FormFiller:
                 answers_map[field.field_id] = field.current_value
                 field_sources[field.field_id] = "prefilled"
                 continue
+
+            if session is not None and user_id and (field.label or "").strip():
+                mem_val = lookup_qa_memory(session, user_id, field.label)
+                if mem_val is not None and str(mem_val).strip() != "":
+                    answers_map[field.field_id] = _match_option(str(mem_val), field.options)
+                    field_sources[field.field_id] = "qa_memory"
+                    continue
 
             det_val = _deterministic_lookup(field, resume, prefs)
             if det_val is not None:

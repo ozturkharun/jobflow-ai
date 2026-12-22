@@ -543,10 +543,11 @@ class TestCompanyPolicyWebAPIs:
         app.dependency_overrides[get_llm_dep] = lambda: _MockCompanyLLM(decision_map={"QualCo": "whitelist"})
 
         with TestClient(app) as client:
-            # 1. Approve OPEN job -> 200 & APPLIED
+            # 1. Approve OPEN job in DRY_RUN -> 200 & stays OPEN (honest dry-run)
             app_res = client.post(f"/api/jobs/{job_id}/approve")
             assert app_res.status_code == 200, app_res.text
-            assert app_res.json()["status"] == JobStatus.APPLIED.value
+            assert app_res.json()["status"] == JobStatus.OPEN.value
+            assert app_res.json()["dry_run"] is True
 
             # 2. Manual whitelist/blacklist & CompanyQualifier set enrichment_status == "completed"
             wl = client.post("/api/companies/whitelist", json={"name": "ManualWL"})

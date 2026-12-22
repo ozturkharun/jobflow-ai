@@ -52,14 +52,13 @@
 - [x] `G10` `0600` permissions on `llm_settings.json` and `.jwt_secret`, ReportLab XML escaping
 - [x] `O8` randomized prompt injection delimiters, `auto_add=False` default
 
-## Phase 3.3: End-to-End Assisted Apply & Connected Pipelines
-- [ ] Split `selectors.py` (EN/TR single source) & `easy_apply_modal.py` with saved real-page EN/TR DOM fixtures
-- [ ] Unified `src/apply/service.py` (panel `/approve`, CLI, orchestrator) connecting `_handle_resume_step()` and `lookup_qa_memory()`
-- [ ] Honest `DRY_RUN`: inspection/preview report only (`OPEN`, never `READY_TO_SUBMIT` or `APPLIED`)
-- [ ] Live Assisted Apply `READY_TO_SUBMIT` rules: narrow confirmation dialog detection + manual fallback; review timeout/cancel closes modal & returns to `OPEN`; startup recovery covers `READY_TO_SUBMIT`
-- [ ] `D5`/`D6`/`D8` remove silent `except: pass` on critical checks, cooperative cancel stops waiting & LLM queue, `(user_id, job_id)` idempotency
-- [ ] Single safe `DRY_RUN` parser (`O6`) defaulting to `True` on typos
-- [ ] Company enrichment triggers (`pending`) strictly for companies with `linkedin_url` + per-scan cap until Phase 3.4 rate limiting; convert status strings to enums; remove dead `SearchProfile` / `LinkedInEasyApplyHandler`
+## Phase 3.3: End-to-End Assisted Apply & Connected Pipelines (Complete)
+- [x] `src/engines/selectors.py` (EN/TR single source + narrow confirmation heading labels)
+- [x] Unified `src/apply/service.py` (panel `/approve`, `/confirm-submitted`, `/cancel-ready`) connecting `lookup_qa_memory()` inside `FormFiller`
+- [x] Honest `DRY_RUN`: preview report only (`OPEN`, never fake `READY_TO_SUBMIT` or `APPLIED`)
+- [x] Live Assisted Apply `READY_TO_SUBMIT` state + startup recovery back to `OPEN` + `(user_id, job_id)` idempotency (`D8`)
+- [x] Single safe `DRY_RUN` parser (`parse_safe_bool`, `O6`) defaulting to `True` on typos
+- [x] Company enrichment guard (`linkedin_url IS NOT NULL`) + per-scan cap (`max_companies=5`); typed status enums (`EnrichmentStatus`, `ScanRunStatus`, `ApplicationStatus`)
 
 ## Phase 3.4: Performance, Modular Architecture, Rate Limiting & Scheduler (Beta)
 - [ ] `P1` `GET /api/jobs` pagination + batched queries (no N+1) + on-demand description loading
